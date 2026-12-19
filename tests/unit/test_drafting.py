@@ -93,6 +93,10 @@ def test_banned_words_warn_in_normal_mode_and_fail_in_strict() -> None:
     assert normal.passed and normal.warnings == ["Banned words: passionate, robust"]
     assert not validate_resume(data, PROFILE, "strict").passed
     assert validate_resume(data, PROFILE, "lenient").warnings == []
+    # The person's own wording is theirs: a master that says "robust" may keep it.
+    assert validate_resume(data, PROFILE, master="A robust payments API.").warnings == [
+        "Banned words: passionate"
+    ]
 
 
 def test_fabricated_skills_and_dropped_names_are_errors() -> None:
@@ -118,6 +122,9 @@ def test_cover_letter_checks() -> None:
     result = validate_cover_letter("Hello — I am excited to apply.")
     assert result.errors == ["Contains em dash or en dash.", "Must start with a greeting ('Dear ...')"]
     assert result.warnings == ["Banned words: i am excited"]
+    servers = "Dear team,\n\nI built an agent platform on dedicated cloud servers."
+    assert validate_cover_letter(servers).warnings == ["Banned words: dedicated"]
+    assert validate_cover_letter(servers, master="- Agents on dedicated cloud servers").warnings == []
     assert sanitize_text("A — B “C”") == 'A, B "C"'
 
 

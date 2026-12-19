@@ -80,10 +80,23 @@ class Http:
         return (await self.request("GET", url, params=params)).text
 
     async def get_json(self, url: str, *, params: dict[str, str] | None = None) -> Any:
-        return (await self.request("GET", url, params=params)).json()
+        return await self._json("GET", url, params=params)
 
     async def post_json(self, url: str, body: Any) -> Any:
-        return (await self.request("POST", url, json=body)).json()
+        return await self._json("POST", url, json=body)
+
+    async def _json(self, method: str, url: str, **kwargs: Any) -> Any:
+        """A 200 that is not JSON (a rate-limit or maintenance page) is retried like a 429."""
+        kind = ""
+        for attempt in range(self.retries + 1):
+            response = await self.request(method, url, **kwargs)
+            try:
+                return response.json()
+            except ValueError:
+                kind = response.headers.get("content-type", "no content type")
+            if attempt < self.retries:
+                await self.sleep(self.backoff * (attempt + 1) + random.uniform(0, 1))
+        raise SourceError(f"{url}: not JSON ({kind}) after {self.retries + 1} tries")
 
     async def pause(self, low: float, high: float) -> None:
         """A random gap between requests to the same site."""

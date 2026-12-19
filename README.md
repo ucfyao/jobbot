@@ -69,3 +69,10 @@ uv run ruff check . && uv run ruff format --check .
 uv run pyright
 cd webapp && npm run lint && npm run build   # npm run dev serves it on :5173 against jobbot serve
 ```
+
+End to end on real postings, dry run only (uses your config, your subscription and a real browser;
+nothing is sent):
+
+```bash
+JOBBOT_E2E_URLS="https://jobs.ashbyhq.com/... https://jobs.lever.co/..." uv run pytest -m live tests/e2e -s
+```

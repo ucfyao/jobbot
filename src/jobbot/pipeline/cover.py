@@ -125,7 +125,7 @@ async def cover(
         folder = Path(app.cv_path).parent
         (folder / "cover.txt").write_text(letter, encoding="utf-8")
         pdf = await to_pdf(build_cover_html(letter), folder / "cover.pdf")
-        validation = validate_cover_letter(letter, cfg.validation_mode)
+        validation = validate_cover_letter(letter, cfg.validation_mode, master)
         flags = [*app.risk_flags, *(f"cover: {p}" for p in (*validation.errors, *validation.warnings))]
         if "[TODO" in letter:
             flags.append("cover: has [TODO] placeholders to fill in")

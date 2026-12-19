@@ -88,8 +88,11 @@ def allowed_skills(profile: CandidateProfile) -> set[str]:
     return {skill.lower().strip() for items in profile.skills_boundary.values() for skill in items}
 
 
-def _banned(text: str) -> list[str]:
-    return [word for word in BANNED_WORDS if re.search(r"\b" + re.escape(word) + r"\b", text)]
+def _banned(text: str, master: str = "") -> list[str]:
+    """Banned words in `text`, except those the person's own master uses ("dedicated servers")."""
+    own = master.lower()
+    found = [word for word in BANNED_WORDS if re.search(r"\b" + re.escape(word) + r"\b", text)]
+    return [word for word in found if not re.search(r"\b" + re.escape(word) + r"\b", own)]
 
 
 def _leaks(text: str) -> list[str]:
@@ -135,19 +138,19 @@ def validate_resume(
     text = " ".join(parts).lower()
     if leaks := _leaks(text):
         result.errors.append(f"LLM self-talk: '{leaks[0]}'")
-    if mode != "lenient" and (banned := _banned(text)):
+    if mode != "lenient" and (banned := _banned(text, master)):
         message = f"Banned words: {', '.join(banned[:5])}"
         (result.errors if mode == "strict" else result.warnings).append(message)
     return result
 
 
-def validate_cover_letter(text: str, mode: str = "normal") -> Validation:
-    """ApplyPilot `validate_cover_letter`."""
+def validate_cover_letter(text: str, mode: str = "normal", master: str = "") -> Validation:
+    """ApplyPilot `validate_cover_letter`; words the master itself uses are not flagged."""
     result = Validation()
     lower = text.lower()
     if "—" in text or "–" in text:
         result.errors.append("Contains em dash or en dash.")
-    if mode != "lenient" and (banned := _banned(lower)):
+    if mode != "lenient" and (banned := _banned(lower, master)):
         message = f"Banned words: {', '.join(banned[:5])}"
         (result.errors if mode == "strict" else result.warnings).append(message)
     words = len(text.split())
