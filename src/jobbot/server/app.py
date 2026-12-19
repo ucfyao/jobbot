@@ -1,0 +1,385 @@
+"""The local dashboard: a FastAPI backend serving the database to the React app in webapp/ (after
+ApplyPilot's server/app.py). It listens on 127.0.0.1 only and has no auth; the page polls.
+
+What it can change is what the person decides: review drafts, record news, start a run, and start
+an apply whose every send waits for a click in the browser (dry run unless asked otherwise).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from jobbot import paths
+from jobbot.apply.base import Filled
+from jobbot.db import repo
+from jobbot.db.connect import connect
+from jobbot.domain.models import Actor, Platform, Status
+from jobbot.domain.state import InvalidTransition
+from jobbot.notify import brief_path
+from jobbot.server.contracts import (
+    ApplyRequest,
+    Brief,
+    Decision,
+    DecisionAnswer,
+    JobDetail,
+    JobPage,
+    JobSummary,
+    Moved,
+    OutcomeChange,
+    Overview,
+    Rate,
+    ReviewDecision,
+    RunRequest,
+    StatsView,
+    TaskState,
+)
+from jobbot.server.tasks import Busy, Task, Tasks
+from jobbot.settings import ConfigError, Settings
+
+SORTS = {
+    "updated": "a.updated_at DESC",
+    "discovered": "j.discovered_at DESC",
+    "score": "e.score IS NULL, e.score DESC, a.updated_at DESC",
+    "company": "j.company COLLATE NOCASE, j.title COLLATE NOCASE",
+}
+
+_LIST_SQL = """
+SELECT a.id AS application_id, a.status, a.risk_flags_json, a.updated_at, a.cv_path, a.cover_path,
+       a.outcome, j.*, e.score, e.ghost_risk, e.reasons_json, e.master
+FROM applications a
+JOIN jobs j ON j.id = a.job_id
+LEFT JOIN evaluations e ON e.id = (SELECT MAX(id) FROM evaluations WHERE job_id = j.id)
+"""
+
+
+def default_static() -> Path | None:
+    built = paths.PROJECT_ROOT / "webapp" / "dist"
+    return built if (built / "index.html").is_file() else None
+
+
+def create_app(settings: Settings, static: Path | None = None) -> FastAPI:
+    api = FastAPI(title="jobbot")
+    tasks = Tasks()
+    api.state.tasks = tasks
+
+    @contextmanager
+    def db() -> Iterator[sqlite3.Connection]:
+        conn = connect(settings.data.db)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    # ── Reading ──────────────────────────────────────────────────────────────
+
+    @api.get("/api/status")
+    def status() -> Overview:
+        with db() as conn:
+            counts = repo.count_by_status(conn)
+            calls = repo.calls_by_stage(conn, date.today().isoformat())
+        return Overview(
+            by_status={str(s): n for s, n in counts.items()},
+            calls_today={stage: n for stage, (n, _) in calls.items()},
+            caps=settings.quota.daily_calls,
+            limit_hit=any(hit for _, hit in calls.values()),
+        )
+
+    @api.get("/api/jobs")
+    def jobs(
+        status: Annotated[list[Status] | None, Query()] = None,
+        platform: Annotated[list[Platform] | None, Query()] = None,
+        min_score: int | None = None,
+        q: str = "",
+        sort: Literal["updated", "discovered", "score", "company"] = "updated",
+        page: Annotated[int, Query(ge=1)] = 1,
+        page_size: Annotated[int, Query(ge=1, le=200)] = 50,
+    ) -> JobPage:
+        where, params = ["1 = 1"], []
+        if status:
+            where.append(f"a.status IN ({','.join('?' * len(status))})")
+            params += [str(s) for s in status]
+        if platform:
+            where.append(f"j.platform IN ({','.join('?' * len(platform))})")
+            params += [str(p) for p in platform]
+        if min_score is not None:
+            where.append("e.score >= ?")
+            params.append(min_score)
+        if q.strip():
+            where.append("(j.company LIKE ? OR j.title LIKE ? OR j.location LIKE ?)")
+            params += [f"%{q.strip()}%"] * 3
+        clause = " WHERE " + " AND ".join(where)
+        with db() as conn:
+            total = conn.execute(f"SELECT COUNT(*) FROM ({_LIST_SQL}{clause})", params).fetchone()[0]
+            rows = conn.execute(
+                f"{_LIST_SQL}{clause} ORDER BY {SORTS[sort]} LIMIT ? OFFSET ?",
+                [*params, page_size, (page - 1) * page_size],
+            ).fetchall()
+        return JobPage(items=[_summary(row) for row in rows], total=total, page=page, page_size=page_size)
+
+    @api.get("/api/jobs/{application_id}")
+    def job(application_id: int) -> JobDetail:
+        with db() as conn:
+            row = conn.execute(f"{_LIST_SQL} WHERE a.id = ?", (application_id,)).fetchone()
+            if row is None:
+                raise HTTPException(404, f"no application {application_id}")
+            events = repo.events_for(conn, application_id)
+        cover = Path(row["cover_path"]).with_suffix(".txt") if row["cover_path"] else None
+        return JobDetail(
+            **_summary(row).model_dump(),
+            description=row["description"],
+            salary=row["salary"],
+            reasons=_json(row["reasons_json"]),
+            master=row["master"] or "",
+            has_cv=bool(row["cv_path"] and Path(row["cv_path"]).is_file()),
+            has_cover=bool(row["cover_path"] and Path(row["cover_path"]).is_file()),
+            cover_text=cover.read_text(encoding="utf-8") if cover and cover.is_file() else None,
+            outcome=row["outcome"],
+            events=events,
+        )
+
+    def _document(application_id: int, which: Literal["cv_path", "cover_path"]) -> FileResponse:
+        with db() as conn:
+            app = repo.get_application(conn, application_id)
+        path = getattr(app, which) if app else None
+        if path is None or not Path(path).is_file():
+            raise HTTPException(404, "no such document")
+        return FileResponse(path, media_type="application/pdf")
+
+    @api.get("/api/applications/{application_id}/cv")
+    def cv(application_id: int) -> FileResponse:
+        return _document(application_id, "cv_path")
+
+    @api.get("/api/applications/{application_id}/cover")
+    def cover(application_id: int) -> FileResponse:
+        return _document(application_id, "cover_path")
+
+    @api.get("/api/stats")
+    def stats(days: Annotated[int | None, Query(ge=1)] = None) -> StatsView:
+        from jobbot.pipeline.track import stats as read_stats
+
+        with db() as conn:
+            result = read_stats(conn, days)
+
+        def rows(rates: dict[str, object]) -> list[Rate]:
+            out = [Rate(key=key, **vars(rate)) for key, rate in rates.items()]
+            return sorted(out, key=lambda rate: -rate.sent)
+
+        return StatsView(
+            funnel={str(s): n for s, n in result.funnel.items() if n},
+            total=Rate(key="all", **vars(result.total)),
+            by={dimension: rows(rates) for dimension, rates in result.by.items()},  # type: ignore[arg-type]
+        )
+
+    @api.get("/api/brief")
+    def latest_brief() -> Brief:
+        path = brief_path(settings)
+        return Brief(text=path.read_text(encoding="utf-8") if path.is_file() else None)
+
+    # ── The person's decisions ───────────────────────────────────────────────
+
+    @api.post("/api/review")
+    def review(body: ReviewDecision) -> list[Moved]:
+        target = Status.READY if body.decision == "ready" else Status.SKIPPED
+        moved: list[Moved] = []
+        with db() as conn:
+            for app_id in body.application_ids:
+                try:
+                    repo.transition(conn, app_id, target, actor=Actor.HUMAN)
+                    moved.append(Moved(application_id=app_id, status=target))
+                except (InvalidTransition, KeyError) as error:
+                    moved.append(Moved(application_id=app_id, error=str(error)))
+        if target == Status.READY and any(m.status for m in moved):
+            # Ready applications get their cover letter now, as `jobbot review --ready` does.
+            with contextlib.suppress(Busy):  # if a run is going, the next `cover` stage writes them
+                tasks.start("run", "cover letters", _stages_work(settings, ["cover"]))
+        return moved
+
+    @api.post("/api/applications/{application_id}/outcome")
+    def outcome(application_id: int, body: OutcomeChange) -> Moved:
+        from jobbot.pipeline.track import record
+
+        with db() as conn:
+            try:
+                status = record(conn, application_id, body.outcome, body.note)
+            except (InvalidTransition, KeyError) as error:
+                raise HTTPException(409, str(error)) from error
+        return Moved(application_id=application_id, status=status)
+
+    # ── Background runs ──────────────────────────────────────────────────────
+
+    def _current() -> Task:
+        if tasks.current is None:
+            raise HTTPException(404, "nothing has run yet")
+        return tasks.current
+
+    @api.get("/api/task")
+    def task() -> TaskState | None:
+        return tasks.current.snapshot() if tasks.current else None
+
+    @api.post("/api/runs")
+    def start_run(body: RunRequest) -> TaskState:
+        from jobbot.pipeline.runner import UnknownStage, resolve
+
+        try:
+            names = resolve(body.stages or None)
+        except UnknownStage as error:
+            raise HTTPException(422, str(error)) from error
+        return _start(tasks, "run", "run " + " ".join(names), _stages_work(settings, names, brief=True))
+
+    @api.post("/api/apply")
+    def start_apply(body: ApplyRequest) -> TaskState:
+        from jobbot.facts.profile import load_material
+
+        try:
+            material = load_material()
+        except ConfigError as error:
+            raise HTTPException(422, str(error)) from error
+
+        async def work(task: Task) -> None:
+            from jobbot.apply.session import apply_ready
+
+            async def approve(filled: Filled) -> bool:
+                if body.dry_run:  # nothing is sent in a dry run: no need to ask
+                    return False
+                decision = Decision(id=0, kind="send", summary=filled.summary, fields=filled.fields)
+                return await task.ask(decision, filled.screenshot) == "send"
+
+            async def manual(question: str) -> Literal["continue", "later", "skip"]:
+                answer = await task.ask(Decision(id=0, kind="manual", question=question))
+                return answer if answer in ("continue", "skip") else "later"  # type: ignore[return-value]
+
+            conn = connect(settings.data.db)
+            try:
+                report = await apply_ready(
+                    settings,
+                    conn,
+                    material,
+                    approve=approve,
+                    manual=manual,
+                    dry_run=body.dry_run,
+                    limit=body.limit,
+                    warn=task.say,
+                )
+            finally:
+                conn.close()
+            for line in report.lines:
+                task.say(line)
+            task.say(
+                f"submitted {report.submitted}, filled {report.filled}, needs you {report.needs_manual}, "
+                f"blocked {report.blocked}, skipped {report.skipped}, closed {report.closed}, "
+                f"failed {report.failed}" + (" (dry run: nothing sent)" if body.dry_run else "")
+            )
+            if report.stopped:
+                task.say(f"stopped early: {report.stopped}")
+
+        label = "apply (dry run)" if body.dry_run else "apply"
+        return _start(tasks, "apply", label, work)
+
+    @api.post("/api/decisions/{decision_id}")
+    def decide(decision_id: int, body: DecisionAnswer) -> TaskState:
+        current = _current()
+        if not current.answer(decision_id, body.answer):
+            raise HTTPException(404, f"decision {decision_id} is not waiting")
+        return current.snapshot()
+
+    @api.get("/api/decisions/{decision_id}/screenshot")
+    def screenshot(decision_id: int) -> FileResponse:
+        path = _current().screenshot(decision_id)
+        if path is None or not path.is_file():
+            raise HTTPException(404, "no screenshot")
+        return FileResponse(path, media_type="image/png")
+
+    # Registered last: the /api routes above must match before this catch-all.
+    if static is not None:
+        api.mount("/", StaticFiles(directory=static, html=True), name="webapp")
+    return api
+
+
+def _start(tasks: Tasks, kind: str, label: str, work) -> TaskState:  # noqa: ANN001
+    try:
+        return tasks.start(kind, label, work).snapshot()
+    except Busy as error:
+        raise HTTPException(409, str(error)) from error
+
+
+def _stages_work(settings: Settings, names: list[str], *, brief: bool = False):  # noqa: ANN202
+    async def work(task: Task) -> None:
+        from jobbot.pipeline.runner import brief_after, build_stages, run
+
+        settings.data.ensure()
+        conn = connect(settings.data.db)
+        try:
+            report = await run(names, build_stages(settings, conn))
+            for line, stage in zip(report.lines(), report.stages, strict=True):
+                task.say(line)
+                for error in stage.errors:
+                    task.say(f"  ! {error}")
+            if brief:
+                summary, problems = brief_after(conn, settings, report)
+                for problem in problems:
+                    task.say(f"  ! {problem}")
+                task.say(summary)
+            elif report.stopped:
+                task.say(f"stopped early: {report.stopped}")
+        finally:
+            conn.close()
+
+    return work
+
+
+def _json(text: str | None) -> list[str]:
+    import json
+
+    return json.loads(text) if text else []
+
+
+def _summary(row: sqlite3.Row) -> JobSummary:
+    return JobSummary(
+        application_id=row["application_id"],
+        job_id=row["id"],
+        company=row["company"],
+        title=row["title"],
+        location=row["location"] or "",
+        platform=row["platform"],
+        ats=row["ats"],
+        status=row["status"],
+        score=row["score"],
+        ghost_risk=row["ghost_risk"],
+        risk_flags=_json(row["risk_flags_json"]),
+        url=row["url"],
+        apply_url=row["apply_url"],
+        closed=row["closed_at"] is not None,
+        discovered_at=row["discovered_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+def serve(settings: Settings, *, open_browser: bool = True) -> None:
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    static = default_static()
+    if static is None:
+        raise ConfigError("The dashboard is not built: run `cd webapp && npm install && npm run build`.")
+    url = f"http://{settings.server.host}:{settings.server.port}"
+    if open_browser:
+        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
+    print(f"jobbot dashboard at {url}")  # noqa: T201
+    uvicorn.run(
+        create_app(settings, static),
+        host=settings.server.host,
+        port=settings.server.port,
+        log_level="warning",
+    )

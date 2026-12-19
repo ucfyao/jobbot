@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import shutil
 import sqlite3
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal, NoReturn
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import click
 import typer
@@ -19,13 +18,10 @@ from jobbot.domain.models import RawJob, Status
 from jobbot.settings import ConfigError, Employers, Settings, load_employers, load_settings
 
 if TYPE_CHECKING:
-    from jobbot.apply.base import Applier, Filled
-    from jobbot.domain.models import Application, Job
+    from jobbot.apply.base import Filled
     from jobbot.facts.profile import Material
-    from jobbot.pipeline.apply import ApplyReport
     from jobbot.pipeline.discover import DiscoverReport
     from jobbot.pipeline.enrich import EnrichReport
-    from jobbot.sources.liveness import Liveness
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Personal job-search automation.")
 
@@ -39,11 +35,6 @@ def _settings() -> Settings:
     except ConfigError as error:
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(1) from error
-
-
-def _todo(step: int) -> NoReturn:
-    typer.secho(f"Not implemented yet (build step {step}).", fg=typer.colors.YELLOW, err=True)
-    raise typer.Exit(2)
 
 
 @app.command()
@@ -324,87 +315,30 @@ def apply_cmd(
     limit: Annotated[int, typer.Option(help="At most this many applications.")] = 20,
 ) -> None:
     """Fill ready applications; send each only after your confirmation (never in --dry-run)."""
-    import httpx
-
-    from jobbot.apply.agent import AgentApplier
-    from jobbot.apply.answers import AnswerBook, Answerer
-    from jobbot.apply.easy_apply import EasyApplyApplier
-    from jobbot.apply.email import EmailApplier
-    from jobbot.apply.router import Route, Sites, route
-    from jobbot.browser.session import open_session, state_file
-    from jobbot.db import repo
-    from jobbot.llm.client import LLM
-    from jobbot.mcp.plugins.loader import load_plugins
-    from jobbot.pipeline.apply import apply as run_apply
-    from jobbot.sources.liveness import liveness
+    from jobbot.apply.session import apply_ready
 
     settings = _settings()
     material = _material()
-    folder = paths.config_dir()
-    book, sites = AnswerBook.load(folder / "answers.yaml"), Sites.load(folder / "sites.yaml")
     conn = connect(settings.data.db)
-    llm = LLM(settings, conn)
-    answerer = Answerer(material.profile, book, llm)
-    plugins = load_plugins(folder / "plugins")
-    state = state_file(settings.data.profiles, "linkedin")
-    pending = repo.pending(conn, repo.Stage.APPLY, limit)
-    jobs = [job for app in pending if (job := repo.get_job(conn, app.job_id))]
-    needs_linkedin = any(route(job, sites) == Route.EASY_APPLY for job in jobs)
-    if needs_linkedin and not state.exists():
-        typer.secho("LinkedIn jobs are waiting: run `jobbot login linkedin` first.", fg=typer.colors.YELLOW)
 
-    async def go() -> ApplyReport:
-        async with contextlib.AsyncExitStack() as stack:
-            page = (
-                await stack.enter_async_context(open_session(state))
-                if needs_linkedin and state.exists()
-                else None
-            )
-            client = await stack.enter_async_context(httpx.AsyncClient(follow_redirects=True, timeout=20))
+    async def approve(filled: Filled) -> bool:
+        return await asyncio.to_thread(_ask_send, filled)
 
-            def appliers(which: Route, job: Job, app: Application) -> Applier | None:
-                cover = Path(app.cover_path).with_suffix(".txt") if app.cover_path else None
-                letter = cover.read_text(encoding="utf-8") if cover and cover.is_file() else ""
-                if which == Route.EMAIL:
-                    return EmailApplier(material.profile)
-                if which == Route.EASY_APPLY and page is not None:
-                    shots = settings.data.traces / str(app.id)
-                    return EasyApplyApplier(page, answerer.for_job(job, letter), manual=manual, shots=shots)
-                if which == Route.AGENT:
-                    return AgentApplier(
-                        llm,
-                        material.profile,
-                        book,
-                        plugins=plugins,
-                        sites=sites,
-                        profile_dir=settings.data.profiles / "agent",
-                        traces=settings.data.traces,
-                        max_steps=settings.quota.agent_max_steps,
-                        cover_text=letter,
-                    )
-                return None
+    async def manual(question: str) -> Literal["continue", "later", "skip"]:
+        return await asyncio.to_thread(_ask_manual, question)  # type: ignore[return-value]
 
-            async def approve(filled: Filled) -> bool:
-                return await asyncio.to_thread(_ask_send, filled)
-
-            async def manual(question: str) -> Literal["continue", "later", "skip"]:
-                return await asyncio.to_thread(_ask_manual, question)  # type: ignore[return-value]
-
-            async def check(url: str) -> Liveness:
-                return await liveness(url, client)
-
-            return await run_apply(
-                conn,
-                appliers,
-                approve,
-                sites=sites,
-                check=check,
-                submit=settings.submit,
-                dry_run=dry_run,
-                limit=limit,
-            )
-
-    report = asyncio.run(go())
+    report = asyncio.run(
+        apply_ready(
+            settings,
+            conn,
+            material,
+            approve=approve,
+            manual=manual,
+            dry_run=dry_run,
+            limit=limit,
+            warn=lambda text: typer.secho(text, fg=typer.colors.YELLOW),
+        )
+    )
     conn.close()
     for line in report.lines:
         typer.echo(f"  {line}")
@@ -426,10 +360,8 @@ def run(
     ] = None,
 ) -> None:
     """Run pipeline stages in order, then write the brief and send it where settings.notify says."""
-    from jobbot.notify import brief, send
-    from jobbot.pipeline.runner import UnknownStage, build_stages, resolve
+    from jobbot.pipeline.runner import UnknownStage, brief_after, build_stages, resolve
     from jobbot.pipeline.runner import run as run_stages
-    from jobbot.pipeline.track import TrackReport
 
     try:
         names = resolve(stages)
@@ -444,12 +376,9 @@ def run(
         typer.echo(line)
         for error in stage.errors:
             typer.secho(f"  ! {error}", fg=typer.colors.RED)
-    tracked = next((s.data for s in report.stages if isinstance(s.data, TrackReport)), None)
-    text, summary = brief(
-        conn, settings, report.lines(), tracked.follow_ups if tracked else (), report.stopped
-    )
+    summary, problems = brief_after(conn, settings, report)
     conn.close()
-    for problem in send(settings, text, summary):
+    for problem in problems:
         typer.secho(f"  ! {problem}", fg=typer.colors.YELLOW)
     if report.stopped:
         typer.secho(f"stopped early: {report.stopped}", fg=typer.colors.YELLOW)
@@ -552,9 +481,17 @@ def login(platform: Annotated[str, typer.Argument(help="linkedin | seek | indeed
 
 
 @app.command()
-def serve() -> None:
-    """Start the local dashboard."""
-    _todo(9)
+def serve(
+    open_browser: Annotated[bool, typer.Option("--open/--no-open", help="Open it in the browser.")] = True,
+) -> None:
+    """Start the local dashboard on 127.0.0.1 (settings.server.port, 8420 by default)."""
+    from jobbot.server.app import serve as run_server
+
+    try:
+        run_server(_settings(), open_browser=open_browser)
+    except ConfigError as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
 
 
 @app.command()

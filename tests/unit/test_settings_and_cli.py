@@ -54,9 +54,3 @@ def test_status_on_empty_database(config_dir: Path) -> None:
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
     assert "No applications yet" in result.output
-
-
-def test_unbuilt_commands_say_so(config_dir: Path) -> None:
-    result = runner.invoke(app, ["serve"])
-    assert result.exit_code == 2
-    assert "Not implemented yet" in result.output

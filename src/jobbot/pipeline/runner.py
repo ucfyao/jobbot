@@ -155,3 +155,15 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
         "cover": run_cover,
         "track": run_track,
     }
+
+
+def brief_after(conn: sqlite3.Connection, settings: Settings, report: RunReport) -> tuple[str, list[str]]:
+    """Write the brief for a finished run and send it to every channel: (summary, channel problems)."""
+    from jobbot.notify import brief, send
+    from jobbot.pipeline.track import TrackReport
+
+    tracked = next((s.data for s in report.stages if isinstance(s.data, TrackReport)), None)
+    text, summary = brief(
+        conn, settings, report.lines(), tracked.follow_ups if tracked else (), report.stopped
+    )
+    return summary, send(settings, text, summary)
