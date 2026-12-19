@@ -1,5 +1,9 @@
 import type {
+  Account,
+  Added,
+  AddJob,
   Answer,
+  ScheduleView,
   ConfigSaved,
   ConfigText,
   ConfigView,
@@ -10,10 +14,12 @@ import type {
 export class ApiError extends Error {
   status: number
   problems: FieldProblem[] // fields at fault, when the server says which
-  constructor(status: number, message: string, problems: FieldProblem[] = []) {
+  needsDetails: boolean // adding a job: the link cannot be read, a title and company are needed
+  constructor(status: number, message: string, problems: FieldProblem[] = [], needsDetails = false) {
     super(message)
     this.status = status
     this.problems = problems
+    this.needsDetails = needsDetails
   }
 }
 
@@ -22,7 +28,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const detail = await res.json().catch(() => null)
     const d = detail?.detail
-    if (d && typeof d === 'object' && 'errors' in d) throw new ApiError(res.status, d.message, d.errors)
+    if (d && typeof d === 'object' && 'errors' in d) throw new ApiError(res.status, d.message, d.errors, Boolean(d.needs_details))
     const message = typeof d === 'string' ? d : `${path} responded ${res.status}`
     throw new ApiError(res.status, message)
   }
@@ -76,3 +82,10 @@ export const getConfigFile = (name: string) => request<ConfigText>(`/api/config/
 export const saveConfigFile = (name: string, text: string) => post<ConfigSaved>('/api/config/file', { name, text }, 'PUT')
 export const saveConfigSection = (name: FormFile, key: string, value: unknown) =>
   post<ConfigSaved>('/api/config/section', { name, key, value }, 'PUT')
+
+export const addJob = (job: AddJob) => post<Added>('/api/jobs', job)
+export const getAccounts = () => request<Account[]>('/api/accounts')
+export const startLogin = (platform: string) => post<TaskState>(`/api/accounts/${platform}/login`, {})
+export const getSchedule = () => request<ScheduleView>('/api/schedule')
+export const installSchedule = (at: string, stages: string[]) => post<ScheduleView>('/api/schedule', { at, stages }, 'PUT')
+export const removeSchedule = () => request<ScheduleView>('/api/schedule', { method: 'DELETE' })

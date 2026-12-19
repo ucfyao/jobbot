@@ -117,12 +117,37 @@ def remove() -> bool:
     return False
 
 
-def status() -> str:
+@dataclass(frozen=True)
+class Installed:
+    hour: int
+    minute: int
+    stages: list[str]
+    state: str  # from launchctl, e.g. "state = not running"
+    last_exit: str  # e.g. "last exit code = 0"
+
+
+def installed() -> Installed | None:
+    """The job launchd has loaded, read back from its plist; None when it is not scheduled."""
     done = _launchctl("print", f"gui/{os.getuid()}/{LABEL}")
-    if done.returncode:
-        return "not scheduled"
-    state = next(
-        (line.strip() for line in done.stdout.splitlines() if line.strip().startswith("state =")), ""
+    target = agent_file()
+    if done.returncode or not target.is_file():
+        return None
+    data = plistlib.loads(target.read_bytes())
+    lines = [line.strip() for line in done.stdout.splitlines()]
+    interval = data.get("StartCalendarInterval") or {}
+    arguments = list(data.get("ProgramArguments") or [])
+    stages = arguments[arguments.index("run") + 1 :] if "run" in arguments else []
+    return Installed(
+        hour=int(interval.get("Hour", 0)),
+        minute=int(interval.get("Minute", 0)),
+        stages=stages,
+        state=next((line for line in lines if line.startswith("state =")), ""),
+        last_exit=next((line for line in lines if "last exit code" in line), ""),
     )
-    last = next((line.strip() for line in done.stdout.splitlines() if "last exit code" in line), "")
-    return f"scheduled ({agent_file()}); {state}; {last}".rstrip("; ")
+
+
+def status() -> str:
+    job = installed()
+    if job is None:
+        return "not scheduled"
+    return f"scheduled ({agent_file()}); {job.state}; {job.last_exit}".rstrip("; ")

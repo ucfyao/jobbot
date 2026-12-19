@@ -100,7 +100,7 @@ class Decision(BaseModel):
     """Something the running apply waits on the person for."""
 
     id: int
-    kind: Literal["send", "manual"]
+    kind: Literal["send", "manual", "signin"]
     summary: str = ""
     fields: dict[str, str] = Field(default_factory=dict)
     has_screenshot: bool = False
@@ -112,7 +112,7 @@ class DecisionAnswer(BaseModel):
 
 
 class TaskState(BaseModel):
-    kind: Literal["run", "apply"]
+    kind: Literal["run", "apply", "login"]
     label: str
     running: bool
     lines: list[str] = Field(default_factory=list)
@@ -177,3 +177,49 @@ class SectionSave(BaseModel):
 class ConfigSaved(BaseModel):
     name: str
     warnings: list[str] = Field(default_factory=list)
+
+
+# ── Adding a job, sign-ins, schedule ─────────────────────────────────────────
+
+
+class AddJob(BaseModel):
+    """A posting link, or a pasted description; title and company when jobbot cannot read the link."""
+
+    url: str = ""
+    text: str = ""
+    title: str = ""
+    company: str = ""
+    location: str = ""
+
+
+class Added(BaseModel):
+    application_id: int | None
+    created: bool
+    title: str
+    company: str
+
+
+class Account(BaseModel):
+    platform: str
+    saved: bool  # a session file exists
+    saved_at: datetime | None = None
+    expires_at: datetime | None = None  # of the sign-in cookie, where jobbot knows which it is
+
+
+class ScheduleView(BaseModel):
+    supported: bool  # launchd (macOS); elsewhere a crontab line is shown
+    installed: bool
+    at: str | None = None  # HH:MM
+    stages: list[str] = Field(default_factory=list)  # empty: the default run
+    state: str = ""
+    last_exit: str = ""
+    logs: str
+    guarded: list[str] = Field(default_factory=list)  # folders that need Full Disk Access
+    python: str
+    cron_line: str | None = None
+    default_stages: list[str]
+
+
+class ScheduleRequest(BaseModel):
+    at: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    stages: list[str] = Field(default_factory=list)
