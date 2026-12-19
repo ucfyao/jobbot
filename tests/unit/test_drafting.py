@@ -313,3 +313,18 @@ def test_html_is_escaped_and_caps_titles_stay_entries(header: str) -> None:
     html = build_resume_html(parse_resume(assemble_resume_text(data, PROFILE)))
     assert "R&amp;D" in html and "&lt;script&gt;" in html and "<script>" not in html
     assert header in html
+
+
+def test_certifications_and_publications_must_come_from_the_master() -> None:
+    master = MASTER + "\n## Certifications\n- **AWS Certified Solutions Architect - Associate**"
+    kept = resume(certifications=["AWS Certified Solutions Architect - Associate"])
+    assert validate_resume(kept, PROFILE, master=master).passed  # markdown emphasis ignored
+    invented = resume(certifications=["CKA Kubernetes Administrator"])
+    assert validate_resume(invented, PROFILE, master=master).errors == [
+        "Not in the base resume: 'CKA Kubernetes Administrator'"
+    ]
+    text = assemble_resume_text(kept, PROFILE)
+    assert "CERTIFICATIONS\n- AWS Certified" in text and "PUBLICATIONS" not in text
+    html = build_resume_html(parse_resume(text))
+    assert "<li>AWS Certified Solutions Architect - Associate</li>" in html
+    assert set(parse_resume(text)["sections"]) >= {"CERTIFICATIONS", "EDUCATION"}

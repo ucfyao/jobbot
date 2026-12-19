@@ -134,7 +134,7 @@ async def tailor_resume(llm: LLM, material: Material, master: str, job: Job, cfg
             avoid.append("Output was not valid JSON. Return ONLY the JSON object, nothing else.")
             result.errors = [f"invalid output: {error}"]
             continue
-        validation = validate_resume(data, material.profile, cfg.validation_mode)
+        validation = validate_resume(data, material.profile, cfg.validation_mode, resume)
         result.text = assemble_resume_text(data, material.profile)
         result.warnings, result.errors = validation.warnings, validation.errors
         if not validation.passed:

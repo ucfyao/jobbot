@@ -30,6 +30,9 @@ class TailoredResume(BaseModel):
     experience: list[Entry]
     projects: list[Entry]
     education: str
+    # Only when the job values them; each line copied from the master (checked by the validator).
+    certifications: list[str] = Field(default_factory=list)
+    publications: list[str] = Field(default_factory=list)
 
 
 def contact_line(profile: CandidateProfile) -> str:
@@ -57,5 +60,8 @@ def assemble_resume_text(data: TailoredResume, profile: CandidateProfile) -> str
             lines.append("")
         if lines[-1] == "":
             lines.pop()
+    for section, items in (("CERTIFICATIONS", data.certifications), ("PUBLICATIONS", data.publications)):
+        if items:
+            lines += ["", section, *(f"- {sanitize_text(item)}" for item in items)]
     lines += ["", "EDUCATION", sanitize_text(data.education)]
     return "\n".join(lines)

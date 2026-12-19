@@ -96,8 +96,15 @@ def _leaks(text: str) -> list[str]:
     return [phrase for phrase in LLM_LEAK_PHRASES if phrase in text]
 
 
-def validate_resume(data: TailoredResume, profile: CandidateProfile, mode: str = "normal") -> Validation:
-    """ApplyPilot `validate_json_fields`."""
+def _plain(text: str) -> str:
+    """Lowercase words only, so markdown emphasis or punctuation in the master does not matter."""
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def validate_resume(
+    data: TailoredResume, profile: CandidateProfile, mode: str = "normal", master: str = ""
+) -> Validation:
+    """ApplyPilot `validate_json_fields`, plus: certifications and publications must come from the master."""
     result = Validation()
     for name in ("title", "summary", "skills", "experience", "education"):
         if not getattr(data, name):
@@ -117,6 +124,12 @@ def validate_resume(data: TailoredResume, profile: CandidateProfile, mode: str =
             result.errors.append(f"Company '{company}' missing from experience")
     if facts.preserved_school and facts.preserved_school.lower() not in data.education.lower():
         result.errors.append(f"Education '{facts.preserved_school}' missing")
+
+    if master:
+        source = _plain(master)
+        for item in (*data.certifications, *data.publications):
+            if _plain(item) not in source:
+                result.errors.append(f"Not in the base resume: '{item}'")
 
     parts = [data.summary] + [b for e in (*data.experience, *data.projects) for b in e.bullets]
     text = " ".join(parts).lower()

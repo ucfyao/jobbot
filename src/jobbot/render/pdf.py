@@ -16,6 +16,8 @@ SECTION_TITLES = {
     "TECHNICAL SKILLS": "Technical Skills",
     "EXPERIENCE": "Experience",
     "PROJECTS": "Projects",
+    "CERTIFICATIONS": "Certifications",
+    "PUBLICATIONS": "Publications",
     "EDUCATION": "Education",
 }
 
@@ -146,6 +148,12 @@ def build_resume_html(resume: dict) -> str:
     for key in ("EXPERIENCE", "PROJECTS"):
         if sections.get(key):
             parts.append(_section(SECTION_TITLES[key], _entries_html(sections[key])))
+    for key in ("CERTIFICATIONS", "PUBLICATIONS"):
+        if sections.get(key):
+            items = "".join(
+                f"<li>{escape(line.strip()[2:])}</li>" for line in sections[key].splitlines() if line.strip()
+            )
+            parts.append(_section(SECTION_TITLES[key], f"<ul>{items}</ul>"))
     if "EDUCATION" in sections:
         parts.append(_section("Education", f'<div class="edu">{escape(sections["EDUCATION"])}</div>'))
     contact = (
