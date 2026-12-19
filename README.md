@@ -8,6 +8,7 @@ facts, and fill applications, sending each only after you confirm.
 ```bash
 uv sync
 uv run jobbot init        # creates config/*.yaml from the examples, and the database
+uv run patchright install chromium   # the browser that fills forms (install it before the next one)
 uv run playwright install chromium   # headless browser for reading pages and printing PDFs
 ```
 
@@ -30,7 +31,7 @@ Model calls go through your claude or codex CLI subscription; no API key is need
 | `jobbot draft` | Tailor the chosen master to each job, validate it, check it for fabrication, print a PDF |
 | `jobbot review` | List drafts; `--ready` / `--skip` them (ready ones get a cover letter) |
 | `jobbot cover` | Cover letters for ready applications that have none |
-| `jobbot apply` | Check the posting is open, then fill ready applications: LinkedIn Easy Apply, email drafts; other forms wait for you until the agent applier. Sends only after you confirm (`--dry-run` by default) |
+| `jobbot apply` | Check the posting is open, then fill ready applications: LinkedIn Easy Apply, email drafts, and any other form through the form agent (claude/codex driving the `jobbot-browser` MCP tools). The model never sends: jobbot does, after you confirm (`--dry-run` by default) |
 | `jobbot run` | Run stages in order |
 | `jobbot add` | Add a posting by hand |
 | `jobbot login <platform>` | Sign in by hand and keep the session |

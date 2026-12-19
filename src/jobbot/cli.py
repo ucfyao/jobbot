@@ -326,6 +326,7 @@ def apply_cmd(
     """Fill ready applications; send each only after your confirmation (never in --dry-run)."""
     import httpx
 
+    from jobbot.apply.agent import AgentApplier
     from jobbot.apply.answers import AnswerBook, Answerer
     from jobbot.apply.easy_apply import EasyApplyApplier
     from jobbot.apply.email import EmailApplier
@@ -333,6 +334,7 @@ def apply_cmd(
     from jobbot.browser.session import open_session, state_file
     from jobbot.db import repo
     from jobbot.llm.client import LLM
+    from jobbot.mcp.plugins.loader import load_plugins
     from jobbot.pipeline.apply import apply as run_apply
     from jobbot.sources.liveness import liveness
 
@@ -341,7 +343,9 @@ def apply_cmd(
     folder = paths.config_dir()
     book, sites = AnswerBook.load(folder / "answers.yaml"), Sites.load(folder / "sites.yaml")
     conn = connect(settings.data.db)
-    answerer = Answerer(material.profile, book, LLM(settings, conn))
+    llm = LLM(settings, conn)
+    answerer = Answerer(material.profile, book, llm)
+    plugins = load_plugins(folder / "plugins")
     state = state_file(settings.data.profiles, "linkedin")
     pending = repo.pending(conn, repo.Stage.APPLY, limit)
     jobs = [job for app in pending if (job := repo.get_job(conn, app.job_id))]
@@ -359,13 +363,25 @@ def apply_cmd(
             client = await stack.enter_async_context(httpx.AsyncClient(follow_redirects=True, timeout=20))
 
             def appliers(which: Route, job: Job, app: Application) -> Applier | None:
+                cover = Path(app.cover_path).with_suffix(".txt") if app.cover_path else None
+                letter = cover.read_text(encoding="utf-8") if cover and cover.is_file() else ""
                 if which == Route.EMAIL:
                     return EmailApplier(material.profile)
                 if which == Route.EASY_APPLY and page is not None:
-                    cover = Path(app.cover_path).with_suffix(".txt") if app.cover_path else None
-                    letter = cover.read_text(encoding="utf-8") if cover and cover.is_file() else ""
                     shots = settings.data.traces / str(app.id)
                     return EasyApplyApplier(page, answerer.for_job(job, letter), manual=manual, shots=shots)
+                if which == Route.AGENT:
+                    return AgentApplier(
+                        llm,
+                        material.profile,
+                        book,
+                        plugins=plugins,
+                        sites=sites,
+                        profile_dir=settings.data.profiles / "agent",
+                        traces=settings.data.traces,
+                        max_steps=settings.quota.agent_max_steps,
+                        cover_text=letter,
+                    )
                 return None
 
             async def approve(filled: Filled) -> bool:
@@ -396,6 +412,7 @@ def apply_cmd(
         f"submitted {report.submitted}  filled {report.filled}  needs you {report.needs_manual}  "
         f"blocked {report.blocked}  skipped {report.skipped}  closed {report.closed}  failed {report.failed}"
         + ("  (dry run: nothing sent)" if dry_run else "")
+        + (f"\nstopped early: {report.stopped}" if report.stopped else "")
     )
 
 

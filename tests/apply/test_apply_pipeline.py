@@ -225,17 +225,45 @@ async def test_closed_postings_are_skipped_before_any_form(conn: sqlite3.Connect
     assert stored is not None and stored.closed_at is not None
 
 
-async def test_other_forms_wait_for_the_agent_applier(conn: sqlite3.Connection, tmp_path: Path) -> None:
+async def test_forms_without_an_applier_go_to_the_person(conn: sqlite3.Connection, tmp_path: Path) -> None:
     app_id = ready(conn, tmp_path, job(conn, Platform.INDEED, apply_url="https://jobs.lever.co/acme/1"))
     report = await apply(conn, lambda *_: None, no, sites=Sites(), check=open_, submit=SubmitSettings())
     assert report.needs_manual == 1 and status(conn, app_id) == Status.NEEDS_MANUAL
-    assert "agent applier" in report.lines[0]
+    assert "no applier" in report.lines[0]
 
 
 async def test_linkedin_jobs_wait_for_a_session(conn: sqlite3.Connection, tmp_path: Path) -> None:
     app_id = ready(conn, tmp_path, job(conn))
     report = await apply(conn, lambda *_: None, no, sites=Sites(), check=open_, submit=SubmitSettings())
     assert status(conn, app_id) == Status.READY and "jobbot login linkedin" in report.lines[0]
+
+
+async def test_quota_keeps_the_application_ready_and_stops(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    from jobbot.llm.quota import QuotaExceeded
+
+    first = ready(conn, tmp_path, job(conn, Platform.INDEED, apply_url="https://jobs.lever.co/acme/1"))
+    second = ready(
+        conn,
+        tmp_path,
+        job(conn, Platform.INDEED, source_id="2", company="B", apply_url="https://jobs.lever.co/b/1"),
+    )
+    tried: list[int] = []
+
+    class Spent(FakeApplier):
+        async def apply(self, ctx: ApplyContext, approve: object) -> ApplyOutcome:
+            tried.append(ctx.application.id)
+            raise QuotaExceeded("apply: 15/15 calls today")
+
+    report = await apply(
+        conn,
+        lambda *_: Spent(ApplyOutcome(kind=OutcomeKind.FAILED)),
+        no,
+        sites=Sites(),
+        check=open_,
+        submit=SubmitSettings(),
+    )
+    assert tried == [first] and "15/15" in report.stopped
+    assert status(conn, first) == Status.READY and status(conn, second) == Status.READY
 
 
 async def test_live_send_asks_the_person_unless_the_auto_rule_approves(
