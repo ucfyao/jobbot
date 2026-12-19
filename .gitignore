@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.pyright/
+*.egg-info/
+dist/
+build/
+
+# Secrets and personal config
+.env
+config/*.yaml
+!config/*.example.yaml
+
+# Runtime data
+data/
+profiles/
+*.db
+*.db-shm
+*.db-wal
+
+# Worktrees
+.worktrees/
+
+# Frontend
+webapp/node_modules/
+webapp/dist/
+
+# OS
+.DS_Store
