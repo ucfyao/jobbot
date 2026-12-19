@@ -107,15 +107,6 @@ def add_discovered(conn: sqlite3.Connection, raw: RawJob, *, ats: Ats = Ats.UNKN
             )
         else:
             job_id = row["id"]
-            # Another source may know what the first did not: an apply link, a fuller description.
-            conn.execute(
-                """UPDATE jobs SET
-                     apply_url = COALESCE(apply_url, ?),
-                     ats = CASE WHEN ats = 'unknown' AND ? IS NOT NULL THEN ? ELSE ats END,
-                     description = CASE WHEN length(?) > length(description) THEN ? ELSE description END
-                   WHERE id = ?""",
-                (raw.apply_url, raw.apply_url, ats, raw.description, raw.description, job_id),
-            )
         conn.execute(
             """INSERT INTO job_sources (source, source_id, job_id, url, seen_at) VALUES (?, ?, ?, ?, ?)
                ON CONFLICT (source, source_id) DO UPDATE SET seen_at = excluded.seen_at""",

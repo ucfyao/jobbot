@@ -3,8 +3,11 @@
 - list:   /jobs-guest/jobs/api/seeMoreJobPostings/search  (filters work, ~10 cards a page, paged by `start=`)
 - detail: /jobs-guest/jobs/api/jobPosting/<id>             (title, company, location, full JD, apply mode)
 
-About one request in six comes back 200 with a JavaScript bot-check page instead; it is retried.
-The guest page says whether a job is Easy Apply but never shows an external apply link: enrich finds it.
+As in v1: 429/5xx are retried; a search page with no cards (the end, or a bot-check page) ends the
+query, with a warning when it is the first page (as JobSpy does); a detail request that fails skips
+the job, and a detail page with no posting on it keeps the job with its card's data. Companies
+already decided on are skipped before their detail request. The guest page says whether a job is Easy
+Apply but never shows an external apply link: that is read from the job's page when applying.
 """
 
 from __future__ import annotations
@@ -29,12 +32,6 @@ MAX_PAGES = 30
 
 def view_url(job_id: str) -> str:
     return f"https://www.linkedin.com/jobs/view/{job_id}/"
-
-
-def is_challenge(page: str) -> bool:
-    """The bot check is a tiny page that meta-refreshes to linkedin.com and holds no job markup."""
-    head = page[:2000]
-    return 'http-equiv="refresh"' in head and "jobPosting:" not in page and "top-card-layout" not in page
 
 
 def search_params(query: SearchQuery, start: int, max_age_days: int) -> dict[str, str]:
@@ -124,7 +121,7 @@ class LinkedInSource:
         self.warnings: list[str] = []
 
     async def posting(self, job_id: str) -> RawJob:
-        page = await self.http.get_text(POSTING_URL.format(job_id=job_id), blocked=is_challenge)
+        page = await self.http.get_text(POSTING_URL.format(job_id=job_id))
         return parse_posting(job_id, page)
 
     async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
@@ -136,7 +133,7 @@ class LinkedInSource:
                 break
             try:
                 page = await self.http.get_text(
-                    SEARCH_URL, params=search_params(query, start, self.max_age_days), blocked=is_challenge
+                    SEARCH_URL, params=search_params(query, start, self.max_age_days)
                 )
             except SourceError:
                 if not jobs:
@@ -144,6 +141,8 @@ class LinkedInSource:
                 self.warnings.append(f"stopped paging '{query.keywords}' at start={start}")
                 break
             cards = parse_cards(page)
+            if not cards and start == 0:
+                self.warnings.append(f"no jobs on the first page for '{query.keywords}' (blocked?)")
             fresh = [card for card in cards if card.id not in seen]
             seen.update(card.id for card in cards)
             if not fresh:

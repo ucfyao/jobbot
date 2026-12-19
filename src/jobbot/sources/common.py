@@ -13,7 +13,7 @@ from typing import Any
 import httpx
 from markdownify import markdownify
 
-from jobbot.settings import SearchQuery
+from jobbot.settings import LocationFilters, SearchSettings
 from jobbot.sources.base import SourceError
 
 USER_AGENT = (
@@ -26,10 +26,7 @@ Sleep = Callable[[float], Awaitable[None]]
 
 
 class Http:
-    """httpx with retries: 429/5xx, network errors and bot-check pages are retried with backoff.
-
-    `blocked` recognises a page that came back 200 but is a challenge, not the content.
-    """
+    """httpx with retries: 429/5xx and network errors are retried with backoff (as v1 and ApplyPilot do)."""
 
     def __init__(
         self,
@@ -61,7 +58,6 @@ class Http:
         *,
         params: dict[str, str] | None = None,
         json: Any = None,
-        blocked: Callable[[str], bool] | None = None,
     ) -> httpx.Response:
         last = ""
         for attempt in range(self.retries + 1):
@@ -71,10 +67,8 @@ class Http:
                 last = f"{type(error).__name__}: {error}"
             else:
                 if response.status_code == 200:
-                    if blocked is None or not blocked(response.text):
-                        return response
-                    last = "bot-check page"
-                elif response.status_code in _RETRY_STATUS:
+                    return response
+                if response.status_code in _RETRY_STATUS:
                     last = f"HTTP {response.status_code}"
                 else:
                     raise SourceError(f"HTTP {response.status_code} from {url}")
@@ -82,8 +76,8 @@ class Http:
                 await self.sleep(self.backoff * (attempt + 1) + random.uniform(0, 1))
         raise SourceError(f"{url}: {last} after {self.retries + 1} tries")
 
-    async def get_text(self, url: str, *, params: dict[str, str] | None = None, **kw: Any) -> str:
-        return (await self.request("GET", url, params=params, **kw)).text
+    async def get_text(self, url: str, *, params: dict[str, str] | None = None) -> str:
+        return (await self.request("GET", url, params=params)).text
 
     async def get_json(self, url: str, *, params: dict[str, str] | None = None) -> Any:
         return (await self.request("GET", url, params=params)).json()
@@ -110,40 +104,51 @@ def unescape_html(fragment: str | None) -> str:
     return html.unescape(fragment or "")
 
 
-def _words(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9+#]+", text.lower())
+def whole_words(words: list[str]) -> re.Pattern[str]:
+    """AIHawk database `_whole_words`: any of the words, whole, in any case. No \\b, so `c++` keeps its
+    symbols and `java` does not match `javascript`."""
+    alternatives = "|".join(re.escape(word) for word in words)
+    return re.compile(r"(?<![^\W_])(?:" + alternatives + r")(?![^\W_])", re.IGNORECASE)
 
 
-def title_matches(keywords: str, title: str) -> bool:
-    """Every keyword appears in the title ("Full Stack Engineer" matches "Senior Full-Stack Engineer")."""
-    lowered = title.lower()
-    return all(word in lowered for word in _words(keywords))
+def title_matches(title: str, wordings: list[str]) -> bool:
+    """AIHawk's title rule: the title holds one of the wordings as whole words (no wordings: everything)."""
+    wordings = [wording for wording in wordings if wording.strip()]
+    return not wordings or whole_words(wordings).search(title) is not None
 
 
-def location_matches(query: SearchQuery, location: str, *, remote: bool = False) -> bool:
-    """In the query's city; or remote, if the query allows it, within the query's country.
+_REMOTE = ("remote", "anywhere", "work from home", "wfh", "distributed")
 
-    "US - Remote" does not match a Sydney query: a remote job counts only when its location names the
-    query's country (the last part of query.location) or says nothing but "Remote".
+
+def location_ok(location: str | None, filters: LocationFilters) -> bool:
+    """ApplyPilot discovery `_location_ok`: empty or remote passes; then reject patterns; then accept.
+
+    One difference: with no accept patterns configured every location passes (ApplyPilot rejects all).
     """
-    parts = [part.strip().lower() for part in query.location.split(",") if part.strip()]
-    where = location.lower()
-    if not parts or not where.strip():
-        return True  # no location asked for, or none shown: scoring decides
-    if parts[0] in where:
+    if not location:
         return True
-    if not (query.remote_ok and (remote or "remote" in where)):
+    where = location.lower()
+    if any(word in where for word in _REMOTE):
+        return True
+    if any(pattern.lower() in where for pattern in filters.reject_patterns):
         return False
-    return parts[-1] in where or where.strip() == "remote"
+    if not filters.accept_patterns:
+        return True
+    return any(pattern.lower() in where for pattern in filters.accept_patterns)
 
 
-def matches(query: SearchQuery, title: str, location: str, *, remote: bool = False) -> bool:
-    return title_matches(query.keywords, title) and location_matches(query, location, remote=remote)
-
-
-def excluded_title(title: str, words: list[str]) -> bool:
-    lowered = title.lower()
-    return any(re.search(rf"\b{re.escape(word.lower())}\b", lowered) for word in words)
+def exclusion_reason(title: str, company: str, description: str, search: SearchSettings) -> str | None:
+    """ApplyPilot config `job_exclusion_reason`: the first configured term found, as a substring."""
+    for term in search.exclude_titles:
+        if term.casefold() in title.casefold():
+            return f"excluded title: {term}"
+    for term in search.exclude_companies:
+        if term.casefold() in company.casefold():
+            return f"excluded company: {term}"
+    for term in search.exclude_description_terms:
+        if term.casefold() in description.casefold():
+            return f"excluded requirement: {term}"
+    return None
 
 
 def parse_time(value: object) -> datetime | None:

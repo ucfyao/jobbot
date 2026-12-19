@@ -39,22 +39,24 @@ def build_sources(
     if wanted("linkedin", on.linkedin):
         sources.append(LinkedInSource(http, max_age_days=age, skip_company=skip_company))
     if wanted("jobspy", on.jobspy):
-        sources.append(JobSpySource(max_age_days=age))
+        sources.append(JobSpySource(name="indeed", sites=["indeed"], max_age_days=age))
     if wanted("ats_boards", on.ats_boards):
         if employers.greenhouse or employers.lever or employers.ashby:
-            sources.append(AtsBoardsSource(http, employers))
+            sources.append(AtsBoardsSource(http, employers, locations=settings.search.location))
         else:
             notes.append("ats_boards: no greenhouse/lever/ashby boards in employers.yaml")
     if wanted("workday", on.workday):
         if employers.workday:
-            sources.append(WorkdaySource(http, employers.workday))
+            sources.append(WorkdaySource(http, employers.workday, locations=settings.search.location))
         else:
             notes.append("workday: no Workday sites in employers.yaml")
     if wanted("smartextract", on.smartextract):
         if employers.career_pages:
-            sources.append(SmartExtractSource(employers.career_pages, llm))
+            sources.append(
+                SmartExtractSource(employers.career_pages, llm, locations=settings.search.location)
+            )
         else:
             notes.append("smartextract: no career_pages in employers.yaml")
     if wanted("seek", on.seek):
-        notes.append("seek: not available (SEEK blocks automated browsers with Cloudflare)")
+        notes.append("seek: not available (blocked by Cloudflare; JobSpy's SEEK scraper needs a proxy)")
     return sources, notes

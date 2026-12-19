@@ -3,6 +3,8 @@
 # data_dir: ~/jobbot-data          # default: <repo>/data
 
 search:
+  # Sites with a search use the keywords; job boards and career pages have none, so their titles must
+  # hold the keywords as whole words (AIHawk's rule): add a query per title you want, e.g. "Backend Developer".
   queries:
     - keywords: "Software Engineer"
       location: "Sydney, New South Wales, Australia"
@@ -12,13 +14,20 @@ search:
       location: "Sydney, New South Wales, Australia"
   max_age_days: 7
   max_per_query: 50
-  exclude_title_words: ["intern", "graduate", "principal", "head of"]
+  # Filters applied to every posting found (case-insensitive substrings, as in ApplyPilot).
+  exclude_titles: ["intern", "graduate", "principal", "head of"]
+  exclude_companies: []
+  exclude_description_terms: []     # e.g. "security clearance", "australian citizen"
+  location:
+    # Passes when the location is empty or remote, or contains an accept pattern and no reject pattern.
+    accept_patterns: ["Sydney", "NSW", "New South Wales", "Australia"]
+    reject_patterns: []
 
 platforms:
-  linkedin: true
-  ats_boards: true      # Greenhouse / Lever / Ashby boards of companies in employers.yaml
-  seek: false          # blocked by Cloudflare for automated browsers; not available yet
-  jobspy: true          # Indeed AU via JobSpy
+  linkedin: true        # LinkedIn guest API (v1 scraper)
+  ats_boards: true      # Greenhouse / Lever / Ashby boards in employers.yaml, matched by title
+  seek: false          # blocked (Cloudflare; JobSpy's SEEK scraper also gets 403 without a proxy)
+  jobspy: true          # Indeed AU through JobSpy
   workday: true         # Workday tenants in employers.yaml
   smartextract: false   # arbitrary career pages in employers.yaml
 

@@ -132,9 +132,12 @@ def discover(
 @app.command()
 def enrich(
     limit: Annotated[int, typer.Option(help="At most this many jobs.")] = 100,
-    browser: Annotated[bool, typer.Option(help="Render pages a plain request cannot read.")] = True,
+    browser: Annotated[
+        bool,
+        typer.Option(help="Open pages in a browser (as ApplyPilot does); --no-browser uses plain requests."),
+    ] = True,
 ) -> None:
-    """Fill in descriptions and apply links, identify the ATS, drop closed postings."""
+    """Read the pages of jobs listed without a full description; identify the ATS from apply links."""
     from jobbot.browser.render import render_page
     from jobbot.llm.client import LLM
     from jobbot.pipeline.enrich import enrich as run_enrich
@@ -153,8 +156,8 @@ def enrich(
     report = asyncio.run(go())
     conn.close()
     typer.echo(
-        f"checked {report.checked}  enriched {report.enriched}  closed {report.closed}  "
-        f"apply links found {report.links_found}  retry later {report.retry_later}"
+        f"checked {report.checked}  enriched {report.enriched}  pages read {report.pages_read}  "
+        f"still without description {report.no_description}"
     )
     for error in report.errors:
         typer.secho(f"  ! {error}", fg=typer.colors.RED)

@@ -11,6 +11,7 @@ from jobbot.pipeline.enrich import enrich
 from tests.sources.conftest import mock_http
 
 JD = "Build payment systems in Python. " * 20
+PAGE = "https://acme.example/careers/8"
 
 
 def raw(platform: Platform, title: str = "Engineer", **fields: object) -> RawJob:
@@ -32,108 +33,68 @@ def store(conn: sqlite3.Connection, job: RawJob) -> int:
     return stored.id
 
 
-class Board:
-    """A stand-in BoardFinder."""
-
-    def __init__(self, hit: RawJob | None = None) -> None:
-        self.hit = hit
-        self.asked: list[tuple[str, str]] = []
-
-    async def find(self, company: str, title: str) -> RawJob | None:
-        self.asked.append((company, title))
-        return self.hit
+def no_network(request: httpx.Request) -> httpx.Response:
+    raise AssertionError(f"unexpected request to {request.url}")
 
 
-def site(routes: dict[str, httpx.Response]):
-    def handler(request: httpx.Request) -> httpx.Response:
-        return routes.get(str(request.url), httpx.Response(404))
-
-    return handler
-
-
-async def test_closed_posting_is_skipped(conn: sqlite3.Connection) -> None:
-    url = "https://jobs.lever.co/acme/1111"
-    job_id = store(conn, raw(Platform.LEVER, apply_url=url, url=url))
-    report = await enrich(conn, mock_http(site({url: httpx.Response(404)})), finder=Board())  # type: ignore[arg-type]
-    assert (report.closed, report.enriched) == (1, 0)
+async def test_jobs_listed_with_a_full_description_are_not_read_again(conn: sqlite3.Connection) -> None:
+    job_id = store(conn, raw(Platform.INDEED, apply_url="https://jobs.lever.co/acme/1"))
+    store(conn, raw(Platform.LINKEDIN, title="Other"))
+    report = await enrich(conn, mock_http(no_network))
+    assert (report.checked, report.enriched, report.pages_read) == (2, 2, 0)
     job = repo.get_job(conn, job_id)
-    assert job is not None and job.closed_at is not None
-    app = repo.application_for_job(conn, job_id)
-    assert app is not None and app.status == Status.SKIPPED
-    assert repo.events_for(conn, app.id)[-1].note == "posting closed"
+    assert job is not None and job.ats == Ats.LEVER and job.enriched_at is not None
+    assert (await enrich(conn, mock_http(no_network))).checked == 0  # done once
 
 
-async def test_open_posting_is_enriched_once(conn: sqlite3.Connection) -> None:
-    url = "https://jobs.lever.co/acme/2222"
-    store(conn, raw(Platform.LEVER, apply_url=url, url=url))
-    http = mock_http(site({url: httpx.Response(200, text="ok")}))
-    assert (await enrich(conn, http, finder=Board())).enriched == 1  # type: ignore[arg-type]
-    assert (await enrich(conn, http, finder=Board())).checked == 0  # type: ignore[arg-type]
-
-
-async def test_linkedin_external_job_found_on_the_company_board(conn: sqlite3.Connection) -> None:
-    job_id = store(conn, raw(Platform.LINKEDIN, extra={"easy_apply": False}))
-    board_url = "https://jobs.ashbyhq.com/acme/9/application"
-    board = Board(raw(Platform.ASHBY, apply_url=board_url, url=board_url))
-    report = await enrich(conn, mock_http(site({board_url: httpx.Response(200)})), finder=board)  # type: ignore[arg-type]
-    assert board.asked == [("Acme", "Engineer")]
-    assert report.links_found == 1
-    job = repo.get_job(conn, job_id)
-    assert job is not None and job.apply_url == board_url and job.ats == Ats.ASHBY
-
-
-async def test_easy_apply_jobs_need_nothing(conn: sqlite3.Connection) -> None:
-    store(conn, raw(Platform.LINKEDIN, extra={"easy_apply": True}))
-    board = Board()
-    requests: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(str(request.url))
-        return httpx.Response(500)
-
-    report = await enrich(conn, mock_http(handler), finder=board)  # type: ignore[arg-type]
-    assert report.enriched == 1 and board.asked == [] and requests == []
-
-
-async def test_company_page_link_is_followed_to_its_ats(conn: sqlite3.Connection) -> None:
-    page = "https://acme.example/careers/7"
-    ats_link = "https://job-boards.greenhouse.io/acme/jobs/55"
+async def test_short_description_reads_the_page(conn: sqlite3.Connection) -> None:
+    link = "https://job-boards.greenhouse.io/acme/jobs/55/apply"
     html = (
-        f'<html><body><div id="job-description"><p>{JD}</p></div><a href="{ats_link}">Apply</a></body></html>'
+        f'<html><body><div class="job-description"><p>{JD}</p></div><a href="{link}">Apply</a></body></html>'
     )
-    job_id = store(conn, raw(Platform.INDEED, apply_url=page))
-    routes = {
-        page: httpx.Response(200, text=html),
-        ats_link: httpx.Response(200, text="<title>Engineer</title>"),
-    }
-    report = await enrich(conn, mock_http(site(routes)), finder=Board())  # type: ignore[arg-type]
-    assert report.enriched == 1
-    job = repo.get_job(conn, job_id)
-    assert job is not None and job.apply_url == ats_link and job.ats == Ats.GREENHOUSE
+    job_id = store(conn, raw(Platform.MANUAL, url=PAGE, description=""))
+    opened: list[str] = []
 
+    async def render(url: str) -> str:
+        opened.append(url)
+        return html
 
-async def test_manual_job_gets_its_description_from_the_page(conn: sqlite3.Connection) -> None:
-    page = "https://acme.example/careers/8"
-    html = f'<html><body><div class="job-description"><p>{JD}</p></div></body></html>'
-    job_id = store(conn, raw(Platform.MANUAL, url=page, description=""))
-    report = await enrich(conn, mock_http(site({page: httpx.Response(200, text=html)})), finder=Board())  # type: ignore[arg-type]
-    assert report.enriched == 1
+    report = await enrich(conn, mock_http(no_network), render=render)
+    assert opened == [PAGE] and report.pages_read == 1
     job = repo.get_job(conn, job_id)
     assert job is not None and "payment systems" in job.description
+    assert job.apply_url == link and job.ats == Ats.GREENHOUSE
 
 
-async def test_unreadable_job_without_description_is_retried_later(conn: sqlite3.Connection) -> None:
-    store(conn, raw(Platform.MANUAL, url="https://acme.example/careers/9", description=""))
-    report = await enrich(conn, mock_http(site({}), retries=0), finder=Board())  # type: ignore[arg-type]
-    assert (report.retry_later, report.enriched) == (1, 0)
-    assert "HTTP 404" in report.errors[0]
-    assert len(repo.pending(conn, repo.Stage.ENRICH)) == 1
-
-
-def test_a_second_source_fills_the_missing_link_and_description(conn: sqlite3.Connection) -> None:
-    job_id = store(conn, raw(Platform.LINKEDIN, description="short"))
-    link = "https://jobs.lever.co/acme/3333"
-    store(conn, raw(Platform.INDEED, apply_url=link, source_id="other"))
+async def test_an_existing_apply_link_is_kept(conn: sqlite3.Connection) -> None:
+    html = (
+        f'<html><body><div class="job-description"><p>{JD}</p></div><a href="/apply">Apply</a></body></html>'
+    )
+    original = "https://jobs.ashbyhq.com/acme/1/application"
+    job_id = store(conn, raw(Platform.MANUAL, url=PAGE, description="short", apply_url=original))
+    await enrich(conn, mock_http(lambda _: httpx.Response(200, text=html)))
     job = repo.get_job(conn, job_id)
-    assert job is not None
-    assert job.apply_url == link and job.ats == Ats.LEVER and job.description == JD
+    assert job is not None and job.apply_url == original
+
+
+async def test_unreadable_page_is_reported_and_not_retried(conn: sqlite3.Connection) -> None:
+    store(conn, raw(Platform.MANUAL, url=PAGE, description=""))
+    report = await enrich(conn, mock_http(lambda _: httpx.Response(404), retries=0))
+    assert (report.enriched, report.no_description) == (1, 1)
+    assert "HTTP 404" in report.errors[0]
+    assert repo.pending(conn, repo.Stage.ENRICH) == []
+
+
+async def test_enrich_never_changes_the_status(conn: sqlite3.Connection) -> None:
+    job_id = store(conn, raw(Platform.LEVER, apply_url="https://jobs.lever.co/acme/gone"))
+    await enrich(conn, mock_http(no_network))
+    app = repo.application_for_job(conn, job_id)
+    assert app is not None and app.status == Status.DISCOVERED  # liveness is asked when applying
+
+
+def test_a_known_job_keeps_what_the_first_source_gave(conn: sqlite3.Connection) -> None:
+    job_id = store(conn, raw(Platform.LINKEDIN, description="short"))
+    store(conn, raw(Platform.INDEED, apply_url="https://jobs.lever.co/acme/3", source_id="other"))
+    job = repo.get_job(conn, job_id)
+    assert job is not None and job.apply_url is None and job.description == "short"
+    assert len(repo.job_sources(conn, job_id)) == 2

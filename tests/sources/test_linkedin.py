@@ -6,7 +6,7 @@ import pytest
 from jobbot.domain.models import Platform
 from jobbot.settings import SearchQuery
 from jobbot.sources.base import SourceError
-from jobbot.sources.linkedin import LinkedInSource, is_challenge, parse_cards, parse_posting, search_params
+from jobbot.sources.linkedin import LinkedInSource, parse_cards, parse_posting, search_params
 from tests.sources.conftest import CHALLENGE, fixture, mock_http
 
 QUERY = SearchQuery(keywords="software engineer", location="Sydney, New South Wales, Australia")
@@ -42,12 +42,6 @@ def test_parse_external_apply_posting() -> None:
     assert job.apply_url is None  # the guest page never shows the external link
 
 
-def test_challenge_detection() -> None:
-    assert is_challenge(CHALLENGE)
-    assert not is_challenge(fixture("linkedin/search.html"))
-    assert not is_challenge(fixture("linkedin/posting_easy_apply.html"))
-
-
 def test_search_params() -> None:
     assert search_params(QUERY, 20, 7)["f_TPR"] == "r604800"
     assert "f_TPR" not in search_params(QUERY, 0, 0)
@@ -55,7 +49,7 @@ def test_search_params() -> None:
 
 
 class Site:
-    """A fake LinkedIn: one page of cards, then an empty page; the first detail request is challenged."""
+    """A fake LinkedIn: one page of cards, then an empty page; the first detail page is a bot check."""
 
     def __init__(self) -> None:
         self.requests: list[str] = []
@@ -76,9 +70,17 @@ async def test_search_pages_and_fetches_details() -> None:
     site = Site()
     jobs = await LinkedInSource(mock_http(site)).search(QUERY, limit=50)
     assert len(jobs) == 10
-    assert jobs[0].source_id == "4430896356"
-    assert jobs[0].posted_at is not None
+    first = jobs[0]
+    # the bot-check detail page is not retried: the job keeps its card's data (as JobSpy does)
+    assert (first.source_id, first.title, first.company) == (
+        "4430896356",
+        "C++ Software Engineer",
+        "IMC Trading",
+    )
+    assert first.description == "" and first.posted_at is not None
+    assert jobs[1].description and jobs[1].extra["easy_apply"] is True
     assert sum("start=10" in url for url in site.requests) == 1  # paged once more, found nothing, stopped
+    assert sum("jobPosting/" in url for url in site.requests) == 10
 
 
 async def test_search_respects_limit_and_skips_known_companies() -> None:
@@ -90,10 +92,15 @@ async def test_search_respects_limit_and_skips_known_companies() -> None:
     assert not any("4430896356" in url for url in site.requests if "jobPosting/" in url)
 
 
-async def test_first_page_failure_fails_the_source() -> None:
-    http = mock_http(lambda _: httpx.Response(200, text=CHALLENGE), retries=1)
-    with pytest.raises(SourceError, match="bot-check"):
-        await LinkedInSource(http).search(QUERY, limit=5)
+async def test_first_page_without_jobs_is_a_warning() -> None:
+    source = LinkedInSource(mock_http(lambda _: httpx.Response(200, text=CHALLENGE)))
+    assert await source.search(QUERY, limit=5) == []
+    assert source.warnings == ["no jobs on the first page for 'software engineer' (blocked?)"]
+
+
+async def test_first_page_error_fails_the_source() -> None:
+    with pytest.raises(SourceError, match="HTTP 503"):
+        await LinkedInSource(mock_http(lambda _: httpx.Response(503), retries=1)).search(QUERY, limit=5)
 
 
 async def test_failed_detail_is_a_warning() -> None:

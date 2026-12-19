@@ -7,9 +7,9 @@
 from __future__ import annotations
 
 from jobbot.domain.models import Platform, RawJob
-from jobbot.settings import SearchQuery, WorkdayTenant
+from jobbot.settings import LocationFilters, SearchQuery, WorkdayTenant
 from jobbot.sources.base import SourceError
-from jobbot.sources.common import Http, html_to_text, location_matches, parse_time
+from jobbot.sources.common import Http, html_to_text, location_ok, parse_time
 
 PAGE_SIZE = 20
 MAX_PAGES = 10
@@ -43,10 +43,16 @@ class WorkdaySource:
     name = "workday"
 
     def __init__(
-        self, http: Http, tenants: list[WorkdayTenant], *, gap: tuple[float, float] = (0.5, 1.5)
+        self,
+        http: Http,
+        tenants: list[WorkdayTenant],
+        *,
+        locations: LocationFilters | None = None,
+        gap: tuple[float, float] = (0.5, 1.5),
     ) -> None:
         self.http = http
         self.tenants = tenants
+        self.locations = locations or LocationFilters()
         self.gap = gap
         self.warnings: list[str] = []
 
@@ -81,9 +87,8 @@ class WorkdaySource:
                 if len(jobs) >= limit:
                     return jobs
                 path = posting.get("externalPath", "")
-                # "2 Locations" hides the cities, but the first one is in the path: /job/Sydney-NSW/...
-                where = f"{posting.get('locationsText', '')} {path.replace('-', ' ')}"
-                if not path or not location_matches(query, where):
+                # ApplyPilot filters on the list's location text before asking for details
+                if not path or not location_ok(posting.get("locationsText", ""), self.locations):
                     continue
                 try:
                     detail = await self.http.get_json(cxs_url(tenant, path))

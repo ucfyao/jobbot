@@ -1,9 +1,9 @@
 """discover: run every source for every query, drop what is excluded, store the rest.
 
-Deduplication happens in the database by fingerprint (company + title + city), so the same job found on
-LinkedIn and Greenhouse is one job with two sources. Companies already decided on (applied, dropped,
-gated out) are skipped before storing, and LinkedIn skips them before fetching details.
-A failing source is reported and the others keep going.
+Every posting goes through ApplyPilot's filters (excluded titles, companies and description terms; the
+location accept/reject patterns). Companies already decided on (applied, dropped, gated out) are skipped,
+as v1 did. Deduplication is by fingerprint (company + title + city): the same job found on LinkedIn and
+Greenhouse is one job with two sources. A failing source is reported and the others keep going.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import RawJob
 from jobbot.settings import SearchSettings
 from jobbot.sources.base import Source, SourceError
-from jobbot.sources.common import excluded_title
+from jobbot.sources.common import exclusion_reason, location_ok
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +58,9 @@ def _drain(source: Source) -> list[str]:
 
 def store(conn: sqlite3.Connection, raw: RawJob, search: SearchSettings, report: SourceReport) -> None:
     report.found += 1
-    if excluded_title(raw.title, search.exclude_title_words):
+    if exclusion_reason(raw.title, raw.company, raw.description, search) or not location_ok(
+        raw.location, search.location
+    ):
         report.excluded += 1
         return
     if company_known(conn, raw.company):

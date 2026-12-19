@@ -1,6 +1,8 @@
 """Greenhouse, Lever and Ashby public job board APIs, for the companies listed in employers.yaml.
 
-Each board is fetched once per run (all its postings in one request) and matched against every query.
+A board has no search, so its postings are matched to the query by title as AIHawk does: the query's
+keywords as whole words ("Software Engineer" finds "Senior Software Engineer"). Each board is fetched
+once per run. Discover's location and exclusion filters then apply as to every source.
 A board that fails is reported and skipped; the source only fails when every board does.
 """
 
@@ -9,9 +11,9 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from jobbot.domain.models import Platform, RawJob
-from jobbot.settings import Board, Employers, SearchQuery
+from jobbot.settings import Board, Employers, LocationFilters, SearchQuery
 from jobbot.sources.base import SourceError
-from jobbot.sources.common import Http, html_to_text, matches, parse_time, unescape_html
+from jobbot.sources.common import Http, html_to_text, location_ok, parse_time, title_matches, unescape_html
 
 GREENHOUSE_URL = "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"
 LEVER_URL = "https://api.lever.co/v0/postings/{slug}"
@@ -110,9 +112,10 @@ FETCHERS: dict[str, Callable[[Http, Board], Awaitable[list[RawJob]]]] = {
 class AtsBoardsSource:
     name = "ats_boards"
 
-    def __init__(self, http: Http, employers: Employers) -> None:
+    def __init__(self, http: Http, employers: Employers, *, locations: LocationFilters | None = None) -> None:
         self.http = http
         self.employers = employers
+        self.locations = locations or LocationFilters()
         self.warnings: list[str] = []
         self._boards: dict[tuple[str, str], list[RawJob]] = {}
         self._failed: set[tuple[str, str]] = set()
@@ -134,13 +137,15 @@ class AtsBoardsSource:
                 self.warnings.append(f"{kind} board '{board.slug}': {error}")
         return self._boards.get(key, [])
 
+    def _wanted(self, job: RawJob, query: SearchQuery) -> bool:
+        # location before the limit: a board lists the whole world, and the limit would fill with it
+        return title_matches(job.title, [query.keywords]) and location_ok(job.location, self.locations)
+
     async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
         boards = self._all()
         found: list[RawJob] = []
         for kind, board in boards:
-            for job in await self.board(kind, board):
-                if matches(query, job.title, job.location, remote=job.work_mode == "remote"):
-                    found.append(job)
+            found += [job for job in await self.board(kind, board) if self._wanted(job, query)]
         if boards and len(self._failed) == len(boards):
             raise SourceError("every configured job board failed")
         return found[:limit]

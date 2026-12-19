@@ -25,9 +25,9 @@ from jobbot.domain.models import Platform, RawJob
 from jobbot.llm import prompts
 from jobbot.llm.provider import ProviderError
 from jobbot.llm.quota import QuotaExceeded
-from jobbot.settings import CareerPage, SearchQuery
+from jobbot.settings import CareerPage, LocationFilters, SearchQuery
 from jobbot.sources.base import SourceError
-from jobbot.sources.common import html_to_text, matches, parse_time
+from jobbot.sources.common import html_to_text, location_ok, parse_time, title_matches
 
 if TYPE_CHECKING:
     from jobbot.llm.client import LLM
@@ -132,8 +132,16 @@ def clean_html(html: str, limit: int = MAX_HTML) -> str:
 class SmartExtractSource:
     name = "smartextract"
 
-    def __init__(self, pages: list[CareerPage], llm: LLM | None, *, render: Render = render_page) -> None:
+    def __init__(
+        self,
+        pages: list[CareerPage],
+        llm: LLM | None,
+        *,
+        render: Render = render_page,
+        locations: LocationFilters | None = None,
+    ) -> None:
         self.pages = pages
+        self.locations = locations or LocationFilters()
         self.llm = llm
         self.render = render
         self.warnings: list[str] = []
@@ -175,7 +183,13 @@ class SmartExtractSource:
         return self._read[page.url]
 
     async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+        """The page's postings whose titles hold the query's keywords as whole words (AIHawk's rule), in the
+        wanted locations: both before the limit."""
         found: list[RawJob] = []
         for page in self.pages:
-            found += [job for job in await self._page(page) if matches(query, job.title, job.location)]
+            found += [
+                job
+                for job in await self._page(page)
+                if title_matches(job.title, [query.keywords]) and location_ok(job.location, self.locations)
+            ]
         return found[:limit]

@@ -19,11 +19,23 @@ class SearchQuery(BaseModel):
     remote_ok: bool = True
 
 
+class LocationFilters(BaseModel):
+    """ApplyPilot's location filter: a job passes when its location is empty or says remote, or
+    contains an accept pattern and no reject pattern (case-insensitive substrings)."""
+
+    accept_patterns: list[str] = Field(default_factory=list)
+    reject_patterns: list[str] = Field(default_factory=list)
+
+
 class SearchSettings(BaseModel):
     queries: list[SearchQuery] = Field(default_factory=list)
     max_age_days: int = 7
     max_per_query: int = 50
-    exclude_title_words: list[str] = Field(default_factory=list)
+    # Post-search filters, as ApplyPilot does them (config.job_exclusion_reason): case-insensitive substrings.
+    exclude_titles: list[str] = Field(default_factory=list)
+    exclude_companies: list[str] = Field(default_factory=list)
+    exclude_description_terms: list[str] = Field(default_factory=list)
+    location: LocationFilters = Field(default_factory=lambda: LocationFilters())
 
 
 class PlatformSettings(BaseModel):
