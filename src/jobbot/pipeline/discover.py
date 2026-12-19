@@ -1,0 +1,90 @@
+"""discover: run every source for every query, drop what is excluded, store the rest.
+
+Deduplication happens in the database by fingerprint (company + title + city), so the same job found on
+LinkedIn and Greenhouse is one job with two sources. Companies already decided on (applied, dropped,
+gated out) are skipped before storing, and LinkedIn skips them before fetching details.
+A failing source is reported and the others keep going.
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from dataclasses import dataclass, field
+
+from jobbot.db import repo
+from jobbot.domain.ats import initial_ats
+from jobbot.domain.models import RawJob
+from jobbot.settings import SearchSettings
+from jobbot.sources.base import Source, SourceError
+from jobbot.sources.common import excluded_title
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class SourceReport:
+    name: str
+    found: int = 0
+    new: int = 0
+    known: int = 0
+    excluded: int = 0
+    skipped_company: int = 0
+    errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class DiscoverReport:
+    sources: list[SourceReport] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def new(self) -> int:
+        return sum(source.new for source in self.sources)
+
+
+def company_known(conn: sqlite3.Connection, company: str) -> bool:
+    return repo.company_decision(conn, company) is not None
+
+
+def _drain(source: Source) -> list[str]:
+    warnings = getattr(source, "warnings", None)
+    if not isinstance(warnings, list):
+        return []
+    drained = list(warnings)
+    warnings.clear()
+    return drained
+
+
+def store(conn: sqlite3.Connection, raw: RawJob, search: SearchSettings, report: SourceReport) -> None:
+    report.found += 1
+    if excluded_title(raw.title, search.exclude_title_words):
+        report.excluded += 1
+        return
+    if company_known(conn, raw.company):
+        report.skipped_company += 1
+        return
+    _, created = repo.add_discovered(conn, raw, ats=initial_ats(raw))
+    if created:
+        report.new += 1
+    else:
+        report.known += 1
+
+
+async def discover(conn: sqlite3.Connection, sources: list[Source], search: SearchSettings) -> DiscoverReport:
+    report = DiscoverReport()
+    for source in sources:
+        source_report = SourceReport(source.name)
+        report.sources.append(source_report)
+        for query in search.queries:
+            try:
+                found = await source.search(query, limit=search.max_per_query)
+            except SourceError as error:
+                source_report.errors.append(f"'{query.keywords}': {error}")
+                log.warning("%s failed for %r: %s", source.name, query.keywords, error)
+                continue
+            finally:
+                source_report.errors += _drain(source)
+            for raw in found:
+                store(conn, raw, search, source_report)
+    return report

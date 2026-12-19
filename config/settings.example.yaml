@@ -17,8 +17,8 @@ search:
 platforms:
   linkedin: true
   ats_boards: true      # Greenhouse / Lever / Ashby boards of companies in employers.yaml
-  seek: true
-  jobspy: true          # Indeed AU, Glassdoor
+  seek: false          # blocked by Cloudflare for automated browsers; not available yet
+  jobspy: true          # Indeed AU via JobSpy
   workday: true         # Workday tenants in employers.yaml
   smartextract: false   # arbitrary career pages in employers.yaml
 

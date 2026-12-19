@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from jobbot import paths
 
@@ -31,7 +31,7 @@ class PlatformSettings(BaseModel):
 
     linkedin: bool = True
     ats_boards: bool = True
-    seek: bool = True
+    seek: bool = False  # SEEK sits behind a Cloudflare block for automated browsers; not available yet
     jobspy: bool = True
     workday: bool = True
     smartextract: bool = False
@@ -61,6 +61,7 @@ class QuotaSettings(BaseModel):
 
     daily_calls: dict[str, int] = Field(
         default_factory=lambda: {
+            "discover": 10,
             "enrich": 50,
             "score": 80,
             "draft": 20,
@@ -108,6 +109,50 @@ class ConfigError(RuntimeError):
     pass
 
 
+class Board(BaseModel):
+    """A company's public job board: `slug` is its token on the ATS, `name` how it is displayed."""
+
+    slug: str
+    name: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _from_slug(cls, value: object) -> object:
+        return {"slug": value} if isinstance(value, str) else value
+
+    @property
+    def company(self) -> str:
+        return self.name or self.slug.replace("-", " ").title()
+
+
+class WorkdayTenant(BaseModel):
+    """https://<tenant>.<host>.myworkdayjobs.com/<site>"""
+
+    name: str
+    tenant: str
+    site: str
+    host: str = "wd3"
+
+    @property
+    def base_url(self) -> str:
+        return f"https://{self.tenant}.{self.host}.myworkdayjobs.com"
+
+
+class CareerPage(BaseModel):
+    name: str
+    url: str
+
+
+class Employers(BaseModel):
+    """config/employers.yaml: companies whose own boards are searched directly."""
+
+    greenhouse: list[Board] = Field(default_factory=list)
+    lever: list[Board] = Field(default_factory=list)
+    ashby: list[Board] = Field(default_factory=list)
+    workday: list[WorkdayTenant] = Field(default_factory=list)
+    career_pages: list[CareerPage] = Field(default_factory=list)
+
+
 def load_yaml(path: Path) -> dict:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -124,3 +169,14 @@ def load_settings(config_dir: Path | None = None) -> Settings:
     if not path.exists():
         raise ConfigError(f"{path} not found: run `jobbot init` to create it from the example")
     return Settings.model_validate(load_yaml(path))
+
+
+def load_employers(config_dir: Path | None = None) -> Employers:
+    """employers.yaml is optional: without it only the search platforms run."""
+    path = (config_dir or paths.config_dir()) / "employers.yaml"
+    if not path.exists():
+        return Employers()
+    try:
+        return Employers.model_validate(load_yaml(path))
+    except ValidationError as error:
+        raise ConfigError(f"{path}: {error}") from error

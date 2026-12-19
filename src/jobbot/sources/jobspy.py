@@ -1,0 +1,111 @@
+"""Indeed (and other JobSpy boards) through python-jobspy (row mapping from ApplyPilot discovery/jobspy.py).
+
+JobSpy is synchronous and pandas-based, so it runs in a worker thread. Indeed sometimes gives the
+employer's own apply link (`job_url_direct`), which saves enrich a step.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+from collections.abc import Callable, Iterable
+from datetime import date, datetime
+from typing import Any
+
+from jobbot.domain.models import Platform, RawJob
+from jobbot.settings import SearchQuery
+from jobbot.sources.base import SourceError
+from jobbot.sources.common import parse_time
+
+Scrape = Callable[..., Any]
+
+_PLATFORMS = {"indeed": Platform.INDEED, "glassdoor": Platform.GLASSDOOR}
+
+
+def _value(raw: object) -> str:
+    if raw is None or (isinstance(raw, float) and math.isnan(raw)):
+        return ""
+    return str(raw).strip()
+
+
+def _salary(row: dict[str, Any]) -> str | None:
+    low, high = _value(row.get("min_amount")), _value(row.get("max_amount"))
+    if not low:
+        return None
+    currency, interval = _value(row.get("currency")), _value(row.get("interval"))
+    text = f"{currency} {int(float(low)):,}" + (f"-{int(float(high)):,}" if high else "")
+    return f"{text.strip()}/{interval}" if interval else text.strip()
+
+
+def _posted(raw: object) -> datetime | None:
+    if isinstance(raw, datetime):
+        return parse_time(raw.isoformat())
+    if isinstance(raw, date):
+        return parse_time(raw.isoformat())
+    return parse_time(_value(raw) or None)
+
+
+def row_to_job(row: dict[str, Any]) -> RawJob | None:
+    url, title, company = _value(row.get("job_url")), _value(row.get("title")), _value(row.get("company"))
+    if not (url and title and company):
+        return None
+    site = _value(row.get("site")) or "indeed"
+    return RawJob(
+        source=site,
+        source_id=_value(row.get("id")) or url,
+        platform=_PLATFORMS.get(site, Platform.INDEED),
+        url=url,
+        apply_url=_value(row.get("job_url_direct")) or None,
+        title=title,
+        company=company,
+        location=_value(row.get("location")),
+        description=_value(row.get("description")),
+        salary=_salary(row),
+        work_mode="remote" if row.get("is_remote") is True else None,
+        posted_at=_posted(row.get("date_posted")),
+        extra={"job_type": _value(row.get("job_type")) or None},
+    )
+
+
+def _default_scrape(**kwargs: Any) -> Any:
+    from jobspy import scrape_jobs  # slow import (pandas); only when the source runs
+
+    return scrape_jobs(**kwargs)
+
+
+class JobSpySource:
+    name = "jobspy"
+
+    def __init__(
+        self,
+        *,
+        sites: Iterable[str] = ("indeed",),
+        country: str = "australia",
+        max_age_days: int = 7,
+        scrape: Scrape | None = None,
+    ) -> None:
+        self.sites = list(sites)
+        self.country = country
+        self.max_age_days = max_age_days
+        self.scrape = scrape or _default_scrape
+        self.warnings: list[str] = []
+
+    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+        kwargs: dict[str, Any] = {
+            "site_name": self.sites,
+            "search_term": query.keywords,
+            "location": query.location,
+            "results_wanted": limit,
+            "country_indeed": self.country,
+            "description_format": "markdown",
+            "verbose": 0,
+        }
+        if self.max_age_days > 0:
+            kwargs["hours_old"] = self.max_age_days * 24
+        try:
+            frame = await asyncio.to_thread(self.scrape, **kwargs)
+        except Exception as error:  # JobSpy raises plain exceptions for blocks and layout changes
+            raise SourceError(f"jobspy {','.join(self.sites)}: {error}") from error
+        rows: list[dict[str, Any]] = frame.to_dict("records") if hasattr(frame, "to_dict") else list(frame)
+        jobs = [job for job in (row_to_job(row) for row in rows) if job is not None]
+        return jobs[:limit]
