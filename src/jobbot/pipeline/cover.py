@@ -1,13 +1,15 @@
 """Cover: a cover letter for each application that has become ready (v1 cover.py).
 
 Only ready applications get one: most drafts are never sent, so writing letters at draft time would be
-wasted calls (v1's reason for moving it). The letter is grounded in the tailored CV, normalized to a
-greeting + body + sign-off, checked by ApplyPilot's cover letter validator, and printed to cover.pdf.
-Validator problems go to the application's risk flags; the letter is kept for review.
+wasted calls (v1's reason for moving it). Experience comes from the master CV; the tailored CV only
+decides what to emphasise, and tools it added for the job are at most "familiar with". The letter is
+normalized to greeting + body + sign-off, checked by ApplyPilot's cover letter validator, and printed
+to cover.pdf. Validator problems go to the application's risk flags; the letter is kept for review.
 """
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,7 +54,24 @@ def normalize_cover(cover: str, name: str) -> str:
     return sanitize_text("\n".join(body)) + f"\n\nKind regards,\n{name}"
 
 
-def cover_prompt(job: Job, material: Material, cv_text: str) -> tuple[str, str]:
+def learnable_tools(cv_text: str, master: str) -> list[str]:
+    """Skills in the tailored CV's TECHNICAL SKILLS that the master never names: added to learn."""
+    section = (
+        cv_text.split("TECHNICAL SKILLS", 1)[1].split("\nEXPERIENCE", 1)[0]
+        if "TECHNICAL SKILLS" in cv_text
+        else ""
+    )
+    found: list[str] = []
+    for line in section.splitlines():
+        items = line.split(":", 1)[1] if ":" in line else ""
+        for item in re.split(r"[,()]", items):
+            name = item.strip()
+            if name and name.lower() not in master.lower() and name not in found:
+                found.append(name)
+    return found
+
+
+def cover_prompt(job: Job, material: Material, cv_text: str, master: str = "") -> tuple[str, str]:
     template = material.cover_template
     block = (
         f"\n=== Cover letter template (follow its structure + rules + sign-off EXACTLY) ===\n{template}\n"
@@ -66,6 +85,8 @@ def cover_prompt(job: Job, material: Material, cv_text: str) -> tuple[str, str]:
         title=job.title,
         description=job.description[:3500],
         cv=cv_text[:4000],
+        master=(master or cv_text)[:6000],
+        learnable=", ".join(learnable_tools(cv_text, master)) or "none",
     )
     return prompt, prompts.load("cover_system").render(name=name)
 
@@ -88,7 +109,11 @@ async def cover(
             continue
         cv_text_file = Path(app.cv_path).with_name("cv.txt")
         cv_text = cv_text_file.read_text(encoding="utf-8") if cv_text_file.is_file() else ""
-        prompt, system = cover_prompt(job, material, cv_text)
+        evaluation = repo.latest_evaluation(conn, job.id)
+        master = material.masters.get(
+            evaluation.master if evaluation else "", next(iter(material.masters.values()))
+        )
+        prompt, system = cover_prompt(job, material, cv_text, master)
         try:
             letter = normalize_cover(await llm.complete_text(STAGE, prompt, system=system), name)
         except (UsageLimitError, QuotaExceeded) as error:

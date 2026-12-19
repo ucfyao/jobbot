@@ -1,0 +1,327 @@
+from __future__ import annotations
+
+import email
+import sqlite3
+from pathlib import Path
+
+from jobbot.apply.answers import AnswerBook, Answerer, AnswerRule, from_profile, pick_option
+from jobbot.apply.base import ApplyContext, ApplyOutcome, Blocked, Filled, OutcomeKind
+from jobbot.apply.email import EmailApplier, address
+from jobbot.apply.router import Route, Sites, route
+from jobbot.db import repo
+from jobbot.domain.ats import initial_ats
+from jobbot.domain.models import (
+    Actor,
+    Ats,
+    BlockReason,
+    CandidateProfile,
+    Evaluation,
+    GhostRisk,
+    Platform,
+    RawJob,
+    Status,
+)
+from jobbot.pipeline.apply import apply, auto_approves
+from jobbot.settings import SubmitSettings
+from jobbot.sources.liveness import Liveness
+
+PROFILE = CandidateProfile.model_validate(
+    {
+        "personal": {"full_name": "Alex Example", "email": "alex@example.com", "phone": "+61 400 111 222"},
+        "work_authorization": {"status": "permanent resident", "sponsorship_needed": "no"},
+        "availability": {"notice_period": "2 weeks"},
+    }
+)
+PROFILE.personal.location = "Sydney, NSW"
+
+
+# ── answers ──────────────────────────────────────────────────────────────────
+
+
+async def test_answers_come_from_config_then_profile_then_the_person() -> None:
+    book = AnswerBook(rules=[AnswerRule(match=["salary expectation"], answer="140000")])
+    answerer = Answerer(PROFILE, book)
+    salary = await answerer.answer("What is your salary expectation?", "number", [])
+    assert (salary.value, salary.source) == ("140000", "config")
+    assert (await answerer.answer("Do you require visa sponsorship?", "radio", ["Yes", "No"])).value == "No"
+    assert (await answerer.answer("Are you based in Sydney?", "select", ["Yes", "No"])).value == "Yes"
+    assert (
+        await answerer.answer("Notice period", "select", ["Immediately", "2 weeks", "1 month"])
+    ).value == "2 weeks"
+    assert (
+        await answerer.answer("Expected salary", "text", [])
+    ).source == "human"  # sensitive, not configured
+    assert (await answerer.answer("Years of Kotlin?", "text", [])).value is None
+    assert (
+        await answerer.answer("Why do you want this job?", "textarea", [])
+    ).value is None  # no model given
+
+
+def test_example_answers_file_loads() -> None:
+    book = AnswerBook.load(Path(__file__).resolve().parents[2] / "config" / "answers.example.yaml")
+    assert book.rules[0].match[0] == "salary expectation"
+
+
+def test_profile_rules_and_option_matching() -> None:
+    assert from_profile("Mobile phone number", "text", [], PROFILE).value == "400111222"  # type: ignore[union-attr]
+    assert from_profile("Email address", "text", [], PROFILE).value == "alex@example.com"  # type: ignore[union-attr]
+    assert pick_option(["Yes, I have", "No"], "yes") == "Yes, I have"
+
+
+async def test_cover_letter_box_uses_the_finished_letter_only() -> None:
+    finished = Answerer(PROFILE, AnswerBook(), cover_letter="Dear team,\n\nI built billing.")
+    assert (await finished.answer("Cover letter", "textarea", [])).source == "cover"
+    todo = Answerer(PROFILE, AnswerBook(), cover_letter="Dear team, [TODO: team]")
+    assert (await todo.answer("Cover letter", "textarea", [])).value is None
+
+
+# ── router ───────────────────────────────────────────────────────────────────
+
+
+def job(conn: sqlite3.Connection, platform: Platform = Platform.LINKEDIN, **fields: object) -> int:
+    raw = RawJob.model_validate(
+        {
+            "source": platform.value,
+            "source_id": str(fields.get("source_id", "1")),
+            "platform": platform,
+            "url": f"https://{platform}.example/job/1",
+            "title": "Backend Engineer",
+            "company": str(fields.pop("company", "Acme")),
+            "description": "Payments.",
+        }
+        | fields
+    )
+    stored, _ = repo.add_discovered(conn, raw, ats=initial_ats(raw))
+    return stored.id
+
+
+def test_routes(conn: sqlite3.Connection) -> None:
+    sites = Sites(manual_only=["careers.hardsite.com"])
+    linkedin = repo.get_job(conn, job(conn))
+    greenhouse = repo.get_job(
+        conn,
+        job(
+            conn,
+            Platform.INDEED,
+            source_id="2",
+            company="B",
+            apply_url="https://boards.greenhouse.io/b/jobs/1",
+        ),
+    )
+    mail = repo.get_job(
+        conn, job(conn, Platform.MANUAL, source_id="3", company="C", apply_url="mailto:jobs@c.com?s=x")
+    )
+    hard = repo.get_job(
+        conn,
+        job(conn, Platform.INDEED, source_id="4", company="D", apply_url="https://careers.hardsite.com/1"),
+    )
+    assert linkedin and greenhouse and mail and hard
+    assert [route(j, sites) for j in (linkedin, greenhouse, mail, hard)] == [
+        Route.EASY_APPLY,
+        Route.AGENT,
+        Route.EMAIL,
+        Route.MANUAL,
+    ]
+    assert address(mail) == "jobs@c.com"
+
+
+def test_sites_file_is_read(tmp_path: Path) -> None:
+    file = tmp_path / "sites.yaml"
+    file.write_text(
+        "blocked:\n  domains: [a.com]\nmanual_only:\n  domains: [b.com]\nblocked_sso: [accounts.google.com]\n"
+    )
+    sites = Sites.load(file)
+    assert (sites.blocked, sites.manual_only, sites.blocked_sso) == (
+        ["a.com"],
+        ["b.com"],
+        ["accounts.google.com"],
+    )
+
+
+# ── pipeline ─────────────────────────────────────────────────────────────────
+
+
+def ready(
+    conn: sqlite3.Connection, tmp_path: Path, job_id: int, score: int = 80, flags: list[str] | None = None
+) -> int:
+    app = repo.application_for_job(conn, job_id)
+    assert app is not None
+    folder = tmp_path / str(job_id)
+    folder.mkdir()
+    (folder / "cv.pdf").write_bytes(b"%PDF")
+    repo.add_evaluation(
+        conn,
+        Evaluation(job_id=job_id, score=score, ghost_risk=GhostRisk.LOW, provider="fake", prompt_version="1"),
+    )
+    for status in (Status.SCORED, Status.DRAFTED):
+        repo.transition(conn, app.id, status, actor=Actor.SYSTEM)
+    repo.update_application(conn, app.id, cv_path=folder / "cv.pdf", risk_flags=flags or [])
+    repo.transition(conn, app.id, Status.READY, actor=Actor.HUMAN)
+    return app.id
+
+
+class FakeApplier:
+    name = "fake"
+
+    def __init__(self, outcome: ApplyOutcome, *, ask: bool = False) -> None:
+        self.outcome = outcome
+        self.ask = ask
+        self.contexts: list[ApplyContext] = []
+        self.approved: list[bool] = []
+
+    def can_handle(self, job: object) -> bool:
+        return True
+
+    async def apply(self, ctx: ApplyContext, approve: object) -> ApplyOutcome:
+        self.contexts.append(ctx)
+        if self.ask and not ctx.dry_run:
+            self.approved.append(await approve(Filled(submit_selector="#send")))  # type: ignore[operator]
+        return self.outcome
+
+
+async def open_(url: str) -> Liveness:
+    return Liveness.OPEN
+
+
+async def no(filled: Filled) -> bool:
+    return False
+
+
+def status(conn: sqlite3.Connection, app_id: int) -> Status:
+    app = repo.get_application(conn, app_id)
+    assert app is not None
+    return app.status
+
+
+async def test_dry_run_fills_and_keeps_the_application_ready(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    app_id = ready(conn, tmp_path, job(conn))
+    fake = FakeApplier(
+        ApplyOutcome(kind=OutcomeKind.DRY_RUN, filled=Filled(submit_selector="#send", steps=3))
+    )
+    report = await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    assert report.filled == 1 and fake.contexts[0].dry_run
+    assert status(conn, app_id) == Status.READY
+    events = [e.to_status for e in repo.events_for(conn, app_id)][-3:]
+    assert events == [Status.FILLING, Status.AWAITING_SUBMIT, Status.READY]
+    runs = repo.apply_runs_for(conn, app_id)
+    assert (runs[0].result, runs[0].steps) == ("dry_run", 3)
+
+
+async def test_closed_postings_are_skipped_before_any_form(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    job_id = job(conn)
+    app_id = ready(conn, tmp_path, job_id)
+
+    async def closed(url: str) -> Liveness:
+        return Liveness.CLOSED
+
+    def never(*_: object) -> FakeApplier:
+        raise AssertionError("no applier for a closed posting")
+
+    report = await apply(conn, never, no, sites=Sites(), check=closed, submit=SubmitSettings())
+    assert report.closed == 1 and status(conn, app_id) == Status.SKIPPED
+    stored = repo.get_job(conn, job_id)
+    assert stored is not None and stored.closed_at is not None
+
+
+async def test_other_forms_wait_for_the_agent_applier(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    app_id = ready(conn, tmp_path, job(conn, Platform.INDEED, apply_url="https://jobs.lever.co/acme/1"))
+    report = await apply(conn, lambda *_: None, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    assert report.needs_manual == 1 and status(conn, app_id) == Status.NEEDS_MANUAL
+    assert "agent applier" in report.lines[0]
+
+
+async def test_linkedin_jobs_wait_for_a_session(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    app_id = ready(conn, tmp_path, job(conn))
+    report = await apply(conn, lambda *_: None, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    assert status(conn, app_id) == Status.READY and "jobbot login linkedin" in report.lines[0]
+
+
+async def test_live_send_asks_the_person_unless_the_auto_rule_approves(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    asked = ready(conn, tmp_path, job(conn), score=90)
+    auto = ready(conn, tmp_path, job(conn, source_id="2", company="Beta"), score=96)
+    fakes: dict[int, FakeApplier] = {}
+    questions: list[Filled] = []
+
+    def appliers(route: Route, job: object, app: object) -> FakeApplier:
+        fake = FakeApplier(ApplyOutcome(kind=OutcomeKind.SUBMITTED, evidence="confirmed"), ask=True)
+        fakes[app.id] = fake  # type: ignore[attr-defined]
+        return fake
+
+    async def person(filled: Filled) -> bool:
+        questions.append(filled)
+        return False
+
+    rules = SubmitSettings(auto_submit=True, auto_min_score=95)
+    await apply(conn, appliers, person, sites=Sites(), check=open_, submit=rules, dry_run=False)
+    assert fakes[asked].approved == [False] and fakes[auto].approved == [True]
+    assert len(questions) == 1  # only the job under the auto threshold was put to the person
+    assert not auto_approves(SubmitSettings(auto_submit=True, auto_min_score=85), 90, ["judge: stretch"])
+    assert not auto_approves(SubmitSettings(auto_submit=False), 99, [])
+
+
+async def test_outcomes_move_the_application(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    cases = [
+        (ApplyOutcome(kind=OutcomeKind.SUBMITTED, evidence="confirmed"), Status.SUBMITTED),
+        (ApplyOutcome(kind=OutcomeKind.UNCONFIRMED), Status.NEEDS_MANUAL),
+        (ApplyOutcome(kind=OutcomeKind.SKIPPED), Status.SKIPPED),
+        (ApplyOutcome(kind=OutcomeKind.BLOCKED, blocked=Blocked(reason=BlockReason.CAPTCHA)), Status.BLOCKED),
+        (
+            ApplyOutcome(kind=OutcomeKind.BLOCKED, blocked=Blocked(reason=BlockReason.MISSING_INFO)),
+            Status.NEEDS_MANUAL,
+        ),
+        (ApplyOutcome(kind=OutcomeKind.FAILED, evidence="crash"), Status.READY),
+    ]
+    for index, (outcome, expected) in enumerate(cases):
+        app_id = ready(conn, tmp_path, job(conn, source_id=str(index), company=f"C{index}"))
+        fake = FakeApplier(outcome)
+        await apply(
+            conn,
+            lambda *_, fake=fake: fake,
+            no,
+            sites=Sites(),
+            check=open_,
+            submit=SubmitSettings(),
+            dry_run=False,
+        )
+        assert status(conn, app_id) == expected, outcome.kind
+        if expected == Status.READY:  # retried later: take it out of this loop's way
+            repo.transition(conn, app_id, Status.SKIPPED, actor=Actor.HUMAN)
+
+
+async def test_linkedin_external_link_is_kept_for_the_next_route(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    job_id = job(conn)
+    ready(conn, tmp_path, job_id)
+    fake = FakeApplier(ApplyOutcome(kind=OutcomeKind.BLOCKED, blocked=Blocked(reason=BlockReason.OTHER)))
+    fake.run = type("Run", (), {"answers": [], "external_url": "https://jobs.lever.co/acme/9"})()  # type: ignore[attr-defined]
+    await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    stored = repo.get_job(conn, job_id)
+    assert (
+        stored is not None and stored.apply_url == "https://jobs.lever.co/acme/9" and stored.ats == Ats.LEVER
+    )
+
+
+async def test_email_jobs_get_a_draft_with_attachments(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    app_id = ready(conn, tmp_path, job(conn, Platform.MANUAL, apply_url="mailto:jobs@acme.com"))
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.cv_path is not None
+    (app.cv_path.parent / "cover.txt").write_text(
+        "Dear Acme,\n\nI built billing.\n\nKind regards,\nAlex Example"
+    )
+    (app.cv_path.parent / "cover.pdf").write_bytes(b"%PDF")
+    repo.update_application(conn, app_id, cover_path=app.cv_path.parent / "cover.pdf")
+
+    def appliers(route: Route, *_: object) -> EmailApplier | None:
+        return EmailApplier(PROFILE) if route == Route.EMAIL else None
+
+    report = await apply(conn, appliers, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    assert report.needs_manual == 1
+    draft = email.message_from_bytes((app.cv_path.parent / "application.eml").read_bytes())
+    assert draft["To"] == "jobs@acme.com" and "Backend Engineer" in draft["Subject"]
+    names = [part.get_filename() for part in draft.walk() if part.get_filename()]
+    assert names == ["cv.pdf", "cover.pdf"]

@@ -145,6 +145,15 @@ def mark_enriched(
     )
 
 
+def set_apply_target(conn: sqlite3.Connection, job_id: int, apply_url: str, ats: Ats) -> None:
+    """Where the job is applied to, once known (e.g. the employer link behind LinkedIn's Apply button)."""
+    conn.execute("UPDATE jobs SET apply_url = ?, ats = ? WHERE id = ?", (apply_url, ats, job_id))
+
+
+def mark_closed(conn: sqlite3.Connection, job_id: int) -> None:
+    conn.execute("UPDATE jobs SET closed_at = COALESCE(closed_at, ?) WHERE id = ?", (now(), job_id))
+
+
 # ── Applications ─────────────────────────────────────────────────────────────
 
 

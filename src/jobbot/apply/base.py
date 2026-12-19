@@ -49,6 +49,7 @@ class OutcomeKind(StrEnum):
     UNCONFIRMED = "unconfirmed"  # sent, no confirmation seen
     DRY_RUN = "dry_run"  # filled, not sent because dry_run
     DECLINED = "declined"  # filled, the person said no
+    SKIPPED = "skipped"  # the person chose to drop this application
     BLOCKED = "blocked"
     FAILED = "failed"  # an error in our code or the browser
 

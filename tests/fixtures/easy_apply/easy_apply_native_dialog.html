@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <button
+      type="button"
+      aria-label="Easy Apply to Native Dialog Engineer"
+      onclick="document.querySelector('#application-dialog').showModal()"
+    >
+      Easy Apply
+    </button>
+
+    <dialog id="application-dialog">
+      <label for="phone">Mobile phone number</label>
+      <input
+        id="phone"
+        aria-invalid="true"
+        value="0400000000"
+      >
+      <div role="alert">Check this answer</div>
+      <div
+        id="scrollable"
+        style="height: 40px; overflow-y: scroll"
+      >
+        <div style="height: 200px">Application fields</div>
+      </div>
+      <button
+        type="button"
+        onclick="document.body.dataset.clicked='review'"
+      >
+        Review
+      </button>
+    </dialog>
+  </body>
+</html>

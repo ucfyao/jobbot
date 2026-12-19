@@ -57,6 +57,6 @@ def test_status_on_empty_database(config_dir: Path) -> None:
 
 
 def test_unbuilt_commands_say_so(config_dir: Path) -> None:
-    result = runner.invoke(app, ["apply"])
+    result = runner.invoke(app, ["run"])
     assert result.exit_code == 2
     assert "Not implemented yet" in result.output

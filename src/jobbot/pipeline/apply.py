@@ -1,0 +1,161 @@
+"""Apply: each ready application, through the applier its route names.
+
+Before opening a form, the posting is checked (AIHawk liveness, right before applying): a closed one is
+skipped. Routing is apply/router.py. The applier fills the form and stops at the send button; it sends
+only when `approve` says so, which is the person, or the auto-submit rule in settings (a score at least
+`auto_min_score` and, by default, no risk flags). In dry-run nothing is ever sent.
+
+Outcome → status: submitted; sent but unconfirmed → needs_manual; filled in dry-run, declined or kept
+for later → ready; skipped → skipped; a captcha, sign-in wall or broken page → blocked; any other stop
+(a question only the person can answer, a stuck form) → needs_manual; an error → ready, to retry.
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from jobbot.apply.base import Applier, ApplyContext, ApplyOutcome, Approve, Filled, OutcomeKind
+from jobbot.apply.router import Route, Sites, route
+from jobbot.db import repo
+from jobbot.domain.ats import detect_ats
+from jobbot.domain.models import Actor, Application, ApplyRun, BlockReason, Job, Status
+from jobbot.settings import SubmitSettings
+from jobbot.sources.liveness import Liveness
+
+log = logging.getLogger(__name__)
+
+Check = Callable[[str], Awaitable[Liveness]]
+Appliers = Callable[[Route, Job, Application], Applier | None]
+WALLS = (BlockReason.CAPTCHA, BlockReason.LOGIN, BlockReason.BROKEN_PAGE)
+
+
+@dataclass
+class ApplyReport:
+    submitted: int = 0
+    filled: int = 0  # reached the send button and stopped (dry-run, declined, later)
+    needs_manual: int = 0
+    blocked: int = 0
+    skipped: int = 0
+    closed: int = 0
+    failed: int = 0
+    lines: list[str] = field(default_factory=list)
+
+
+def auto_approves(rules: SubmitSettings, score: int | None, risk_flags: list[str]) -> bool:
+    if not rules.auto_submit or score is None or score < rules.auto_min_score:
+        return False
+    return not (rules.auto_require_no_risk_flags and risk_flags)
+
+
+def _move(conn: sqlite3.Connection, app_id: int, *path: Status, note: str = "") -> None:
+    for target in path:
+        repo.transition(conn, app_id, target, actor=Actor.SYSTEM, note=note)
+
+
+def settle(conn: sqlite3.Connection, app: Application, outcome: ApplyOutcome, report: ApplyReport) -> str:
+    """Move the application (now filling) to where the outcome leaves it; return a one-line summary."""
+    kind = outcome.kind
+    note = outcome.evidence or (outcome.blocked.detail if outcome.blocked else "")
+    if kind == OutcomeKind.SUBMITTED:
+        _move(conn, app.id, Status.AWAITING_SUBMIT, Status.SUBMITTED, note=note)
+        report.submitted += 1
+    elif kind == OutcomeKind.UNCONFIRMED:
+        _move(conn, app.id, Status.AWAITING_SUBMIT, Status.NEEDS_MANUAL, note=note)
+        report.needs_manual += 1
+    elif kind in (OutcomeKind.DRY_RUN, OutcomeKind.DECLINED):
+        path = (Status.AWAITING_SUBMIT, Status.READY) if outcome.filled else (Status.READY,)
+        _move(conn, app.id, *path, note=note or kind.value)
+        report.filled += 1
+    elif kind == OutcomeKind.SKIPPED:
+        _move(conn, app.id, Status.READY, Status.SKIPPED, note=note)
+        report.skipped += 1
+    elif kind == OutcomeKind.BLOCKED and outcome.blocked and outcome.blocked.reason in WALLS:
+        _move(conn, app.id, Status.BLOCKED, note=note)
+        report.blocked += 1
+    elif kind == OutcomeKind.BLOCKED:
+        _move(conn, app.id, Status.NEEDS_MANUAL, note=note)
+        report.needs_manual += 1
+    else:
+        _move(conn, app.id, Status.READY, note=note or "error, to retry")
+        report.failed += 1
+    return f"{kind.value}: {note}" if note else kind.value
+
+
+async def apply(
+    conn: sqlite3.Connection,
+    appliers: Appliers,
+    approve: Approve,
+    *,
+    sites: Sites,
+    check: Check,
+    submit: SubmitSettings,
+    dry_run: bool = True,
+    limit: int = 20,
+) -> ApplyReport:
+    report = ApplyReport()
+    for app in repo.pending(conn, repo.Stage.APPLY, limit):
+        job = repo.get_job(conn, app.job_id)
+        if job is None or app.cv_path is None:
+            continue
+        label = f"{app.id} {job.company} — {job.title}"
+        if await check(job.apply_url or job.url) == Liveness.CLOSED:
+            repo.mark_closed(conn, job.id)
+            _move(conn, app.id, Status.SKIPPED, note="the posting is closed")
+            report.closed += 1
+            report.lines.append(f"{label}: closed")
+            continue
+        which = route(job, sites)
+        applier = appliers(which, job, app) if which not in (Route.MANUAL, Route.AGENT) else None
+        if applier is None and which == Route.EASY_APPLY:
+            report.lines.append(f"{label}: kept ready (no LinkedIn session: run `jobbot login linkedin`)")
+            continue
+        if applier is None:
+            why = (
+                "sites.yaml: manual only"
+                if which == Route.MANUAL
+                else f"{job.ats} form: agent applier (step 7)"
+            )
+            _move(conn, app.id, Status.NEEDS_MANUAL, note=why)
+            report.needs_manual += 1
+            report.lines.append(f"{label}: needs you ({why}) {job.apply_url or job.url}")
+            continue
+
+        evaluation = repo.latest_evaluation(conn, job.id)
+        score = evaluation.score if evaluation else None
+
+        async def decide(
+            filled: Filled, score: int | None = score, flags: list[str] = app.risk_flags
+        ) -> bool:
+            return auto_approves(submit, score, flags) or await approve(filled)
+
+        ctx = ApplyContext(
+            application=app, job=job, cv_path=Path(app.cv_path), cover_path=app.cover_path, dry_run=dry_run
+        )
+        _move(conn, app.id, Status.FILLING)
+        try:
+            outcome = await applier.apply(ctx, decide)
+        except Exception as error:  # a browser crash must not lose the application's place
+            log.exception("applier %s failed", applier.name)
+            outcome = ApplyOutcome(kind=OutcomeKind.FAILED, evidence=str(error)[:300])
+        run = getattr(applier, "run", None)
+        for given in getattr(run, "answers", []):
+            repo.log_answer(conn, app.id, given.question, given.answer, given.source)
+        if external := getattr(run, "external_url", None):
+            repo.set_apply_target(conn, job.id, external, detect_ats(external))
+        repo.record_apply_run(
+            conn,
+            ApplyRun(
+                application_id=app.id,
+                applier=applier.name,
+                result=outcome.kind.value,
+                reason=outcome.evidence or (outcome.blocked.detail if outcome.blocked else ""),
+                steps=stage.steps if (stage := outcome.filled or outcome.blocked) else 0,
+                screenshot=outcome.screenshot,
+            ),
+        )
+        report.lines.append(f"{label}: {settle(conn, app, outcome, report)}")
+    return report

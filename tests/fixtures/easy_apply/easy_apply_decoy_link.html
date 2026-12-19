@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <aside aria-label="More jobs">
+      <a href="data:text/html,%3Ch1%3EDecoy%20job%3C%2Fh1%3E">Easy Apply</a>
+    </aside>
+
+    <main>
+      <h1>Current job</h1>
+      <button
+        type="button"
+        aria-label="Easy Apply to this job"
+        onclick="document.querySelector('#application-dialog').hidden = false"
+      >
+        Easy Apply
+      </button>
+      <div id="application-dialog" role="dialog" hidden>
+        <h2>Apply to Current job</h2>
+      </div>
+    </main>
+  </body>
+</html>

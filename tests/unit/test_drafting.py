@@ -278,7 +278,11 @@ async def test_ready_applications_get_a_cover_letter(conn: sqlite3.Connection, t
     )
     report = await cover(conn, llm, MATERIAL, DraftSettings(), render=pdf_stub)
     assert report.written == 1
-    assert "SUMMARY" in claude.calls[0].prompt  # grounded in the tailored CV text
+    prompt = claude.calls[0].prompt
+    assert "SUMMARY" in prompt and "Built billing for 4,000 customers." in prompt  # tailored CV + master
+    assert (
+        "(Python, TypeScript)" in prompt
+    )  # in the tailored skills, not in the master: at most "familiar with"
     assert '"Alex Example"' in claude.calls[0].system
     app = repo.get_application(conn, app_id)
     assert app is not None and app.cover_path is not None
@@ -328,3 +332,10 @@ def test_certifications_and_publications_must_come_from_the_master() -> None:
     html = build_resume_html(parse_resume(text))
     assert "<li>AWS Certified Solutions Architect - Associate</li>" in html
     assert set(parse_resume(text)["sections"]) >= {"CERTIFICATIONS", "EDUCATION"}
+
+
+def test_tools_added_for_the_job_are_found() -> None:
+    from jobbot.pipeline.cover import learnable_tools
+
+    cv = "TECHNICAL SKILLS\nCloud: AWS (EC2, Lambda), Docker\nLanguages: Python\n\nEXPERIENCE\nPython at Acme"
+    assert learnable_tools(cv, "Used AWS EC2, Docker and Python at Acme") == ["Lambda"]
