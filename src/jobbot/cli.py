@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import shutil
 import sqlite3
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, Literal, NoReturn
 
+import click
 import typer
 
 from jobbot import paths
@@ -17,9 +19,13 @@ from jobbot.domain.models import RawJob, Status
 from jobbot.settings import ConfigError, Employers, Settings, load_employers, load_settings
 
 if TYPE_CHECKING:
+    from jobbot.apply.base import Applier, Filled
+    from jobbot.domain.models import Application, Job
     from jobbot.facts.profile import Material
+    from jobbot.pipeline.apply import ApplyReport
     from jobbot.pipeline.discover import DiscoverReport
     from jobbot.pipeline.enrich import EnrichReport
+    from jobbot.sources.liveness import Liveness
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Personal job-search automation.")
 
@@ -294,13 +300,103 @@ def cover() -> None:
     conn.close()
 
 
+def _ask_send(filled: Filled) -> bool:
+    typer.echo(f"\n  {filled.summary}: the form is filled, {len(filled.fields)} answers given")
+    for question, answer in filled.fields.items():
+        typer.echo(f"    {question[:60]}: {answer[:80]}")
+    if filled.screenshot:
+        typer.echo(f"    screenshot: {filled.screenshot}")
+    return typer.confirm("  Send this application now?", default=False)
+
+
+def _ask_manual(question: str) -> str:
+    typer.echo(f"\n  needs your answer: {question[:100]}")
+    return typer.prompt(
+        "  Fill it in the browser, then type continue (or later / skip)",
+        type=click.Choice(["continue", "later", "skip"]),
+        default="continue",
+    )
+
+
 @app.command("apply")
 def apply_cmd(
     dry_run: Annotated[bool, typer.Option("--dry-run/--live", help="Fill forms without sending.")] = True,
+    limit: Annotated[int, typer.Option(help="At most this many applications.")] = 20,
 ) -> None:
-    """Fill ready applications; send each only after your confirmation."""
-    _ = dry_run
-    _todo(6)
+    """Fill ready applications; send each only after your confirmation (never in --dry-run)."""
+    import httpx
+
+    from jobbot.apply.answers import AnswerBook, Answerer
+    from jobbot.apply.easy_apply import EasyApplyApplier
+    from jobbot.apply.email import EmailApplier
+    from jobbot.apply.router import Route, Sites, route
+    from jobbot.browser.session import open_session, state_file
+    from jobbot.db import repo
+    from jobbot.llm.client import LLM
+    from jobbot.pipeline.apply import apply as run_apply
+    from jobbot.sources.liveness import liveness
+
+    settings = _settings()
+    material = _material()
+    folder = paths.config_dir()
+    book, sites = AnswerBook.load(folder / "answers.yaml"), Sites.load(folder / "sites.yaml")
+    conn = connect(settings.data.db)
+    answerer = Answerer(material.profile, book, LLM(settings, conn))
+    state = state_file(settings.data.profiles, "linkedin")
+    pending = repo.pending(conn, repo.Stage.APPLY, limit)
+    jobs = [job for app in pending if (job := repo.get_job(conn, app.job_id))]
+    needs_linkedin = any(route(job, sites) == Route.EASY_APPLY for job in jobs)
+    if needs_linkedin and not state.exists():
+        typer.secho("LinkedIn jobs are waiting: run `jobbot login linkedin` first.", fg=typer.colors.YELLOW)
+
+    async def go() -> ApplyReport:
+        async with contextlib.AsyncExitStack() as stack:
+            page = (
+                await stack.enter_async_context(open_session(state))
+                if needs_linkedin and state.exists()
+                else None
+            )
+            client = await stack.enter_async_context(httpx.AsyncClient(follow_redirects=True, timeout=20))
+
+            def appliers(which: Route, job: Job, app: Application) -> Applier | None:
+                if which == Route.EMAIL:
+                    return EmailApplier(material.profile)
+                if which == Route.EASY_APPLY and page is not None:
+                    cover = Path(app.cover_path).with_suffix(".txt") if app.cover_path else None
+                    letter = cover.read_text(encoding="utf-8") if cover and cover.is_file() else ""
+                    shots = settings.data.traces / str(app.id)
+                    return EasyApplyApplier(page, answerer.for_job(job, letter), manual=manual, shots=shots)
+                return None
+
+            async def approve(filled: Filled) -> bool:
+                return await asyncio.to_thread(_ask_send, filled)
+
+            async def manual(question: str) -> Literal["continue", "later", "skip"]:
+                return await asyncio.to_thread(_ask_manual, question)  # type: ignore[return-value]
+
+            async def check(url: str) -> Liveness:
+                return await liveness(url, client)
+
+            return await run_apply(
+                conn,
+                appliers,
+                approve,
+                sites=sites,
+                check=check,
+                submit=settings.submit,
+                dry_run=dry_run,
+                limit=limit,
+            )
+
+    report = asyncio.run(go())
+    conn.close()
+    for line in report.lines:
+        typer.echo(f"  {line}")
+    typer.echo(
+        f"submitted {report.submitted}  filled {report.filled}  needs you {report.needs_manual}  "
+        f"blocked {report.blocked}  skipped {report.skipped}  closed {report.closed}  failed {report.failed}"
+        + ("  (dry run: nothing sent)" if dry_run else "")
+    )
 
 
 @app.command()
@@ -354,8 +450,17 @@ def add(
 @app.command()
 def login(platform: Annotated[str, typer.Argument(help="linkedin | seek | indeed | gmail")]) -> None:
     """Sign in to a platform by hand in a visible browser and keep the session."""
-    _ = platform
-    _todo(6)
+    from jobbot.browser.login import START_URLS
+    from jobbot.browser.login import login as run_login
+    from jobbot.browser.session import state_file
+
+    if platform not in START_URLS:
+        typer.secho(f"unknown platform {platform!r}; one of {', '.join(START_URLS)}", fg=typer.colors.RED)
+        raise typer.Exit(1)
+    settings = _settings()
+    settings.data.ensure()
+    signed_in = asyncio.run(run_login(platform, state_file(settings.data.profiles, platform), say=typer.echo))
+    raise typer.Exit(0 if signed_in else 1)
 
 
 @app.command()

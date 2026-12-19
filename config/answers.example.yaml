@@ -1,18 +1,20 @@
 # Fixed answers to common application questions. Matched before any rule or model.
 # Questions are matched by keywords; `sensitive: true` answers are never inferred, only taken from here.
+# A rule's answer must match one of a question's options when it has options (e.g. "Yes" / "No").
 
-- match: ["salary expectation", "expected salary", "desired salary"]
-  answer: "140000"
-- match: ["notice period", "when can you start", "availability"]
-  answer: "2 weeks"
-- match: ["right to work", "work rights", "authorized to work", "visa"]
-  answer: "Yes"
-  sensitive: true
-- match: ["require sponsorship", "need sponsorship"]
-  answer: "No"
-  sensitive: true
-- match: ["years of experience"]
-  answer: "6"
-- match: ["gender", "ethnicity", "disability", "veteran", "indigenous"]
-  answer: "Prefer not to say"
-  sensitive: true
+answers:
+  - match: ["salary expectation", "expected salary", "desired salary"]
+    answer: "140000"
+  - match: ["notice period", "when can you start", "availability"]
+    answer: "2 weeks"
+  - match: ["right to work", "work rights", "authorized to work", "visa"]
+    answer: "Yes"
+    sensitive: true
+  - match: ["require sponsorship", "need sponsorship"]
+    answer: "No"
+    sensitive: true
+  - match: ["years of experience"]
+    answer: "6"
+  - match: ["gender", "ethnicity", "disability", "veteran", "indigenous"]
+    answer: "Prefer not to say"
+    sensitive: true

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <main>
+      <h1>Backend Engineer</h1>
+      <button type="button" aria-label="Easy Apply to Backend Engineer" onclick="openFlow()">Easy Apply</button>
+      <aside aria-label="More jobs"><a href="data:text/html,decoy">Easy Apply</a></aside>
+    </main>
+    <div id="flow" role="dialog" hidden></div>
+    <script>
+      const steps = [
+        `<h2>Contact info</h2>
+         <label for="phone">Mobile phone number</label><input id="phone" value="">
+         <input type="file" id="resume">
+         <button type="button" onclick="go(1)">Next</button>`,
+        `<h2>Additional questions</h2>
+         <fieldset><legend>Are you legally authorized to work in Australia?</legend>
+           <label><input type="radio" name="rights" id="rights-yes" value="yes">Yes</label>
+           <label><input type="radio" name="rights" id="rights-no" value="no">No</label>
+         </fieldset>
+         <label for="why">Why are you interested in this role?</label><textarea id="why"></textarea>
+         QUESTION
+         <button type="button" onclick="go(2)">Review</button>`,
+        `<h2>Review</h2><button type="button" aria-label="Submit application" onclick="sent()">Submit application</button>`,
+      ];
+      function render(i) { document.querySelector('#flow').innerHTML = steps[i]; }
+      function openFlow() { const d = document.querySelector('#flow'); d.hidden = false; render(0); }
+      function go(i) { render(i); }
+      function sent() {
+        document.querySelector('#flow').innerHTML = '<h2>Your application was sent to Acme</h2>';
+        document.body.dataset.files = String(window.uploaded || 0);
+      }
+    </script>
+  </body>
+</html>
