@@ -3,7 +3,7 @@
 A plugin is a prompt, not code. Its front matter names the hosts it is for and, with `apply_path`, how a
 posting's link becomes the form's link; its body goes into the agent's instructions on those sites. A
 plugin with `when: always` goes into every form's instructions (menus.md). The bundled files are AIHawk's
-(MIT, see THIRD_PARTY_NOTICES.md) with its `browser_evaluate` advice rewritten for jobbot-browser's tools;
+with its `browser_evaluate` advice rewritten for jobbot-browser's tools;
 a file of the same name in config/plugins/ wins over a bundled one.
 """
 
