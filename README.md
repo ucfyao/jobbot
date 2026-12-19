@@ -10,6 +10,7 @@ uv sync
 uv run jobbot init        # creates config/*.yaml from the examples, and the database
 uv run patchright install chromium   # the browser that fills forms (install it before the next one)
 uv run playwright install chromium   # headless browser for reading pages and printing PDFs
+cd webapp && npm install && npm run build   # the dashboard (Node 20+), once and after updates
 ```
 
 Edit `config/settings.yaml` (searches, platforms, thresholds), `config/profile.yaml` (contact details,
@@ -36,7 +37,7 @@ Model calls go through your claude or codex CLI subscription; no API key is need
 | `jobbot track` | Enter news (`--replied`, `--interview`, `--rejected`, `--offer`, `--submitted` by hand); marks applications silent for `ghost_days` ghosted; lists follow-ups |
 | `jobbot add` | Add a posting by hand |
 | `jobbot login <platform>` | Sign in by hand and keep the session |
-| `jobbot serve` | Local dashboard |
+| `jobbot serve` | Local dashboard on http://127.0.0.1:8420: review drafts with the CV, flags and score reasons; record news; start a run; apply, where every send waits for your click on the page (dry run unless you tick "send after I confirm"); stats and the latest brief |
 | `jobbot stats [--days N]` | Funnel; answer and interview rates by platform, ATS and score band |
 | `jobbot schedule install --at 08:00` | Run `jobbot run` daily via launchd (`status`, `remove`); off macOS it prints a crontab line |
 | `jobbot install-skills` | Link the Claude Code skills in `skills/` into `~/.claude/skills` |
@@ -66,4 +67,5 @@ skills/      Claude Code skills
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
+cd webapp && npm run lint && npm run build   # npm run dev serves it on :5173 against jobbot serve
 ```

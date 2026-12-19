@@ -1,0 +1,147 @@
+// Mirrors src/jobbot/server/contracts.py.
+
+export type Status =
+  | 'discovered'
+  | 'scored'
+  | 'gated_out'
+  | 'drafted'
+  | 'ready'
+  | 'filling'
+  | 'awaiting_submit'
+  | 'submitted'
+  | 'skipped'
+  | 'blocked'
+  | 'needs_manual'
+  | 'replied'
+  | 'interview'
+  | 'rejected'
+  | 'offer'
+  | 'ghosted'
+
+export const STATUSES: Status[] = [
+  'discovered',
+  'scored',
+  'gated_out',
+  'drafted',
+  'ready',
+  'filling',
+  'awaiting_submit',
+  'needs_manual',
+  'blocked',
+  'submitted',
+  'replied',
+  'interview',
+  'offer',
+  'rejected',
+  'ghosted',
+  'skipped',
+]
+
+export type Outcome = 'submitted' | 'replied' | 'interview' | 'rejected' | 'offer'
+export type Sort = 'updated' | 'discovered' | 'score' | 'company'
+
+export interface JobSummary {
+  application_id: number
+  job_id: number
+  company: string
+  title: string
+  location: string
+  platform: string
+  ats: string
+  status: Status
+  score: number | null
+  ghost_risk: string | null
+  risk_flags: string[]
+  url: string
+  apply_url: string | null
+  closed: boolean
+  discovered_at: string
+  updated_at: string
+}
+
+export interface JobPage {
+  items: JobSummary[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export interface Event {
+  id: number
+  application_id: number
+  from_status: Status | null
+  to_status: Status
+  actor: 'system' | 'human' | 'agent'
+  note: string
+  created_at: string
+}
+
+export interface JobDetail extends JobSummary {
+  description: string
+  salary: string | null
+  reasons: string[]
+  master: string
+  has_cv: boolean
+  has_cover: boolean
+  cover_text: string | null
+  outcome: string | null
+  events: Event[]
+}
+
+export interface Overview {
+  by_status: Partial<Record<Status, number>>
+  calls_today: Record<string, number>
+  caps: Record<string, number>
+  limit_hit: boolean
+}
+
+export interface Moved {
+  application_id: number
+  status: Status | null
+  error: string | null
+}
+
+export interface Decision {
+  id: number
+  kind: 'send' | 'manual'
+  summary: string
+  fields: Record<string, string>
+  has_screenshot: boolean
+  question: string
+}
+
+export type Answer = 'send' | 'decline' | 'continue' | 'later' | 'skip'
+
+export interface TaskState {
+  kind: 'run' | 'apply'
+  label: string
+  running: boolean
+  lines: string[]
+  error: string | null
+  decisions: Decision[]
+  started_at: string
+  finished_at: string | null
+}
+
+export interface Rate {
+  key: string
+  sent: number
+  answered: number
+  interviews: number
+}
+
+export interface StatsView {
+  funnel: Partial<Record<Status, number>>
+  total: Rate
+  by: Record<string, Rate[]>
+}
+
+export interface JobQuery {
+  status: Status[]
+  platform: string[]
+  min_score: number | null
+  q: string
+  sort: Sort
+  page: number
+  page_size: number
+}

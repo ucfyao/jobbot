@@ -1,16 +1,19 @@
-"""Request and response models of the local dashboard API. The webapp's api/ layer mirrors these.
+"""Request and response models of the local dashboard API. webapp/src/api/types.ts mirrors these.
 
 Routes (all under /api):
-  GET  /jobs?status=&platform=&min_score=&q=&limit=   -> list[JobSummary]
-  GET  /jobs/{job_id}                                 -> JobDetail
-  GET  /review                                        -> list[ReviewItem]       (status = drafted)
-  POST /review                                        -> list[JobSummary]       body: ReviewDecision
-  GET  /queue                                         -> list[QueueItem]        (status = awaiting_submit)
-  POST /queue/{application_id}                        -> JobSummary             body: SubmitDecision
-  POST /applications/{application_id}/status          -> JobSummary             body: StatusChange
-  POST /runs                                          -> RunStatus              body: RunRequest
-  GET  /runs/{run_id}                                 -> RunStatus
-  GET  /stats                                         -> Stats
+  GET  /status                              -> Overview
+  GET  /jobs?status=&platform=&min_score=&q=&page=&page_size=&sort=   -> JobPage
+  GET  /jobs/{application_id}               -> JobDetail
+  GET  /applications/{id}/cv | /cover       -> the PDF
+  POST /review                              -> list[Moved]      body: ReviewDecision
+  POST /applications/{id}/outcome           -> Moved            body: OutcomeChange
+  GET  /task                                -> TaskState | null  (the one background run, with its decisions)
+  POST /runs                                -> TaskState        body: RunRequest
+  POST /apply                               -> TaskState        body: ApplyRequest
+  POST /decisions/{id}                      -> TaskState        body: DecisionAnswer
+  GET  /decisions/{id}/screenshot           -> the PNG
+  GET  /stats?days=                         -> StatsView
+  GET  /brief                               -> Brief
 """
 
 from __future__ import annotations
@@ -24,8 +27,8 @@ from jobbot.domain.models import Ats, Event, GhostRisk, Platform, Status
 
 
 class JobSummary(BaseModel):
-    job_id: int
     application_id: int
+    job_id: int
     company: str
     title: str
     location: str
@@ -37,85 +40,100 @@ class JobSummary(BaseModel):
     risk_flags: list[str] = Field(default_factory=list)
     url: str
     apply_url: str | None = None
+    closed: bool = False
     discovered_at: datetime
     updated_at: datetime
 
 
+class JobPage(BaseModel):
+    items: list[JobSummary]
+    total: int
+    page: int
+    page_size: int
+
+
 class JobDetail(JobSummary):
     description: str
+    salary: str | None = None
     reasons: list[str] = Field(default_factory=list)
-    sources: list[str] = Field(default_factory=list)
-    cv_url: str | None = None
-    cover_url: str | None = None
+    master: str = ""
+    has_cv: bool = False
+    has_cover: bool = False
+    cover_text: str | None = None
+    outcome: str | None = None
     events: list[Event] = Field(default_factory=list)
 
 
-class CitedLine(BaseModel):
-    """One line of the tailored CV and the fact it came from."""
-
-    text: str
-    fact_id: str | None
-    fact_text: str | None
-    verified: bool
-
-
-class ReviewItem(BaseModel):
-    job: JobSummary
-    cv_lines: list[CitedLine]
-    cover_text: str | None = None
+class Overview(BaseModel):
+    by_status: dict[str, int]
+    calls_today: dict[str, int]
+    caps: dict[str, int]
+    limit_hit: bool
 
 
 class ReviewDecision(BaseModel):
     application_ids: list[int]
-    decision: Literal["ready", "skip", "redraft"]
+    decision: Literal["ready", "skip"]
+
+
+class OutcomeChange(BaseModel):
+    outcome: Literal["submitted", "replied", "interview", "rejected", "offer"]
     note: str = ""
 
 
-class QueueItem(BaseModel):
-    job: JobSummary
-    applier: str
-    fields: dict[str, str] = Field(default_factory=dict)
-    screenshot_url: str | None = None
-    summary: str = ""
-
-
-class SubmitDecision(BaseModel):
-    decision: Literal["submit", "decline", "manual"]
-    note: str = ""
-
-
-class StatusChange(BaseModel):
-    status: Status
-    note: str = ""
+class Moved(BaseModel):
+    application_id: int
+    status: Status | None = None
+    error: str | None = None
 
 
 class RunRequest(BaseModel):
-    stages: list[Literal["discover", "enrich", "score", "draft", "cover", "apply", "track"]]
+    stages: list[str] = Field(default_factory=list)  # empty: the default stages
+
+
+class ApplyRequest(BaseModel):
     dry_run: bool = True
+    limit: int = Field(default=5, ge=1, le=50)
 
 
-class RunStatus(BaseModel):
-    run_id: str
-    stages: list[str]
-    state: Literal["queued", "running", "done", "failed"]
-    progress: dict[str, int] = Field(default_factory=dict)
-    message: str = ""
-    started_at: datetime | None = None
+class Decision(BaseModel):
+    """Something the running apply waits on the person for."""
+
+    id: int
+    kind: Literal["send", "manual"]
+    summary: str = ""
+    fields: dict[str, str] = Field(default_factory=dict)
+    has_screenshot: bool = False
+    question: str = ""
+
+
+class DecisionAnswer(BaseModel):
+    answer: Literal["send", "decline", "continue", "later", "skip"]
+
+
+class TaskState(BaseModel):
+    kind: Literal["run", "apply"]
+    label: str
+    running: bool
+    lines: list[str] = Field(default_factory=list)
+    error: str | None = None
+    decisions: list[Decision] = Field(default_factory=list)
+    started_at: datetime
     finished_at: datetime | None = None
 
 
-class FunnelRow(BaseModel):
+class Rate(BaseModel):
     key: str
     sent: int
-    replied: int
-    interview: int
-    rate: float
+    answered: int
+    interviews: int
 
 
-class Stats(BaseModel):
-    by_status: dict[Status, int]
-    quota_today: dict[str, dict[str, int]]
-    by_platform: list[FunnelRow] = Field(default_factory=list)
-    by_ats: list[FunnelRow] = Field(default_factory=list)
-    by_score_band: list[FunnelRow] = Field(default_factory=list)
-    follow_ups: list[JobSummary] = Field(default_factory=list)
+class StatsView(BaseModel):
+    funnel: dict[str, int]
+    total: Rate
+    by: dict[str, list[Rate]]
+
+
+class Brief(BaseModel):
+    text: str | None
