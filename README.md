@@ -37,7 +37,7 @@ Model calls go through your claude or codex CLI subscription; no API key is need
 | `jobbot track` | Enter news (`--replied`, `--interview`, `--rejected`, `--offer`, `--submitted` by hand); marks applications silent for `ghost_days` ghosted; lists follow-ups |
 | `jobbot add` | Add a posting by hand |
 | `jobbot login <platform>` | Sign in by hand and keep the session |
-| `jobbot serve` | Local dashboard on http://127.0.0.1:8420: review drafts with the CV, flags and score reasons; record news; start a run; apply, where every send waits for your click on the page (dry run unless you tick "send after I confirm"); stats and the latest brief |
+| `jobbot serve` | Local dashboard on http://127.0.0.1:8420: review drafts with the CV, flags and score reasons; record news; start a run; apply, where every send waits for your click on the page (dry run unless you tick "send after I confirm"); stats and the latest brief; settings: search, sources, models and limits as forms, and every config file (profile, answers, master CVs) in an editor. Saves are checked before writing, keep YAML comments and leave a `.bak` |
 | `jobbot stats [--days N]` | Funnel; answer and interview rates by platform, ATS and score band |
 | `jobbot schedule install --at 08:00` | Run `jobbot run` daily via launchd (`status`, `remove`); off macOS it prints a crontab line |
 | `jobbot install-skills` | Link the Claude Code skills in `skills/` into `~/.claude/skills` |

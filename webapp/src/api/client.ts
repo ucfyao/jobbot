@@ -1,10 +1,19 @@
-import type { Answer, JobDetail, JobPage, JobQuery, Moved, Outcome, Overview, StatsView, TaskState } from './types'
+import type {
+  Answer,
+  ConfigSaved,
+  ConfigText,
+  ConfigView,
+  FieldProblem,
+  FormFile,
+  JobDetail, JobPage, JobQuery, Moved, Outcome, Overview, StatsView, TaskState } from './types'
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  problems: FieldProblem[] // fields at fault, when the server says which
+  constructor(status: number, message: string, problems: FieldProblem[] = []) {
     super(message)
     this.status = status
+    this.problems = problems
   }
 }
 
@@ -12,15 +21,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init)
   if (!res.ok) {
     const detail = await res.json().catch(() => null)
-    const message = typeof detail?.detail === 'string' ? detail.detail : `${path} responded ${res.status}`
+    const d = detail?.detail
+    if (d && typeof d === 'object' && 'errors' in d) throw new ApiError(res.status, d.message, d.errors)
+    const message = typeof d === 'string' ? d : `${path} responded ${res.status}`
     throw new ApiError(res.status, message)
   }
   return res.json() as Promise<T>
 }
 
-function post<T>(path: string, body: unknown): Promise<T> {
+function post<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
   return request<T>(path, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
@@ -59,3 +70,9 @@ export const screenshotUrl = (id: number) => `/api/decisions/${id}/screenshot`
 
 export const getStats = (days: number | null) => request<StatsView>(days ? `/api/stats?days=${days}` : '/api/stats')
 export const getBrief = () => request<{ text: string | null }>('/api/brief')
+
+export const getConfig = () => request<ConfigView>('/api/config')
+export const getConfigFile = (name: string) => request<ConfigText>(`/api/config/file?name=${encodeURIComponent(name)}`)
+export const saveConfigFile = (name: string, text: string) => post<ConfigSaved>('/api/config/file', { name, text }, 'PUT')
+export const saveConfigSection = (name: FormFile, key: string, value: unknown) =>
+  post<ConfigSaved>('/api/config/section', { name, key, value }, 'PUT')

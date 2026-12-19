@@ -145,3 +145,87 @@ export interface JobQuery {
   page: number
   page_size: number
 }
+
+// ── Settings (server/config.py) ──────────────────────────────────────────────
+
+export interface ConfigFileInfo {
+  name: string // e.g. "settings.yaml", "masters/java.md"
+  kind: 'yaml' | 'markdown'
+  exists: boolean
+}
+
+export interface SearchQuery {
+  keywords: string
+  location: string
+  remote_ok: boolean
+}
+
+export interface SettingsValues {
+  search: {
+    queries: SearchQuery[]
+    max_age_days: number
+    max_per_query: number
+    exclude_titles: string[]
+    exclude_companies: string[]
+    exclude_description_terms: string[]
+    location: { accept_patterns: string[]; reject_patterns: string[] }
+  }
+  platforms: Record<string, boolean>
+  gate: { match_threshold: number; max_drafts_per_run: number; drop_high_ghost_risk: boolean; baseline_master: string }
+  draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number }
+  providers: {
+    default: 'claude' | 'codex'
+    claude_bin: string | null
+    codex_bin: string | null
+    timeout_s: number
+    stages: Record<string, { provider: 'claude' | 'codex' | null; model: string | null }>
+  }
+  quota: { daily_calls: Record<string, number>; agent_max_steps: number }
+  track: { follow_up_days: number; ghost_days: number }
+}
+
+export interface Board {
+  slug: string
+  name: string
+}
+
+export interface EmployersValues {
+  greenhouse: Board[]
+  lever: Board[]
+  ashby: Board[]
+  workday: { name: string; tenant: string; site: string; host: string }[]
+  career_pages: { name: string; url: string }[]
+}
+
+export interface SitesValues {
+  blocked: { domains: string[] }
+  manual_only: { domains: string[] }
+  blocked_sso: string[]
+}
+
+export interface ConfigView {
+  files: ConfigFileInfo[]
+  settings: SettingsValues | null
+  employers: EmployersValues | null
+  sites: SitesValues | null
+  problems: string[]
+}
+
+export interface ConfigText {
+  name: string
+  kind: 'yaml' | 'markdown'
+  text: string
+}
+
+export interface ConfigSaved {
+  name: string
+  warnings: string[]
+}
+
+export interface FieldProblem {
+  loc: string
+  message: string
+  line: number | null
+}
+
+export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml'

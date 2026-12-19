@@ -19,7 +19,7 @@ Routes (all under /api):
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -137,3 +137,43 @@ class StatsView(BaseModel):
 
 class Brief(BaseModel):
     text: str | None
+
+
+# ── Settings ─────────────────────────────────────────────────────────────────
+
+
+class ConfigFileInfo(BaseModel):
+    name: str  # path under the config directory, e.g. "settings.yaml" or "masters/java.md"
+    kind: Literal["yaml", "markdown"]
+    exists: bool
+
+
+class ConfigView(BaseModel):
+    files: list[ConfigFileInfo]
+    # The values in effect (defaults filled in), for the forms; None when the file does not load.
+    settings: dict | None
+    employers: dict | None
+    sites: dict | None
+    problems: list[str]  # files that do not load, and masters that disagree with the profile
+
+
+class ConfigText(BaseModel):
+    name: str
+    kind: Literal["yaml", "markdown"]
+    text: str
+
+
+class ConfigSave(BaseModel):
+    name: str
+    text: str
+
+
+class SectionSave(BaseModel):
+    name: Literal["settings.yaml", "employers.yaml", "sites.yaml"]
+    key: str
+    value: Any
+
+
+class ConfigSaved(BaseModel):
+    name: str
+    warnings: list[str] = Field(default_factory=list)

@@ -26,9 +26,15 @@ from jobbot.db.connect import connect
 from jobbot.domain.models import Actor, Platform, Status
 from jobbot.domain.state import InvalidTransition
 from jobbot.notify import brief_path
+from jobbot.server.config import ConfigDir, Invalid
 from jobbot.server.contracts import (
     ApplyRequest,
     Brief,
+    ConfigFileInfo,
+    ConfigSave,
+    ConfigSaved,
+    ConfigText,
+    ConfigView,
     Decision,
     DecisionAnswer,
     JobDetail,
@@ -40,11 +46,12 @@ from jobbot.server.contracts import (
     Rate,
     ReviewDecision,
     RunRequest,
+    SectionSave,
     StatsView,
     TaskState,
 )
 from jobbot.server.tasks import Busy, Task, Tasks
-from jobbot.settings import ConfigError, Settings
+from jobbot.settings import ConfigError, Settings, load_settings
 
 SORTS = {
     "updated": "a.updated_at DESC",
@@ -67,10 +74,19 @@ def default_static() -> Path | None:
     return built if (built / "index.html").is_file() else None
 
 
-def create_app(settings: Settings, static: Path | None = None) -> FastAPI:
+def create_app(settings: Settings, static: Path | None = None, config_dir: Path | None = None) -> FastAPI:
     api = FastAPI(title="jobbot")
     tasks = Tasks()
     api.state.tasks = tasks
+    folder = config_dir or paths.config_dir()
+
+    def saved(name: str) -> None:
+        # Handlers read `settings` when they run, so a saved settings.yaml applies from the next request.
+        nonlocal settings
+        if name == "settings.yaml":
+            settings = load_settings(folder)
+
+    config = ConfigDir(folder, on_saved=saved)
 
     @contextmanager
     def db() -> Iterator[sqlite3.Connection]:
@@ -285,6 +301,40 @@ def create_app(settings: Settings, static: Path | None = None) -> FastAPI:
         label = "apply (dry run)" if body.dry_run else "apply"
         return _start(tasks, "apply", label, work)
 
+    # ── Settings ─────────────────────────────────────────────────────────────
+
+    @api.get("/api/config")
+    def config_view() -> ConfigView:
+        return _config_view(config)
+
+    @api.get("/api/config/file")
+    def config_file(name: str) -> ConfigText:
+        try:
+            text = config.read(name)
+        except KeyError as error:
+            raise HTTPException(404, f"{name} is not a config file") from error
+        return ConfigText(name=name, kind="markdown" if name.endswith(".md") else "yaml", text=text)
+
+    @api.put("/api/config/file")
+    def save_config_file(body: ConfigSave) -> ConfigSaved:
+        try:
+            config.write(body.name, body.text)
+        except KeyError as error:
+            raise HTTPException(404, f"{body.name} is not a config file") from error
+        except Invalid as error:
+            raise _invalid(error) from error
+        return _saved(config, body.name)
+
+    @api.put("/api/config/section")
+    def save_config_section(body: SectionSave) -> ConfigSaved:
+        try:
+            config.update_section(body.name, body.key, body.value)
+        except KeyError as error:
+            raise HTTPException(404, f"{body.name} has no form section {body.key}") from error
+        except Invalid as error:
+            raise _invalid(error) from error
+        return _saved(config, body.name)
+
     @api.post("/api/decisions/{decision_id}")
     def decide(decision_id: int, body: DecisionAnswer) -> TaskState:
         current = _current()
@@ -303,6 +353,47 @@ def create_app(settings: Settings, static: Path | None = None) -> FastAPI:
     if static is not None:
         api.mount("/", StaticFiles(directory=static, html=True), name="webapp")
     return api
+
+
+def _config_view(config: ConfigDir) -> ConfigView:
+    from jobbot.facts.profile import load_material, master_warnings
+
+    problems: list[str] = []
+    loaded: dict[str, dict | None] = {}
+    for name in ("settings.yaml", "employers.yaml", "sites.yaml"):
+        try:
+            loaded[name] = config.check(name, config.read(name)).model_dump(mode="json")
+        except Invalid as error:
+            loaded[name] = None
+            problems.append(f"{name}: {error}")
+    try:
+        problems += master_warnings(load_material(config.folder))
+    except (ConfigError, ValueError) as error:
+        problems.append(str(error))
+    return ConfigView(
+        files=[ConfigFileInfo(name=f.name, kind=f.kind, exists=f.exists) for f in config.files()],
+        settings=loaded["settings.yaml"],
+        employers=loaded["employers.yaml"],
+        sites=loaded["sites.yaml"],
+        problems=problems,
+    )
+
+
+def _saved(config: ConfigDir, name: str) -> ConfigSaved:
+    """After a save, what the person should know: masters that now disagree with the profile."""
+    from jobbot.facts.profile import load_material, master_warnings
+
+    warnings: list[str] = []
+    if name == "profile.yaml" or name.startswith("masters/"):
+        try:
+            warnings = master_warnings(load_material(config.folder))
+        except (ConfigError, ValueError) as error:
+            warnings = [str(error)]
+    return ConfigSaved(name=name, warnings=warnings)
+
+
+def _invalid(error: Invalid) -> HTTPException:
+    return HTTPException(422, {"message": str(error), "errors": [e.model_dump() for e in error.errors]})
 
 
 def _start(tasks: Tasks, kind: str, label: str, work) -> TaskState:  # noqa: ANN001

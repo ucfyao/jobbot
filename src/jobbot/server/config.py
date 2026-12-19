@@ -1,0 +1,225 @@
+"""Reading and editing the config directory from the dashboard.
+
+Every file is checked with the same models jobbot loads it with before it is written; a file that
+would not load is refused with the fields at fault. A write keeps the previous text as <file>.bak and
+replaces the file in one step. Form edits change keys in place (ruamel round trip), so the comments
+in the YAML stay where they were.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError
+from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
+
+from jobbot.apply.answers import AnswerRule
+from jobbot.domain.models import CandidateProfile
+from jobbot.settings import Employers, Settings
+
+Kind = Literal["yaml", "markdown"]
+
+
+class FieldError(BaseModel):
+    loc: str  # "search.queries.0.keywords", or "" for the whole file
+    message: str
+    line: int | None = None
+
+
+class Invalid(Exception):
+    def __init__(self, errors: list[FieldError]) -> None:
+        super().__init__("; ".join(f"{e.loc or 'file'}: {e.message}" for e in errors))
+        self.errors = errors
+
+
+class _SitesDomains(BaseModel):
+    domains: list[str] = Field(default_factory=list)
+
+
+class SitesFile(BaseModel):
+    """sites.yaml as written (apply/router.py reads it into Sites)."""
+
+    blocked: _SitesDomains = Field(default_factory=_SitesDomains)
+    manual_only: _SitesDomains = Field(default_factory=_SitesDomains)
+    blocked_sso: list[str] = Field(default_factory=list)
+
+
+class AnswersFile(BaseModel):
+    answers: list[AnswerRule] = Field(default_factory=list)
+    account_password: str = ""
+
+
+_MODELS: dict[str, type[BaseModel]] = {
+    "settings.yaml": Settings,
+    "employers.yaml": Employers,
+    "sites.yaml": SitesFile,
+    "profile.yaml": CandidateProfile,
+    "answers.yaml": AnswersFile,
+}
+_TEXT = ("preferences.md", "cover_template.md")
+_MASTER = re.compile(r"^masters/[a-z0-9][a-z0-9_-]*\.md$")
+# Sections of settings.yaml the forms may change. `submit` (auto-send) and `data_dir` are left to the
+# file editor on purpose.
+FORM_SECTIONS = {
+    "settings.yaml": {"search", "platforms", "gate", "draft", "providers", "quota", "track"},
+    "employers.yaml": {"greenhouse", "lever", "ashby", "workday", "career_pages"},
+    "sites.yaml": {"blocked", "manual_only"},
+}
+
+
+@dataclass(frozen=True)
+class ConfigFile:
+    name: str
+    kind: Kind
+    exists: bool
+
+
+def _kind(name: str) -> Kind:
+    return "markdown" if name.endswith(".md") else "yaml"
+
+
+def allowed(name: str) -> bool:
+    return name in _MODELS or name in _TEXT or bool(_MASTER.match(name))
+
+
+class ConfigDir:
+    def __init__(self, folder: Path, on_saved: Callable[[str], None] | None = None) -> None:
+        self.folder = folder
+        self.on_saved = on_saved or (lambda _name: None)
+
+    def path(self, name: str) -> Path:
+        if not allowed(name):
+            raise KeyError(name)
+        return self.folder / name
+
+    def files(self) -> list[ConfigFile]:
+        names = [*_MODELS, *_TEXT]
+        masters = self.folder / "masters"
+        if masters.is_dir():
+            found = [f"masters/{p.name}" for p in sorted(masters.glob("*.md"))]
+            names += [name for name in found if allowed(name)]
+        return [ConfigFile(name, _kind(name), (self.folder / name).is_file()) for name in names]
+
+    def read(self, name: str) -> str:
+        path = self.path(name)
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    # ── Checking ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def check(name: str, text: str) -> Any:
+        """The file parsed and validated, or Invalid with what is wrong."""
+        if not allowed(name):
+            raise KeyError(name)
+        if _kind(name) == "markdown":
+            return text
+        try:
+            data = yaml.safe_load(text) or {}
+        except yaml.YAMLError as error:
+            mark = getattr(error, "problem_mark", None)
+            line = mark.line + 1 if mark else None
+            message = str(getattr(error, "problem", error))
+            raise Invalid([FieldError(loc="", message=message, line=line)]) from error
+        if not isinstance(data, dict):
+            raise Invalid([FieldError(loc="", message="the file must hold key: value pairs at the top")])
+        try:
+            return _MODELS[name].model_validate(data)
+        except ValidationError as error:
+            errors = [FieldError(loc=".".join(map(str, e["loc"])), message=e["msg"]) for e in error.errors()]
+            raise Invalid(errors) from error
+
+    # ── Writing ──────────────────────────────────────────────────────────────
+
+    def write(self, name: str, text: str) -> None:
+        self.check(name, text)
+        path = self.path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_file():
+            path.with_name(path.name + ".bak").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        tmp = path.with_name(f".{path.name}.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+        self.on_saved(name)
+
+    def update_section(self, name: str, key: str, value: Any) -> None:
+        """Set one top-level section from a form, keeping the file's comments and other keys."""
+        if key not in FORM_SECTIONS.get(name, set()):
+            raise KeyError(f"{name}: {key}")
+        rt = YAML()
+        rt.preserve_quotes = True
+        rt.width = 4096
+        rt.indent(mapping=2, sequence=4, offset=2)
+        text = self.read(name)
+        doc = rt.load(text) or CommentedMap()
+        try:  # what the file means now, defaults filled in, to tell what the form really changed
+            loaded = _drop_none(self.check(name, text).model_dump(mode="json").get(key))
+        except Invalid:
+            loaded = None
+        new = _drop_none(value)
+        if new == loaded:
+            return
+        raw = doc.get(key, CommentedMap() if isinstance(new, dict) else None)
+        doc[key] = _merge(raw, loaded, new)
+        merged = _dump(rt, doc)
+        # Leaving defaults out is only safe where a partial mapping is filled in key by key; a plain
+        # dict field (quota.daily_calls) is replaced whole. If the file would not mean what the form
+        # says, write the section in full.
+        if _drop_none(self.check(name, merged).model_dump(mode="json").get(key)) != new:
+            doc[key] = new
+            merged = _dump(rt, doc)
+        self.write(name, merged)
+
+
+def _dump(rt: YAML, doc: Any) -> str:
+    out = io.StringIO()
+    rt.dump(doc, out)
+    return out.getvalue()
+
+
+def _drop_none(value: Any) -> Any:
+    """Unset optional fields stay out of the file rather than being written as `key: null`."""
+    if isinstance(value, dict):
+        return {k: _drop_none(v) for k, v in value.items() if v is not None}
+    if isinstance(value, list):
+        return [_drop_none(v) for v in value]
+    return value
+
+
+def _merge(raw: Any, loaded: Any, new: Any) -> Any:
+    """`new` laid over the file's text `raw` (whose validated value is `loaded`), changing as little
+    text as possible: what did not change keeps its quoting, flow style and comments, and a key the
+    file leaves out stays out while the form keeps its default."""
+    if raw is not None and loaded == new:
+        return raw
+    if isinstance(raw, CommentedMap) and isinstance(new, dict):
+        full = loaded if isinstance(loaded, dict) else {}
+        for gone in [k for k in raw if k not in new]:
+            del raw[gone]
+        for k, v in new.items():
+            if k in raw:
+                raw[k] = _merge(raw[k], full.get(k), v)
+            elif k not in full or full[k] != v:
+                raw[k] = _merge(CommentedMap(), full.get(k), v) if isinstance(v, dict) else v
+        return raw
+    if isinstance(raw, CommentedSeq) and isinstance(new, list):
+        full = loaded if isinstance(loaded, list) and len(loaded) == len(raw) else list(raw)
+        unused = list(range(len(raw)))
+        items = []
+        for item in new:
+            i = next((i for i in unused if full[i] == item), None)
+            if i is not None:
+                unused.remove(i)
+            items.append(raw[i] if i is not None else item)
+        seq = CommentedSeq(items)
+        if raw.fa.flow_style():
+            seq.fa.set_flow_style()
+        return seq
+    return new
