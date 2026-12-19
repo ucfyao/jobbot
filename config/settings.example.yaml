@@ -1,0 +1,57 @@
+# Copy to settings.yaml (jobbot init does it) and edit. Every key is optional; defaults are shown.
+
+# data_dir: ~/jobbot-data          # default: <repo>/data
+
+search:
+  queries:
+    - keywords: "Software Engineer"
+      location: "Sydney, New South Wales, Australia"
+    - keywords: "Full Stack Engineer"
+      location: "Sydney, New South Wales, Australia"
+    - keywords: "AI Engineer"
+      location: "Sydney, New South Wales, Australia"
+  max_age_days: 7
+  max_per_query: 50
+  exclude_title_words: ["intern", "graduate", "principal", "head of"]
+
+platforms:
+  linkedin: true
+  ats_boards: true      # Greenhouse / Lever / Ashby boards of companies in employers.yaml
+  seek: true
+  jobspy: true          # Indeed AU, Glassdoor
+  workday: true         # Workday tenants in employers.yaml
+  smartextract: false   # arbitrary career pages in employers.yaml
+
+gate:
+  match_threshold: 70
+  max_drafts_per_run: 15
+  drop_high_ghost_risk: true
+
+providers:
+  default: claude       # claude | codex (both use your subscription)
+  # claude_bin: /opt/homebrew/bin/claude
+  # codex_bin: /opt/homebrew/bin/codex
+  timeout_s: 600
+  stages:
+    score: {model: sonnet}
+    draft: {model: opus}
+    cover: {model: sonnet}
+    answer: {model: sonnet}
+    apply: {model: sonnet}
+
+quota:
+  daily_calls: {enrich: 50, score: 80, draft: 20, cover: 20, answer: 60, apply: 15}
+  agent_max_turns: 60
+
+submit:
+  auto_submit: false
+  auto_min_score: 85
+  auto_require_no_risk_flags: true
+
+track:
+  follow_up_days: 14
+  ghost_days: 21
+
+server:
+  host: 127.0.0.1
+  port: 8420
