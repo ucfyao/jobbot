@@ -7,6 +7,7 @@ import { BriefPage } from '@/components/brief-page'
 import { JobSheet } from '@/components/job-sheet'
 import { type Filters, JobsPage } from '@/components/jobs-page'
 import { SiteHeader } from '@/components/site-header'
+import { SettingsPage } from '@/components/settings/settings-page'
 import { StatsPage } from '@/components/stats-page'
 import { TaskSheet } from '@/components/task-sheet'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
@@ -15,7 +16,7 @@ import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const TITLES: Record<Page, string> = { jobs: 'Applications', stats: 'Stats', brief: 'Latest brief' }
+const TITLES: Record<Page, string> = { jobs: 'Applications', stats: 'Stats', brief: 'Latest brief', settings: 'Settings' }
 const DEFAULT_FILTERS: Filters = { status: ['drafted'], platform: [], minScore: null, search: '', sort: 'score', page: 1, pageSize: 50 }
 
 export default function App() {
@@ -182,6 +183,7 @@ export default function App() {
             />
           )}
           {page === 'stats' && <StatsPage />}
+          {page === 'settings' && <SettingsPage />}
           {page === 'brief' && <BriefPage version={task.data?.finished_at ?? ''} />}
         </div>
       </SidebarInset>

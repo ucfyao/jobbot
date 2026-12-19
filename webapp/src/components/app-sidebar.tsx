@@ -1,4 +1,4 @@
-import { BarChart3Icon, BriefcaseBusinessIcon, FileTextIcon, MoonIcon, SunIcon } from 'lucide-react'
+import { BarChart3Icon, BriefcaseBusinessIcon, FileTextIcon, MoonIcon, SettingsIcon, SunIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import type * as React from 'react'
 import type { Overview } from '@/api/types'
@@ -16,12 +16,13 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
 
-export type Page = 'jobs' | 'stats' | 'brief'
+export type Page = 'jobs' | 'stats' | 'brief' | 'settings'
 
 const PAGES: { id: Page; title: string; icon: React.ReactNode }[] = [
   { id: 'jobs', title: 'Applications', icon: <BriefcaseBusinessIcon /> },
   { id: 'stats', title: 'Stats', icon: <BarChart3Icon /> },
   { id: 'brief', title: 'Brief', icon: <FileTextIcon /> },
+  { id: 'settings', title: 'Settings', icon: <SettingsIcon /> },
 ]
 
 interface Props extends React.ComponentProps<typeof Sidebar> {

@@ -19,6 +19,7 @@ dependencies = [
     "uvicorn>=0.34",
     "mcp>=1.6",
     "python-jobspy>=1.5",
+    "ruamel-yaml>=0.19.1",
 ]
 
 [project.scripts]
