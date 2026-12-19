@@ -31,6 +31,7 @@ export interface Filters {
 interface Props {
   overview: Overview | null
   jobs: JobPage | null
+  loading: boolean
   filters: Filters
   onFilters: (change: Partial<Filters>) => void
   selected: number[]
@@ -73,16 +74,16 @@ function MultiFilter({ title, options, value, onChange }: { title: string; optio
   )
 }
 
-export function JobsPage({ overview, jobs, filters, onFilters, selected, onSelect, openId, onOpen, onReview }: Props) {
+export function JobsPage({ overview, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview }: Props) {
   const total = jobs?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / filters.pageSize))
   const filtered = filters.status.length > 0 || filters.platform.length > 0 || filters.minScore !== null || filters.search !== ''
   return (
-    <div className="space-y-4">
+    <div className="@container/jobs space-y-4">
       <KpiCards overview={overview} active={filters.status} onPick={(status) => onFilters({ status })} />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-72">
+        <div className="relative w-full @2xl/jobs:w-72">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             className="h-8 pl-8"
@@ -113,7 +114,7 @@ export function JobsPage({ overview, jobs, filters, onFilters, selected, onSelec
           </Button>
         )}
         {selected.length > 0 && (
-          <div className="ml-auto flex items-center gap-2 rounded-lg border bg-muted/40 py-1 pr-1 pl-3 text-sm">
+          <div className="flex items-center gap-2 rounded-lg border @2xl/jobs:ml-auto bg-muted/40 py-1 pr-1 pl-3 text-sm">
             <span className="text-muted-foreground">{selected.length} selected</span>
             <Button size="sm" onClick={() => onReview(selected, 'ready')}>
               <CheckIcon /> Ready
@@ -126,7 +127,8 @@ export function JobsPage({ overview, jobs, filters, onFilters, selected, onSelec
       </div>
 
       <JobsTable
-        jobs={jobs?.items ?? []}
+        jobs={jobs ? jobs.items : null}
+        dim={loading && jobs !== null}
         sort={filters.sort}
         onSort={(sort) => onFilters({ sort })}
         selected={selected}
@@ -135,10 +137,8 @@ export function JobsPage({ overview, jobs, filters, onFilters, selected, onSelec
         onOpen={onOpen}
       />
 
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span>
-          {total} application{total === 1 ? '' : 's'}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span>{jobs ? `${total} application${total === 1 ? '' : 's'}` : ''}</span>
         <div className="flex items-center gap-2">
           <Select value={String(filters.pageSize)} onValueChange={(v) => onFilters({ pageSize: Number(v) })}>
             <SelectTrigger size="sm" className="w-32">

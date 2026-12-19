@@ -13,6 +13,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 const TITLES: Record<Page, string> = { jobs: 'Applications', stats: 'Stats', brief: 'Latest brief' }
 const DEFAULT_FILTERS: Filters = { status: ['drafted'], platform: [], minScore: null, search: '', sort: 'score', page: 1, pageSize: 50 }
@@ -102,6 +103,19 @@ export default function App() {
     else toast.dismiss('connection')
   }, [overview.error])
 
+  // The open application's place in the current page, to step through it.
+  const items = jobs.data?.items ?? []
+  const index = openId === null ? -1 : items.findIndex((job) => job.application_id === openId)
+  const prevId = index > 0 ? items[index - 1].application_id : null
+  const nextId = index >= 0 && index < items.length - 1 ? items[index + 1].application_id : null
+
+  async function reviewOpen(decision: 'ready' | 'skip') {
+    if (!open) return
+    const following = nextId ?? prevId // reviewed drafts leave the "drafted" list: go on to the next one
+    await decide([open.application_id], decision)
+    setOpenId(following)
+  }
+
   async function decide(ids: number[], decision: 'ready' | 'skip') {
     try {
       const moved = await review(ids, decision)
@@ -126,16 +140,37 @@ export default function App() {
     refreshAll()
   }
 
+  // Keys while an application is open: J/K or arrows to move, R ready, S skip, Esc close.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement
+      if (openId === null || e.metaKey || e.ctrlKey || e.altKey) return
+      if (target.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"]')) return
+      const key = e.key.toLowerCase()
+      if ((key === 'j' || key === 'arrowdown') && nextId !== null) setOpenId(nextId)
+      else if ((key === 'k' || key === 'arrowup') && prevId !== null) setOpenId(prevId)
+      else if (key === 'r' && open?.status === 'drafted') reviewOpen('ready')
+      else if (key === 's' && open?.status === 'drafted') reviewOpen('skip')
+      else if (key === 'escape') setOpenId(null)
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }) // re-bound each render: it reads the current list and open application
+
   return (
     <SidebarProvider style={{ '--sidebar-width': '15rem' } as React.CSSProperties}>
       <AppSidebar variant="inset" page={page} onPage={setPage} overview={overview.data} />
       <SidebarInset>
         <SiteHeader title={TITLES[page]} task={task.data} onOpenTask={() => setTaskOpen(true)} />
-        <main className="flex-1 p-4 lg:p-6">
+        {/* With an application open on a wide screen, the list keeps the room left of the sheet. */}
+        <main className={cn('flex-1 p-4 transition-[padding] lg:p-6', open && page === 'jobs' && 'xl:pr-[44rem]')}>
           {page === 'jobs' && (
             <JobsPage
               overview={overview.data}
               jobs={jobs.data}
+              loading={jobs.loading}
               filters={filters}
               onFilters={changeFilters}
               selected={selected}
@@ -150,10 +185,12 @@ export default function App() {
         </main>
       </SidebarInset>
       <JobSheet
-        key={open?.application_id}
-        job={open}
+        job={page === 'jobs' ? open : null}
+        position={index >= 0 ? { index: index + (filters.page - 1) * filters.pageSize, total: jobs.data?.total ?? 0 } : null}
+        onPrev={prevId === null ? null : () => setOpenId(prevId)}
+        onNext={nextId === null ? null : () => setOpenId(nextId)}
         onClose={() => setOpenId(null)}
-        onReview={(decision) => open && decide([open.application_id], decision)}
+        onReview={reviewOpen}
         onOutcome={(value, note) => open && outcome(open.application_id, value, note)}
       />
       <TaskSheet open={taskOpen} onOpenChange={setTaskOpen} task={task.data} onChange={refreshAll} onError={(m) => toast.error(m)} />
