@@ -6,21 +6,26 @@ from pathlib import Path
 import pytest
 
 from jobbot.db import repo
-from jobbot.db.connect import connect, migrate
+from jobbot.db.connect import connect, create_schema
 from jobbot.domain.models import Actor, ApplyRun, Ats, Evaluation, GhostRisk, RawJob, Status
 from jobbot.domain.state import InvalidTransition
 
 
-def test_migrate_is_idempotent(conn: sqlite3.Connection) -> None:
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
-    assert version == 1
-    assert migrate(conn) == 1
+def test_schema_is_idempotent_and_keeps_data(conn: sqlite3.Connection, raw_job: RawJob) -> None:
+    repo.add_discovered(conn, raw_job)
+    create_schema(conn)
+    assert len(repo.list_applications(conn)) == 1
 
 
-def test_file_database_uses_wal(tmp_path: Path) -> None:
-    db = connect(tmp_path / "x" / "jobbot.db")
+def test_reopening_a_file_database_keeps_data(tmp_path: Path, raw_job: RawJob) -> None:
+    path = tmp_path / "x" / "jobbot.db"
+    db = connect(path)
     assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    repo.add_discovered(db, raw_job)
     db.close()
+    again = connect(path)
+    assert len(repo.list_applications(again)) == 1
+    again.close()
 
 
 def test_new_job_creates_application_and_event(conn: sqlite3.Connection, raw_job: RawJob) -> None:

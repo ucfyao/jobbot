@@ -1,6 +1,8 @@
--- jobbot schema v1. Timestamps are ISO-8601 UTC text. JSON columns hold arrays.
+-- jobbot schema. Applied on every connect; every statement is idempotent.
+-- No migrations: while there is no data worth keeping, change this file and delete data/jobbot.db.
+-- Timestamps are ISO-8601 UTC text. JSON columns hold arrays.
 
-CREATE TABLE jobs (
+CREATE TABLE IF NOT EXISTS jobs (
     id            INTEGER PRIMARY KEY,
     fingerprint   TEXT    NOT NULL UNIQUE,
     platform      TEXT    NOT NULL,
@@ -20,7 +22,7 @@ CREATE TABLE jobs (
 );
 
 -- Every place a job was seen; a job found on two platforms has two rows.
-CREATE TABLE job_sources (
+CREATE TABLE IF NOT EXISTS job_sources (
     source    TEXT    NOT NULL,
     source_id TEXT    NOT NULL,
     job_id    INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
@@ -28,9 +30,9 @@ CREATE TABLE job_sources (
     seen_at   TEXT    NOT NULL,
     PRIMARY KEY (source, source_id)
 );
-CREATE INDEX idx_job_sources_job ON job_sources(job_id);
+CREATE INDEX IF NOT EXISTS idx_job_sources_job ON job_sources(job_id);
 
-CREATE TABLE evaluations (
+CREATE TABLE IF NOT EXISTS evaluations (
     id             INTEGER PRIMARY KEY,
     job_id         INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
     score          INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100),
@@ -41,10 +43,10 @@ CREATE TABLE evaluations (
     prompt_version TEXT    NOT NULL,
     created_at     TEXT    NOT NULL
 );
-CREATE INDEX idx_evaluations_job ON evaluations(job_id);
+CREATE INDEX IF NOT EXISTS idx_evaluations_job ON evaluations(job_id);
 
 -- One application per job; its status is the pipeline position.
-CREATE TABLE applications (
+CREATE TABLE IF NOT EXISTS applications (
     id              INTEGER PRIMARY KEY,
     job_id          INTEGER NOT NULL UNIQUE REFERENCES jobs(id) ON DELETE CASCADE,
     status          TEXT    NOT NULL,
@@ -56,10 +58,10 @@ CREATE TABLE applications (
     created_at      TEXT    NOT NULL,
     updated_at      TEXT    NOT NULL
 );
-CREATE INDEX idx_applications_status ON applications(status);
+CREATE INDEX IF NOT EXISTS idx_applications_status ON applications(status);
 
 -- Append-only history of every status change.
-CREATE TABLE events (
+CREATE TABLE IF NOT EXISTS events (
     id             INTEGER PRIMARY KEY,
     application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
     from_status    TEXT,
@@ -68,10 +70,10 @@ CREATE TABLE events (
     note           TEXT    NOT NULL DEFAULT '',
     created_at     TEXT    NOT NULL
 );
-CREATE INDEX idx_events_application ON events(application_id);
+CREATE INDEX IF NOT EXISTS idx_events_application ON events(application_id);
 
 -- Every answer given on a form, and where it came from (config | rule | model | human).
-CREATE TABLE answers_log (
+CREATE TABLE IF NOT EXISTS answers_log (
     id             INTEGER PRIMARY KEY,
     application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
     question       TEXT    NOT NULL,
@@ -80,7 +82,7 @@ CREATE TABLE answers_log (
     created_at     TEXT    NOT NULL
 );
 
-CREATE TABLE apply_runs (
+CREATE TABLE IF NOT EXISTS apply_runs (
     id             INTEGER PRIMARY KEY,
     application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
     applier        TEXT    NOT NULL,
@@ -91,10 +93,10 @@ CREATE TABLE apply_runs (
     screenshot     TEXT,
     created_at     TEXT    NOT NULL
 );
-CREATE INDEX idx_apply_runs_application ON apply_runs(application_id);
+CREATE INDEX IF NOT EXISTS idx_apply_runs_application ON apply_runs(application_id);
 
 -- Subscription usage per day, stage and provider.
-CREATE TABLE quota_ledger (
+CREATE TABLE IF NOT EXISTS quota_ledger (
     day       TEXT    NOT NULL,
     stage     TEXT    NOT NULL,
     provider  TEXT    NOT NULL,
@@ -105,7 +107,7 @@ CREATE TABLE quota_ledger (
 );
 
 -- Company-level memory, independent of jobs, so a dropped company is not re-scored every day.
-CREATE TABLE companies_seen (
+CREATE TABLE IF NOT EXISTS companies_seen (
     company_norm TEXT PRIMARY KEY,
     company      TEXT NOT NULL,
     decision     TEXT NOT NULL,

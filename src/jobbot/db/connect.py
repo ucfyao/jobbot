@@ -1,4 +1,4 @@
-"""SQLite connection, migrations and transactions."""
+"""SQLite connection, schema and transactions."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def now() -> str:
 
 
 def connect(path: Path | str) -> sqlite3.Connection:
-    """Open the database in autocommit mode; use `transaction()` for atomic changes. Migrates on open."""
+    """Open the database in autocommit mode and create missing tables. Use `transaction()` to group writes."""
     if str(path) != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, isolation_level=None, timeout=30, check_same_thread=False)
@@ -24,36 +24,14 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout = 30000")
     if str(path) != ":memory:":
         conn.execute("PRAGMA journal_mode = WAL")
-    migrate(conn)
+    create_schema(conn)
     return conn
 
 
-def _migrations() -> list[tuple[int, str]]:
-    folder = resources.files("jobbot.db").joinpath("migrations")
-    found = []
-    for item in folder.iterdir():
-        if item.name.endswith(".sql"):
-            found.append((int(item.name.split("_", 1)[0]), item.read_text(encoding="utf-8")))
-    return sorted(found)
-
-
-def migrate(conn: sqlite3.Connection) -> int:
-    """Apply every migration newer than the database's user_version. Returns the version reached."""
-    version = conn.execute("PRAGMA user_version").fetchone()[0]
-    for number, sql in _migrations():
-        if number <= version:
-            continue
-        with transaction(conn):
-            for statement in _split(sql):
-                conn.execute(statement)
-            conn.execute(f"PRAGMA user_version = {number}")
-        version = number
-    return version
-
-
-def _split(sql: str) -> list[str]:
-    lines = [line for line in sql.splitlines() if not line.strip().startswith("--")]
-    return [part.strip() for part in "\n".join(lines).split(";") if part.strip()]
+def create_schema(conn: sqlite3.Connection) -> None:
+    """Run schema.sql. Every statement is IF NOT EXISTS, so this is safe on every connect."""
+    sql = resources.files("jobbot.db").joinpath("schema.sql").read_text(encoding="utf-8")
+    conn.executescript(sql)
 
 
 @contextmanager
