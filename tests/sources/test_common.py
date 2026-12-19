@@ -80,3 +80,13 @@ async def test_http_does_not_retry_client_errors() -> None:
     with pytest.raises(SourceError, match="HTTP 404"):
         await mock_http(handler).get_json("https://x.test")
     assert len(calls) == 1
+
+
+async def test_http_retries_a_page_that_is_not_json() -> None:
+    page = httpx.Response(200, text="<html>Please wait</html>", headers={"content-type": "text/html"})
+    replies = iter([page, httpx.Response(200, json={"total": 1})])
+    http = mock_http(lambda _: next(replies))
+    assert await http.post_json("https://x.test", {}) == {"total": 1}
+    http = mock_http(lambda _: page, retries=1)
+    with pytest.raises(SourceError, match=r"not JSON \(text/html\) after 2 tries"):
+        await http.get_json("https://x.test")
