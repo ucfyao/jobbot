@@ -45,11 +45,19 @@ class AnswerRule(BaseModel):
 
 class AnswerBook(BaseModel):
     rules: list[AnswerRule] = Field(default_factory=list)
+    account_password: str = ""  # for candidate accounts the form agent makes on ATS sites (Workday, iCIMS)
 
     @classmethod
     def load(cls, path: Path) -> AnswerBook:
         data = load_yaml(path) if path.is_file() else {}
-        return cls(rules=[AnswerRule.model_validate(item) for item in data.get("answers") or []])
+        return cls(
+            rules=[AnswerRule.model_validate(item) for item in data.get("answers") or []],
+            account_password=str(data.get("account_password") or ""),
+        )
+
+    def as_text(self) -> str:
+        """The fixed answers as lines the form agent reads (the password is given apart)."""
+        return "\n".join(f"{' / '.join(rule.match)}: {rule.answer}" for rule in self.rules) or "(none)"
 
 
 @dataclass(frozen=True)

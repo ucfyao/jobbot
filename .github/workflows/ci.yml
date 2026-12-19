@@ -14,6 +14,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
+      # patchright first: a later playwright install keeps both builds, the other order removes playwright's
+      - run: uv run patchright install chromium
       - run: uv run playwright install --with-deps chromium
       - run: uv run ruff check .
       - run: uv run ruff format --check .

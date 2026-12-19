@@ -8,6 +8,8 @@ only when `approve` says so, which is the person, or the auto-submit rule in set
 Outcome → status: submitted; sent but unconfirmed → needs_manual; filled in dry-run, declined or kept
 for later → ready; skipped → skipped; a captcha, sign-in wall or broken page → blocked; any other stop
 (a question only the person can answer, a stuck form) → needs_manual; an error → ready, to retry.
+When the daily `apply` quota or the subscription limit is reached, the application stays ready and the
+run stops.
 """
 
 from __future__ import annotations
@@ -23,6 +25,8 @@ from jobbot.apply.router import Route, Sites, route
 from jobbot.db import repo
 from jobbot.domain.ats import detect_ats
 from jobbot.domain.models import Actor, Application, ApplyRun, BlockReason, Job, Status
+from jobbot.llm.provider import UsageLimitError
+from jobbot.llm.quota import QuotaExceeded
 from jobbot.settings import SubmitSettings
 from jobbot.sources.liveness import Liveness
 
@@ -43,6 +47,7 @@ class ApplyReport:
     closed: int = 0
     failed: int = 0
     lines: list[str] = field(default_factory=list)
+    stopped: str = ""  # why the run stopped early (quota)
 
 
 def auto_approves(rules: SubmitSettings, score: int | None, risk_flags: list[str]) -> bool:
@@ -109,16 +114,12 @@ async def apply(
             report.lines.append(f"{label}: closed")
             continue
         which = route(job, sites)
-        applier = appliers(which, job, app) if which not in (Route.MANUAL, Route.AGENT) else None
+        applier = appliers(which, job, app) if which != Route.MANUAL else None
         if applier is None and which == Route.EASY_APPLY:
             report.lines.append(f"{label}: kept ready (no LinkedIn session: run `jobbot login linkedin`)")
             continue
         if applier is None:
-            why = (
-                "sites.yaml: manual only"
-                if which == Route.MANUAL
-                else f"{job.ats} form: agent applier (step 7)"
-            )
+            why = "sites.yaml: manual only" if which == Route.MANUAL else f"{job.ats} form: no applier for it"
             _move(conn, app.id, Status.NEEDS_MANUAL, note=why)
             report.needs_manual += 1
             report.lines.append(f"{label}: needs you ({why}) {job.apply_url or job.url}")
@@ -138,6 +139,11 @@ async def apply(
         _move(conn, app.id, Status.FILLING)
         try:
             outcome = await applier.apply(ctx, decide)
+        except (QuotaExceeded, UsageLimitError) as error:
+            _move(conn, app.id, Status.READY, note="quota reached")
+            report.stopped = str(error)
+            report.lines.append(f"{label}: kept ready ({error})")
+            break
         except Exception as error:  # a browser crash must not lose the application's place
             log.exception("applier %s failed", applier.name)
             outcome = ApplyOutcome(kind=OutcomeKind.FAILED, evidence=str(error)[:300])

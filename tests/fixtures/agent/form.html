@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head><title>Backend Engineer at Acme</title></head>
+  <body>
+    <h1>Backend Engineer at Acme</h1>
+    <form id="application" onsubmit="event.preventDefault(); sent();">
+      <label for="first_name">First Name *</label><input id="first_name" required>
+      <label for="email">Email *</label><input id="email" type="email" required>
+      <label id="upload-label-resume">Resume/CV *</label>
+      <div aria-labelledby="upload-label-resume">
+        <button type="button" onclick="document.querySelector('#resume').click()">Attach</button>
+      </div>
+      <input id="resume" type="file" style="display:none"
+             onchange="document.querySelector('#filename').textContent = this.files[0].name">
+      <span id="filename"></span>
+      <label for="country">Country</label>
+      <select id="country"><option value="">Select</option><option>Australia</option><option>New Zealand</option></select>
+      <label for="why">Why Acme?</label><textarea id="why"></textarea>
+      <label><input type="checkbox" id="consent" required> I agree to the privacy policy</label>
+      <div id="host"></div>
+      <iframe id="extra" srcdoc="<label for='ref'>Referral code</label><input id='ref'>"></iframe>
+      <button type="button" id="google">Sign in with Google</button>
+      <button type="submit" id="send">Submit application</button>
+    </form>
+    <script>
+      document.querySelector('#host').attachShadow({mode: 'open'}).innerHTML =
+        '<label for="city">City</label><input id="city">';
+      window.step = Number(new URLSearchParams(location.search).get('steps') || 1);
+      function sent() {
+        if (window.step > 1) {
+          window.step -= 1;
+          document.querySelector('#application').outerHTML =
+            '<h2>Step 2: Voluntary questions</h2><form id="application2" onsubmit="event.preventDefault(); sent();">' +
+            '<label for="pronouns">Pronouns</label><input id="pronouns">' +
+            '<button type="submit" id="send2">Submit</button></form>';
+          return;
+        }
+        document.body.innerHTML = '<h2>Thank you for applying to Acme</h2>';
+      }
+    </script>
+  </body>
+</html>
