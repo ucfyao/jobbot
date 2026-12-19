@@ -513,6 +513,25 @@ def stats(
             typer.echo("  " + rate.line(str(key)))
 
 
+config_app = typer.Typer(help="The config folder: profile, answers, settings, masters.", no_args_is_help=True)
+app.add_typer(config_app, name="config")
+
+
+@config_app.command("check")
+def config_check() -> None:
+    """Check every config file as jobbot loads it (run after editing one by hand)."""
+    from jobbot.server.config import ConfigDir
+
+    review = ConfigDir(paths.config_dir()).review()
+    for error in review.errors:
+        typer.secho(f"✗ {error}", fg=typer.colors.RED)
+    for warning in review.warnings:
+        typer.secho(f"? {warning}", fg=typer.colors.YELLOW)
+    if review.errors:
+        raise typer.Exit(1)
+    typer.echo("config ok" + (f" ({len(review.warnings)} to look at)" if review.warnings else ""))
+
+
 schedule_app = typer.Typer(help="Run `jobbot run` every day (launchd on macOS).", no_args_is_help=True)
 app.add_typer(schedule_app, name="schedule")
 

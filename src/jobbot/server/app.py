@@ -481,26 +481,19 @@ def _schedule_view(settings: Settings) -> ScheduleView:
 
 
 def _config_view(config: ConfigDir) -> ConfigView:
-    from jobbot.facts.profile import load_material, master_warnings
-
-    problems: list[str] = []
-    loaded: dict[str, dict | None] = {}
-    for name in ("settings.yaml", "employers.yaml", "sites.yaml"):
+    def values(name: str) -> dict | None:
         try:
-            loaded[name] = config.check(name, config.read(name)).model_dump(mode="json")
-        except Invalid as error:
-            loaded[name] = None
-            problems.append(f"{name}: {error}")
-    try:
-        problems += master_warnings(load_material(config.folder))
-    except (ConfigError, ValueError) as error:
-        problems.append(str(error))
+            return config.check(name, config.read(name)).model_dump(mode="json")
+        except Invalid:
+            return None
+
+    review = config.review()
     return ConfigView(
         files=[ConfigFileInfo(name=f.name, kind=f.kind, exists=f.exists) for f in config.files()],
-        settings=loaded["settings.yaml"],
-        employers=loaded["employers.yaml"],
-        sites=loaded["sites.yaml"],
-        problems=problems,
+        settings=values("settings.yaml"),
+        employers=values("employers.yaml"),
+        sites=values("sites.yaml"),
+        problems=[*review.errors, *review.warnings],
     )
 
 

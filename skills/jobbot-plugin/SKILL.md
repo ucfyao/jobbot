@@ -31,7 +31,9 @@ CONFIG="${JOBBOT_CONFIG_DIR:-$JOBBOT_HOME/config}"
    browser_read_text, browser_read_html, browser_box, browser_scroll_into_view, browser_navigate,
    browser_wait. There is no script tool. Never tell the agent to press the send control, sign in with
    another account, or leave the site.
-4. **Check it** with a dry run (`jobbot apply` sends nothing without `--live`): with the person's yes,
+4. **Check that it loads**: `uv run --project "$JOBBOT_HOME" jobbot config check` (a ✗ line names
+   the plugin and what is wrong with its front matter).
+5. **Check it** with a dry run (`jobbot apply` sends nothing without `--live`): with the person's yes,
    put the application back to ready (`jobbot review --ready <id>`), run
    `uv run --project "$JOBBOT_HOME" jobbot apply --limit 1` — it takes the oldest ready application, so
    check that this is the one — and read the new trace.

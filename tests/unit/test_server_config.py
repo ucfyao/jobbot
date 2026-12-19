@@ -93,3 +93,17 @@ def test_a_partial_dict_is_never_written_where_it_would_replace_the_defaults(
     assert client.put("/api/config/section", json=body).status_code == 200
     caps = load_settings(config_dir).quota.daily_calls
     assert caps["score"] == 40 and caps["draft"] == 20
+
+
+def test_config_check_reports_what_would_not_load(config_dir: Path) -> None:
+    runner = CliRunner()
+    assert runner.invoke(cli, ["init"]).exit_code == 0
+    ok = runner.invoke(cli, ["config", "check"])
+    assert ok.exit_code == 0 and "config ok" in ok.output
+    (config_dir / "settings.yaml").write_text("gate:\n  match_threshold: 150\n")
+    plugins = config_dir / "plugins"
+    plugins.mkdir()
+    (plugins / "acme.md").write_text("no front matter\n")
+    bad = runner.invoke(cli, ["config", "check"])
+    assert bad.exit_code == 1
+    assert "gate.match_threshold" in bad.output and "plugin acme" in bad.output

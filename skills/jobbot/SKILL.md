@@ -32,6 +32,8 @@ jb() { uv run --project "$JOBBOT_HOME" jobbot "$@"; }
 | follow-ups | `jb track` |
 | stats | `jb stats` or `jb stats --days 7` for the weekly brief |
 | schedule | `jb schedule install --at 08:00`, `jb schedule status`, `jb schedule remove` |
+| change a setting (search terms, excluded titles, platforms, companies, score threshold, models, daily caps) | edit `$JOBBOT_HOME/config/settings.yaml` (`employers.yaml` for company boards, `sites.yaml` for site rules) with the person's yes, then `jb config check` |
+| is the config right | `jb config check` |
 
 Application ids come from `jb review`, `jb track` and the brief. If the person names a company instead
 of an id, find the id there first and confirm when more than one matches.
@@ -42,5 +44,9 @@ of an id, find the id there first and confirm when more than one matches.
   prompt for them.
 - Model calls are capped per stage per day (`quota` in settings.yaml). When a run says "stopped early",
   report it; do not rerun to get around it.
+- Settings change in the files under `config/` (or `$JOBBOT_CONFIG_DIR`), the same ones the dashboard's
+  Settings page edits. Show the change before saving, keep the file's comments, and run
+  `jb config check` after: fix any ✗ line before saying it is done. Leave `submit.auto_submit` alone
+  unless the person asks for it in this message.
 - For a posting found elsewhere (email, referral, social media) use the jobbot-add skill; for the
   profile and master CVs, jobbot-facts; when the form agent fails on a site, jobbot-plugin.
