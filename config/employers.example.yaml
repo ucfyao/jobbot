@@ -1,0 +1,6 @@
+# Companies to pull jobs from directly, by platform.
+greenhouse: []      # board tokens, e.g. "canva"
+lever: []           # company slugs, e.g. "safetyculture"
+ashby: []           # job board names, e.g. "relevanceai"
+workday: []         # {name, tenant, site, host} e.g. {name: "Example", tenant: "example", site: "External", host: "wd3"}
+career_pages: []    # {name, url} for smartextract

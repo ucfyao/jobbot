@@ -1,0 +1,62 @@
+[project]
+name = "jobbot"
+version = "0.1.0"
+description = "Personal job-search automation: discover, score, tailor, apply across platforms."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "typer>=0.15",
+    "pydantic>=2.10",
+    "pyyaml>=6.0",
+    "httpx>=0.28",
+    "beautifulsoup4>=4.12",
+    "markdownify>=0.14",
+    "markdown>=3.7",
+    "jinja2>=3.1",
+    "playwright>=1.50",
+    "patchright>=1.50",
+    "fastapi>=0.115",
+    "uvicorn>=0.34",
+    "mcp>=1.6",
+    "python-jobspy>=1.5",
+]
+
+[project.scripts]
+jobbot = "jobbot.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "ruff>=0.9",
+    "pyright>=1.1.390",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jobbot"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/jobbot/db/migrations" = "jobbot/db/migrations"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
