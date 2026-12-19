@@ -90,6 +90,12 @@ def allowed(name: str) -> bool:
     return name in _MODELS or name in _TEXT or bool(_MASTER.match(name))
 
 
+@dataclass(frozen=True)
+class Review:
+    errors: list[str]  # files jobbot cannot load as they are
+    warnings: list[str]  # loads, but needs a look (masters that disagree with the profile)
+
+
 class ConfigDir:
     def __init__(self, folder: Path, on_saved: Callable[[str], None] | None = None) -> None:
         self.folder = folder
@@ -135,6 +141,31 @@ class ConfigDir:
         except ValidationError as error:
             errors = [FieldError(loc=".".join(map(str, e["loc"])), message=e["msg"]) for e in error.errors()]
             raise Invalid(errors) from error
+
+    def review(self) -> Review:
+        """Every config file checked as jobbot loads it: what the web page and `jobbot config check` show."""
+        from jobbot.facts.profile import load_material, master_warnings
+        from jobbot.mcp.plugins.loader import PluginError, load_plugins
+        from jobbot.settings import ConfigError
+
+        errors: list[str] = []
+        for name in _MODELS:
+            if (self.folder / name).is_file():
+                try:
+                    self.check(name, self.read(name))
+                except Invalid as error:
+                    errors.append(f"{name}: {error}")
+        warnings: list[str] = []
+        if not errors:
+            try:
+                warnings = master_warnings(load_material(self.folder))
+            except (ConfigError, ValueError) as error:
+                errors.append(str(error))
+        try:
+            load_plugins(self.folder / "plugins")
+        except PluginError as error:
+            errors.append(str(error))
+        return Review(errors, warnings)
 
     # ── Writing ──────────────────────────────────────────────────────────────
 

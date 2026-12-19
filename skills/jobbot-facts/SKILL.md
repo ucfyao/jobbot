@@ -28,5 +28,10 @@ Rules:
 - Keep `answers.yaml` honest: salary, visa and sponsorship answers come from the person.
 - Show the diff and get a yes before saving. The config folder is the person's private data: never
   commit it or send it anywhere.
+- After saving, run `uv run --project "$JOBBOT_HOME" jobbot config check`. It loads every file the way
+  jobbot does; on a ✗ line, fix what you wrote before saying you are done. `?` lines are masters that
+  disagree with the profile: tell the person.
+- The dashboard's Settings page edits these same files. If the person says it is open with unsaved
+  changes, ask them to save or discard there first, so neither edit overwrites the other.
 
 The "masters disagree" warnings show again on the next `jobbot run`, score or draft if anything still differs.
