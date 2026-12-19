@@ -19,7 +19,6 @@ START_URLS = {
     "linkedin": "https://www.linkedin.com/feed/",
     "seek": "https://www.seek.com.au/oauth/login",
     "indeed": "https://secure.indeed.com/auth",
-    "gmail": "https://mail.google.com/",
 }
 UNAUTH_PATTERNS = ("/login", "/checkpoint", "/uas/login", "/signup", "/authwall", "/challenge")
 AUTH_PATTERNS = ("/feed/", "/jobs/", "/in/", "/mynetwork/", "/notifications/", "/messaging/")

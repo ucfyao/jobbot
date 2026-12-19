@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { getJob, getJobs, getSetup, getStatus, getTask, recordOutcome, review } from '@/api/client'
+import { getJob, getJobs, getMail, getSetup, getStatus, getTask, recordOutcome, review } from '@/api/client'
 import type { SetupId } from '@/api/types'
 import type { JobDetail, Outcome } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
@@ -10,6 +10,7 @@ import { JobSheet } from '@/components/job-sheet'
 import { type Filters, JobsPage } from '@/components/jobs-page'
 import { SiteHeader } from '@/components/site-header'
 import { type SettingsTab, SettingsPage } from '@/components/settings/settings-page'
+import { MailPage } from '@/components/mail-page'
 import { ConfigErrors, SetupChecklist } from '@/components/setup-checklist'
 import { StatsPage } from '@/components/stats-page'
 import { TaskSheet } from '@/components/task-sheet'
@@ -19,7 +20,7 @@ import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const TITLES: Record<Page, string> = { jobs: 'Applications', stats: 'Stats', brief: 'Latest brief', settings: 'Settings' }
+const TITLES: Record<Page, string> = { jobs: 'Applications', mail: 'Emails', stats: 'Stats', brief: 'Latest brief', settings: 'Settings' }
 const DEFAULT_FILTERS: Filters = { status: ['drafted'], platform: [], minScore: null, search: '', sort: 'score', page: 1, pageSize: 50 }
 
 export default function App() {
@@ -46,6 +47,7 @@ export default function App() {
 
   const overview = useRefreshable(getStatus)
   const setup = useRefreshable(getSetup)
+  const mail = useRefreshable(getMail)
   const [settingsTab, setSettingsTab] = useLocalStorageState<SettingsTab>('jobbot-settings-tab', 'search')
   const [settingsFile, setSettingsFile] = useState('profile.yaml')
   const task = useRefreshable(getTask)
@@ -79,10 +81,11 @@ export default function App() {
   const refreshAll = useCallback(() => {
     overview.refresh()
     setup.refresh()
+    mail.refresh()
     jobs.refresh()
     task.refresh()
     loadOpen()
-  }, [overview.refresh, setup.refresh, jobs.refresh, task.refresh, loadOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [overview.refresh, setup.refresh, mail.refresh, jobs.refresh, task.refresh, loadOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Poll: fast while a task runs (its log and questions), slow otherwise.
   const running = task.data?.running ?? false
@@ -137,6 +140,7 @@ export default function App() {
     else if (id === 'masters') openSettings('files', 'masters/')
     else if (id === 'searches') openSettings('search')
     else if (id === 'first_run') setTaskOpen(true)
+    else if (id === 'gmail') openSettings('accounts')
     else openSettings('accounts')
   }
 
@@ -185,7 +189,7 @@ export default function App() {
 
   return (
     <SidebarProvider style={{ '--sidebar-width': '15rem' } as React.CSSProperties}>
-      <AppSidebar page={page} onPage={setPage} overview={overview.data} />
+      <AppSidebar page={page} onPage={setPage} overview={overview.data} mailPending={mail.data?.pending.length ?? 0} />
       {/* Flat layout: only the content scrolls; the sidebar and header stay put. */}
       <SidebarInset className="h-svh overflow-hidden">
         <SiteHeader title={TITLES[page]} task={task.data} onOpenTask={() => setTaskOpen(true)} onAddJob={() => setAddOpen(true)} />
@@ -210,6 +214,9 @@ export default function App() {
           {page === 'stats' && <StatsPage />}
           {page === 'settings' && (
             <SettingsPage busy={Boolean(task.data?.running)} tab={settingsTab} onTab={setSettingsTab} file={settingsFile} onFile={setSettingsFile} />
+          )}
+          {page === 'mail' && (
+            <MailPage mail={mail.data} onChange={refreshAll} busy={Boolean(task.data?.running)} onSetup={() => openSettings('accounts')} />
           )}
           {page === 'brief' && <BriefPage version={task.data?.finished_at ?? ''} />}
         </div>

@@ -258,6 +258,40 @@ def transition(
     return updated
 
 
+def undo_event(conn: sqlite3.Connection, event_id: int, *, note: str = "") -> Application:
+    """Take back an application's latest status change (one jobbot made from an email, say).
+
+    Outside the state machine on purpose: it restores what was, it does not move forward. Only the
+    latest event can be taken back, so history stays a straight line; the undo is itself recorded.
+    """
+    with transaction(conn):
+        event = conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+        if event is None or event["from_status"] is None:
+            raise ValueError("nothing to undo")
+        app_id = event["application_id"]
+        latest = conn.execute("SELECT MAX(id) FROM events WHERE application_id = ?", (app_id,)).fetchone()[0]
+        if latest != event_id:
+            raise ValueError("the application has moved on since: change its status by hand")
+        previous = Status(event["from_status"])
+        stamp = now()
+        answered = {Status.REPLIED, Status.INTERVIEW, Status.REJECTED, Status.OFFER}
+        conn.execute(
+            """UPDATE applications SET status = ?, updated_at = ?,
+                   submitted_at = CASE WHEN ? THEN NULL ELSE submitted_at END,
+                   outcome = CASE WHEN ? THEN outcome ELSE NULL END
+               WHERE id = ?""",
+            (previous, stamp, event["to_status"] == Status.SUBMITTED, previous in answered, app_id),
+        )
+        conn.execute(
+            """INSERT INTO events (application_id, from_status, to_status, actor, note, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (app_id, event["to_status"], previous, Actor.HUMAN, note or "undone", stamp),
+        )
+    updated = get_application(conn, app_id)
+    assert updated is not None
+    return updated
+
+
 def events_for(conn: sqlite3.Connection, app_id: int) -> list[Event]:
     rows = conn.execute("SELECT * FROM events WHERE application_id = ? ORDER BY id", (app_id,))
     return [Event.model_validate({**dict(r), "created_at": _dt(r["created_at"])}) for r in rows]

@@ -12,8 +12,12 @@ import logging
 import sqlite3
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from jobbot.settings import Settings
+
+if TYPE_CHECKING:
+    from jobbot.llm.client import LLM
 
 log = logging.getLogger(__name__)
 
@@ -142,10 +146,10 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
         return StageResult("cover", f"{got.written} cover letters", got.errors, got.stopped, data=got)
 
     async def run_track() -> StageResult:
+        mail, mail_errors, mail_stopped = await _read_mail(conn, llm, settings)
         got = track.track(conn, settings.track)
-        return StageResult(
-            "track", f"{len(got.follow_ups)} to follow up, {got.ghosted} marked ghosted", data=got
-        )
+        summary = f"{len(got.follow_ups)} to follow up, {got.ghosted} marked ghosted"
+        return StageResult("track", f"{mail}{summary}", mail_errors, mail_stopped, data=got)
 
     return {
         "discover": run_discover,
@@ -155,6 +159,30 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
         "cover": run_cover,
         "track": run_track,
     }
+
+
+async def _read_mail(conn: sqlite3.Connection, llm: LLM, settings: Settings) -> tuple[str, list[str], str]:
+    """Read new recruiting emails first when Gmail is connected: (summary prefix, errors, stopped)."""
+    import httpx
+
+    from jobbot.mail import gmail
+    from jobbot.mail.sync import sync
+
+    profiles = settings.data.profiles
+    if gmail.read_token(profiles) is None:
+        return "", [], ""
+    try:
+        async with httpx.AsyncClient(timeout=30) as http:
+            got = await sync(
+                conn, gmail.Gmail(gmail.load_client(profiles), profiles, http), llm, settings.mail
+            )
+    except (gmail.GmailError, httpx.HTTPError) as error:
+        return "", [f"gmail: {error}"], ""
+    changed = f" ({', '.join(got.changed)})" if got.changed else ""
+    prefix = (
+        f"{got.read} emails read, {len(got.changed)} changed a status{changed}, {got.pending} to confirm; "
+    )
+    return prefix, got.errors, got.stopped
 
 
 def brief_after(conn: sqlite3.Connection, settings: Settings, report: RunReport) -> tuple[str, list[str]]:

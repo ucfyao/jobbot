@@ -74,7 +74,7 @@ _MASTER = re.compile(r"^masters/[a-z0-9][a-z0-9_-]*\.md$")
 # Sections of settings.yaml the forms may change. `submit` (auto-send) and `data_dir` are left to the
 # file editor on purpose.
 FORM_SECTIONS = {
-    "settings.yaml": {"search", "platforms", "gate", "draft", "providers", "quota", "track"},
+    "settings.yaml": {"search", "platforms", "gate", "draft", "providers", "quota", "track", "mail"},
     "employers.yaml": {"greenhouse", "lever", "ashby", "workday", "career_pages"},
     "sites.yaml": {"blocked", "manual_only"},
 }

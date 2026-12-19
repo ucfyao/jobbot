@@ -12,6 +12,7 @@ const ITEMS: Record<SetupId, { title: string; action: string }> = {
   searches: { title: 'Choose what to search for', action: 'Set searches' },
   first_run: { title: 'Run the pipeline once', action: 'Run' },
   linkedin: { title: 'Sign in to LinkedIn', action: 'Sign in' },
+  gmail: { title: 'Connect Gmail to track replies', action: 'Connect' },
   schedule: { title: 'Turn on the daily run', action: 'Set up' },
 }
 

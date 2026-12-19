@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import sqlite3
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -45,6 +45,11 @@ from jobbot.server.contracts import (
     JobDetail,
     JobPage,
     JobSummary,
+    MailAccount,
+    MailClient,
+    MailConfirm,
+    MailItem,
+    MailView,
     Moved,
     OutcomeChange,
     Overview,
@@ -375,6 +380,112 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                 raise RuntimeError(f"not signed in to {platform}: try again")
 
         return _start(tasks, "login", f"sign in to {platform}", work)
+
+    # ── Gmail tracking ───────────────────────────────────────────────────────
+
+    def _mail_items(conn: sqlite3.Connection, states: tuple[str, ...], limit: int) -> list[MailItem]:
+        from jobbot.mail import inbox
+
+        return [MailItem.model_validate(row) for row in inbox.messages(conn, states, limit)]
+
+    @api.get("/api/mail")
+    def mail_view() -> MailView:
+        from jobbot.mail import gmail
+
+        profiles = settings.data.profiles
+        token = gmail.read_token(profiles) or {}
+        account = MailAccount(
+            client=(profiles / gmail.CLIENT_FILE).is_file(),
+            connected=bool(token.get("refresh_token")),
+            email=token.get("email", ""),
+        )
+        with db() as conn:
+            pending = _mail_items(conn, ("pending",), 100)
+            recent = _mail_items(conn, ("changed", "matched"), 30)
+        return MailView(account=account, pending=pending, recent=recent)
+
+    @api.put("/api/mail/client")
+    def mail_client(body: MailClient) -> MailView:
+        from jobbot.mail import gmail
+
+        try:
+            gmail.save_client(settings.data.profiles, body.json_text)
+        except gmail.GmailError as error:
+            raise HTTPException(422, str(error)) from error
+        return mail_view()
+
+    @api.post("/api/mail/connect")
+    def mail_connect() -> TaskState:
+        from jobbot.mail import gmail
+
+        try:
+            client = gmail.load_client(settings.data.profiles)
+        except gmail.GmailError as error:
+            raise HTTPException(422, str(error)) from error
+
+        async def work(task: Task) -> None:
+            address = await gmail.authorize_here(client, settings.data.profiles, task.say)
+            task.say(f"Gmail connected: {address} (read-only)")
+
+        return _start(tasks, "login", "connect Gmail", work)
+
+    @api.delete("/api/mail")
+    async def mail_disconnect() -> MailView:
+        import httpx
+
+        from jobbot.mail import gmail
+
+        async with httpx.AsyncClient(timeout=15) as http:
+            await gmail.disconnect(settings.data.profiles, http)
+        return mail_view()
+
+    @api.post("/api/mail/sync")
+    def mail_sync() -> TaskState:
+        from jobbot.pipeline.runner import _read_mail
+
+        async def work(task: Task) -> None:
+            from jobbot.llm.client import LLM
+
+            conn = connect(settings.data.db)
+            try:
+                summary, errors, stopped = await _read_mail(conn, LLM(settings, conn), settings)
+            finally:
+                conn.close()
+            task.say(summary.rstrip("; ") or "Gmail is not connected")
+            for error in errors:
+                task.say(f"✗ {error}")
+            if stopped:
+                task.say(f"stopped: {stopped}")
+
+        return _start(tasks, "mail", "read Gmail", work)
+
+    def _mail_action(action: Callable[[sqlite3.Connection], object]) -> MailView:
+        with db() as conn:
+            try:
+                action(conn)
+            except KeyError as error:
+                raise HTTPException(404, f"no such email or application: {error}") from error
+            except (ValueError, InvalidTransition) as error:
+                raise HTTPException(409, str(error)) from error
+        return mail_view()
+
+    @api.post("/api/mail/{mail_id}/confirm")
+    def mail_confirm(mail_id: int, body: MailConfirm) -> MailView:
+        from jobbot.mail import inbox
+
+        return _mail_action(lambda conn: inbox.confirm(conn, mail_id, body.application_id, body.stage))
+
+    @api.post("/api/mail/{mail_id}/dismiss")
+    def mail_dismiss(mail_id: int) -> MailView:
+        from jobbot.mail import inbox
+
+        return _mail_action(lambda conn: inbox.dismiss(conn, mail_id))
+
+    @api.post("/api/mail/{mail_id}/undo")
+    def mail_undo(mail_id: int) -> MailView:
+        from jobbot.mail import inbox
+
+        return _mail_action(lambda conn: inbox.undo(conn, mail_id))
 
     # ── Schedule ─────────────────────────────────────────────────────────────
 
