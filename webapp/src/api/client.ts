@@ -10,7 +10,7 @@ import type {
   ConfigView,
   FieldProblem,
   FormFile,
-  JobDetail, JobPage, JobQuery, Moved, Outcome, Overview, StatsView, TaskState } from './types'
+  JobDetail, JobPage, JobQuery, MailStage, MailView, Moved, Outcome, Overview, StatsView, TaskState } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -91,3 +91,13 @@ export const getSchedule = () => request<ScheduleView>('/api/schedule')
 export const installSchedule = (at: string, stages: string[]) => post<ScheduleView>('/api/schedule', { at, stages }, 'PUT')
 export const removeSchedule = () => request<ScheduleView>('/api/schedule', { method: 'DELETE' })
 export const getSetup = () => request<SetupView>('/api/setup')
+
+export const getMail = () => request<MailView>('/api/mail')
+export const saveMailClient = (jsonText: string) => post<MailView>('/api/mail/client', { json_text: jsonText }, 'PUT')
+export const connectMail = () => post<TaskState>('/api/mail/connect', {})
+export const disconnectMail = () => request<MailView>('/api/mail', { method: 'DELETE' })
+export const syncMail = () => post<TaskState>('/api/mail/sync', {})
+export const confirmMail = (id: number, applicationId: number, stage: MailStage) =>
+  post<MailView>(`/api/mail/${id}/confirm`, { application_id: applicationId, stage })
+export const dismissMail = (id: number) => post<MailView>(`/api/mail/${id}/dismiss`, {})
+export const undoMail = (id: number) => post<MailView>(`/api/mail/${id}/undo`, {})

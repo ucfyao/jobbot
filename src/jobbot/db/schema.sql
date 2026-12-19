@@ -113,3 +113,25 @@ CREATE TABLE IF NOT EXISTS companies_seen (
     decision     TEXT NOT NULL,
     last_seen_at TEXT NOT NULL
 );
+
+-- Emails read from Gmail for tracking (mail/sync.py): each is classified once, then kept so it is
+-- never read again. state: changed (moved its application) | matched (linked, status already right)
+-- | pending (for the person) | ignored | dismissed | undone.
+CREATE TABLE IF NOT EXISTS mail_messages (
+    id             INTEGER PRIMARY KEY,
+    gmail_id       TEXT    NOT NULL UNIQUE,
+    thread_id      TEXT    NOT NULL DEFAULT '',
+    sender         TEXT    NOT NULL DEFAULT '',
+    subject        TEXT    NOT NULL DEFAULT '',
+    snippet        TEXT    NOT NULL DEFAULT '',
+    received_at    TEXT    NOT NULL,
+    relevant       INTEGER NOT NULL DEFAULT 0,
+    stage          TEXT    NOT NULL DEFAULT 'no_change',
+    confidence     INTEGER NOT NULL DEFAULT 0,
+    reason         TEXT    NOT NULL DEFAULT '',
+    application_id INTEGER REFERENCES applications(id) ON DELETE SET NULL,
+    event_id       INTEGER REFERENCES events(id) ON DELETE SET NULL,
+    state          TEXT    NOT NULL,
+    created_at     TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mail_state ON mail_messages(state);

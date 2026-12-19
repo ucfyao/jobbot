@@ -481,19 +481,76 @@ def add(
 
 
 @app.command()
-def login(platform: Annotated[str, typer.Argument(help="linkedin | seek | indeed | gmail")]) -> None:
-    """Sign in to a platform by hand in a visible browser and keep the session."""
+def login(
+    platform: Annotated[str, typer.Argument(help="linkedin | seek | indeed | gmail")],
+    client: Annotated[
+        Path | None, typer.Option(help="gmail: the OAuth client JSON downloaded from Google Cloud.")
+    ] = None,
+) -> None:
+    """Sign in to a platform by hand in a visible browser and keep the session; gmail allows read access."""
     from jobbot.browser.login import START_URLS
     from jobbot.browser.login import login as run_login
     from jobbot.browser.session import state_file
 
-    if platform not in START_URLS:
-        typer.secho(f"unknown platform {platform!r}; one of {', '.join(START_URLS)}", fg=typer.colors.RED)
-        raise typer.Exit(1)
     settings = _settings()
     settings.data.ensure()
+    if platform == "gmail":
+        from jobbot.mail import gmail
+
+        try:
+            if client is not None:
+                gmail.save_client(settings.data.profiles, client.read_text(encoding="utf-8"))
+            address = asyncio.run(
+                gmail.authorize_here(
+                    gmail.load_client(settings.data.profiles), settings.data.profiles, typer.echo
+                )
+            )
+        except gmail.GmailError as error:
+            typer.secho(str(error), fg=typer.colors.RED, err=True)
+            raise typer.Exit(1) from error
+        typer.echo(f"Gmail connected: {address} (read-only)")
+        return
+    if platform not in START_URLS:
+        typer.secho(
+            f"unknown platform {platform!r}; one of {', '.join([*START_URLS, 'gmail'])}", fg=typer.colors.RED
+        )
+        raise typer.Exit(1)
     signed_in = asyncio.run(run_login(platform, state_file(settings.data.profiles, platform), say=typer.echo))
     raise typer.Exit(0 if signed_in else 1)
+
+
+@app.command()
+def mail() -> None:
+    """Read new recruiting emails from Gmail and update the applications they are about (also in track)."""
+    import httpx
+
+    from jobbot.llm.client import LLM
+    from jobbot.mail import gmail
+    from jobbot.mail.sync import MailReport, sync
+
+    settings = _settings()
+    conn = connect(settings.data.db)
+
+    async def read() -> MailReport:
+        profiles = settings.data.profiles
+        async with httpx.AsyncClient(timeout=30) as http:
+            box = gmail.Gmail(gmail.load_client(profiles), profiles, http)
+            return await sync(conn, box, LLM(settings, conn), settings.mail)
+
+    try:
+        got = asyncio.run(read())
+    except gmail.GmailError as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
+    finally:
+        conn.close()
+    typer.echo(f"{got.read} new emails read, {got.pending} for you to confirm on the dashboard")
+    for line in got.changed:
+        typer.echo(f"  ✓ {line}")
+    for error in got.errors:
+        typer.secho(f"  ✗ {error}", fg=typer.colors.RED)
+    if got.stopped:
+        typer.secho(f"stopped: {got.stopped}", fg=typer.colors.YELLOW)
 
 
 @app.command()

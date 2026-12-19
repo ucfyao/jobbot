@@ -36,7 +36,8 @@ Model calls go through your claude or codex CLI subscription; no API key is need
 | `jobbot run [stages]` | Run stages in order (default: discover enrich score draft track; `all` adds cover). A stage that hits the quota or the subscription limit skips the model stages left. Then writes the brief (`notify` in settings: a Markdown file, optionally a macOS notification or any command that reads it on stdin) |
 | `jobbot track` | Enter news (`--replied`, `--interview`, `--rejected`, `--offer`, `--submitted` by hand); marks applications silent for `ghost_days` ghosted; lists follow-ups |
 | `jobbot add` | Add a posting by hand |
-| `jobbot login <platform>` | Sign in by hand and keep the session |
+| `jobbot login <platform>` | Sign in by hand and keep the session; `jobbot login gmail [--client client.json]` allows read-only Gmail access instead |
+| `jobbot mail` | Read new recruiting emails and update the applications they are about (also done by `track` when Gmail is connected) |
 | `jobbot serve` | Local dashboard on http://127.0.0.1:8420: review drafts with the CV, flags and score reasons; record news; start a run; apply, where every send waits for your click on the page (dry run unless you tick "send after I confirm"); stats and the latest brief; settings: search, sources, models and limits as forms, and every config file (profile, answers, master CVs) in an editor. Saves are checked before writing, keep YAML comments and leave a `.bak`; add a job by link or pasted text; see which sign-ins are saved and sign in again; turn the daily run on or off (asks before installing) |
 | `jobbot stats [--days N]` | Funnel; answer and interview rates by platform, ATS and score band |
 | `jobbot config check` | Load every config file as jobbot does (settings, employers, sites, profile, answers, masters, plugins) and report what would fail; run it after editing one by hand or with Claude |

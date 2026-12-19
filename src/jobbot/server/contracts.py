@@ -112,7 +112,7 @@ class DecisionAnswer(BaseModel):
 
 
 class TaskState(BaseModel):
-    kind: Literal["run", "apply", "login"]
+    kind: Literal["run", "apply", "login", "mail"]
     label: str
     running: bool
     lines: list[str] = Field(default_factory=list)
@@ -229,7 +229,7 @@ class ScheduleRequest(BaseModel):
 
 
 class SetupItem(BaseModel):
-    id: Literal["profile", "masters", "searches", "first_run", "linkedin", "schedule"]
+    id: Literal["profile", "masters", "searches", "first_run", "linkedin", "gmail", "schedule"]
     done: bool
     optional: bool = False
     detail: str = ""  # why it is not done
@@ -238,3 +238,42 @@ class SetupItem(BaseModel):
 class SetupView(BaseModel):
     errors: list[str]  # config that would make the next run fail
     items: list[SetupItem]
+
+
+MailStage = Literal["applied", "replied", "interview", "offer", "rejected", "no_change"]
+
+
+class MailAccount(BaseModel):
+    client: bool  # an OAuth client has been given
+    connected: bool  # and access was allowed
+    email: str = ""
+
+
+class MailItem(BaseModel):
+    id: int
+    sender: str
+    subject: str
+    snippet: str
+    received_at: str
+    stage: MailStage
+    confidence: int
+    reason: str
+    state: Literal["changed", "matched", "pending", "ignored", "dismissed", "undone"]
+    application_id: int | None = None
+    company: str | None = None
+    title: str | None = None
+
+
+class MailView(BaseModel):
+    account: MailAccount
+    pending: list[MailItem]  # for the person to confirm
+    recent: list[MailItem]  # what emails changed or were linked to
+
+
+class MailClient(BaseModel):
+    json_text: str = Field(min_length=2)
+
+
+class MailConfirm(BaseModel):
+    application_id: int
+    stage: MailStage

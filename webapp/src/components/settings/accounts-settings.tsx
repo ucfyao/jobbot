@@ -23,12 +23,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText, formatDate } from '@/lib/format'
 import { Section } from './form-kit'
+import { GmailSettings } from './gmail-settings'
 
 const PLATFORMS: Record<string, { title: string; why: string }> = {
   linkedin: { title: 'LinkedIn', why: 'Easy Apply. Searching needs no sign-in.' },
   indeed: { title: 'Indeed', why: 'Applying on Indeed.' },
   seek: { title: 'SEEK', why: 'Applying on SEEK.' },
-  gmail: { title: 'Gmail', why: 'Reading replies to track applications.' },
 }
 
 function SessionState({ account }: { account: Account }) {
@@ -103,7 +103,7 @@ export function AccountsSettings({ busy }: { busy: boolean }) {
       <Section title="Sign-ins" description="Sessions are kept on this computer only. You sign in yourself in a visible browser window; jobbot never sees the password.">
         <div className="divide-y rounded-lg border">
           {!accounts.data &&
-            Array.from({ length: 4 }, (_, i) => (
+            Array.from({ length: 3 }, (_, i) => (
               <div key={i} className="p-3">
                 <Skeleton className="h-9" />
               </div>
@@ -129,6 +129,8 @@ export function AccountsSettings({ busy }: { busy: boolean }) {
         </div>
         {busy && <p className="text-xs text-muted-foreground">Something is running: sign in when it is done.</p>}
       </Section>
+
+      <GmailSettings busy={busy} />
 
       <Section title="Daily run" description="Runs on its own every day: finds new jobs, scores them, tailors CVs for the good ones and checks for replies. It never sends an application.">
         {!s && <Skeleton className="h-24" />}

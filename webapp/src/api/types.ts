@@ -113,7 +113,7 @@ export interface Decision {
 export type Answer = 'send' | 'decline' | 'continue' | 'later' | 'skip'
 
 export interface TaskState {
-  kind: 'run' | 'apply' | 'login'
+  kind: 'run' | 'apply' | 'login' | 'mail'
   label: string
   running: boolean
   lines: string[]
@@ -270,7 +270,7 @@ export interface ScheduleView {
 
 // ── Setup checklist ──────────────────────────────────────────────────────────
 
-export type SetupId = 'profile' | 'masters' | 'searches' | 'first_run' | 'linkedin' | 'schedule'
+export type SetupId = 'profile' | 'masters' | 'searches' | 'first_run' | 'linkedin' | 'gmail' | 'schedule'
 
 export interface SetupItem {
   id: SetupId
@@ -282,4 +282,35 @@ export interface SetupItem {
 export interface SetupView {
   errors: string[]
   items: SetupItem[]
+}
+
+// ── Gmail tracking (mail/) ───────────────────────────────────────────────────
+
+export type MailStage = 'applied' | 'replied' | 'interview' | 'offer' | 'rejected' | 'no_change'
+
+export interface MailAccount {
+  client: boolean
+  connected: boolean
+  email: string
+}
+
+export interface MailItem {
+  id: number
+  sender: string
+  subject: string
+  snippet: string
+  received_at: string
+  stage: MailStage
+  confidence: number
+  reason: string
+  state: 'changed' | 'matched' | 'pending' | 'ignored' | 'dismissed' | 'undone'
+  application_id: number | null
+  company: string | null
+  title: string | null
+}
+
+export interface MailView {
+  account: MailAccount
+  pending: MailItem[]
+  recent: MailItem[]
 }

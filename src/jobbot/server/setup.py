@@ -63,6 +63,13 @@ def setup_view(settings: Settings, config: ConfigDir, conn: sqlite3.Connection) 
     detail = "" if linkedin["saved"] and not expired else ("session expired" if expired else "not signed in")
     items.append(SetupItem(id="linkedin", done=not detail, optional=True, detail=detail))
 
+    from jobbot.mail import gmail
+
+    mail = gmail.read_token(settings.data.profiles)
+    items.append(
+        SetupItem(id="gmail", done=bool(mail), optional=True, detail="" if mail else "replies not read")
+    )
+
     on = sys.platform == "darwin" and schedule.installed() is not None
     items.append(SetupItem(id="schedule", done=on, optional=True, detail="" if on else "off"))
     return SetupView(errors=review.errors, items=items)

@@ -92,6 +92,7 @@ class QuotaSettings(BaseModel):
             "cover": 20,
             "answer": 60,
             "apply": 15,
+            "mail": 50,
         }
     )
     agent_max_steps: int = 60  # enforced by the jobbot-browser MCP guard
@@ -106,6 +107,14 @@ class SubmitSettings(BaseModel):
 class TrackSettings(BaseModel):
     follow_up_days: int = 14
     ghost_days: int = 21
+
+
+class MailSettings(BaseModel):
+    """Gmail tracking (mail/sync.py): how far back to look, and when an email moves an application itself."""
+
+    search_days: int = Field(default=90, ge=1, le=365)
+    max_messages: int = Field(default=100, ge=1, le=500)
+    auto_confidence: int = Field(default=95, ge=50, le=100)  # below it, the person confirms
 
 
 class NotifySettings(BaseModel):
@@ -131,6 +140,7 @@ class Settings(BaseModel):
     quota: QuotaSettings = Field(default_factory=QuotaSettings)
     submit: SubmitSettings = Field(default_factory=SubmitSettings)
     track: TrackSettings = Field(default_factory=TrackSettings)
+    mail: MailSettings = Field(default_factory=MailSettings)
     notify: NotifySettings = Field(default_factory=NotifySettings)
     server: ServerSettings = Field(default_factory=ServerSettings)
 
