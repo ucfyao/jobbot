@@ -1,244 +1,423 @@
+<div align="center">
+
 # jobbot
 
-Personal job-search automation that runs on your own machine. It finds postings across platforms,
-scores them against what you want, tailors a CV from your own facts, fills the applications, and
-reads the replies. Nothing is sent until you confirm it.
+**A job search that runs on your own machine. It finds the roles, tailors a CV for each from your real
+experience, fills the applications, and tracks the replies. It sends nothing without your click.**
 
-- **Your subscription, no API keys.** Model calls go through your `claude` (or `codex`) CLI, within
-  daily limits you set.
-- **No invented facts.** Every tailored CV is checked against your master CVs and profile. Skills,
-  numbers and employers that are not yours fail the check.
-- **You send.** Applying is a dry run by default. With sending turned on, every form still waits for
-  your click on the dashboard.
-- **Local and private.** Config, sessions, the database and the CVs stay on this computer and out of
-  git.
+[![CI](https://github.com/ucfyao/jobbot/actions/workflows/ci.yml/badge.svg)](https://github.com/ucfyao/jobbot/actions/workflows/ci.yml)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)
+![Node 20+](https://img.shields.io/badge/node-20%2B-3c873a)
+![macOS · Linux](https://img.shields.io/badge/runs%20on-macOS%20%7C%20Linux-555)
+![No API key](https://img.shields.io/badge/models-your%20Claude%20%2F%20Codex%20subscription-d97757)
+
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Setup guide](#setup-guide) ·
+[Daily use](#daily-use) · [Commands](#commands) · [FAQ](#faq--troubleshooting) · [Development](#development)
+
+<img src="docs/images/review.png" width="900" alt="Reviewing a tailored application: score, reasons, history and the job description, with Ready and Skip">
+
+</div>
+
+## Why jobbot
+
+Applying well takes a CV tailored to each role, and a form filled in for each one. jobbot does that
+work and leaves the decisions to you:
+
+- **It runs on your subscription, with no API keys.** Every model call goes through the `claude` (or
+  `codex`) CLI you already pay for, within daily limits you set per stage.
+- **It invents no facts.** Each tailored CV is checked against your master CVs and profile. A skill,
+  number or employer that is not yours fails the check, and the draft is retried or flagged.
+- **You send.** Applying is a dry run by default: the form is filled and stops at the submit button.
+  With sending turned on, each application still waits for your click on the dashboard.
+- **It is local and private.** Your config, browser sessions, database and CVs stay on your computer,
+  out of git, and are sent to no server of ours.
+- **It shows its work.** Every application keeps its history: why it scored what it did, which master
+  it was tailored from, what was filled in each form, and a screenshot of the filled form.
+
+## Features
+
+| | |
+|---|---|
+| **Discover** | LinkedIn (guest API, no sign-in), Indeed via [JobSpy](https://github.com/speedyapply/JobSpy), Greenhouse, Lever and Ashby boards, Workday tenants, and any careers page. Filters by title, company, location and description terms, and drops jobs you have already seen |
+| **Score** | Scores each job 0-100 against your own preferences in plain words, flags likely ghost jobs, and picks the best of your master CVs for it |
+| **Tailor** | Rewrites the chosen master for the job, checks it for fabrication, and prints a clean PDF. Writes a cover letter for each application you approve |
+| **Apply** | LinkedIn Easy Apply, email applications, and any other ATS form through a browser agent that drives a real Chrome. Standard answers come from your `answers.yaml`. Closed postings are skipped before anything is filled |
+| **Track** | Reads replies from Gmail (read-only) and moves applications to received, interview, offer or rejected. Sure answers apply at once and can be undone; the rest wait for you. Marks silent applications ghosted and lists follow-ups |
+| **Dashboard** | Reviews with keyboard shortcuts, runs and applies with live logs, an Emails inbox, stats by platform, ATS and score band, and settings forms plus an editor for every config file |
+| **Schedule** | A daily run through launchd (or cron) that finds, scores and tailors, reads email, and leaves you a brief |
+| **Claude Code skills** | Lets you drive it in plain words: "what's new today", "mark 12 ready", "fix my profile from this old CV" |
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/applications.png" alt="The applications list with status cards"></td>
+<td width="50%"><img src="docs/images/run.png" alt="The Run panel: pipeline stages and applying"></td>
+</tr>
+<tr>
+<td><img src="docs/images/settings.png" alt="Settings: searches as a form"></td>
+<td><img src="docs/images/dry-run.png" alt="A dry run: an Ashby form filled by the agent, stopped at Submit"></td>
+</tr>
+</table>
 
 ## How it works
 
-```
-discover → enrich → score → draft → (you review) → cover → apply (you confirm) → track ← Gmail
+```mermaid
+flowchart LR
+    D[discover] --> E[enrich] --> S[score] --> T[draft]
+    T --> R{{you review}}
+    R -- ready --> C[cover] --> A[apply<br/>dry run or<br/>send on your click]
+    R -- skip --> X[skipped]
+    A --> K[track]
+    G[(Gmail)] -. replies .-> K
 ```
 
-| Stage | What happens |
-|---|---|
-| discover | Finds postings: the LinkedIn guest API, Indeed (via JobSpy), Greenhouse, Lever and Ashby boards, Workday tenants, and other career pages |
-| enrich | Fetches full descriptions and apply links, detects the ATS, and drops closed postings |
-| score | Scores each job 0-100 against your preferences, gates out weak fits and likely ghost jobs, and picks a master CV |
-| draft | Tailors that master to the job, checks it for fabrication, and prints a PDF |
-| review | You read each draft next to the job and mark it ready or skip |
-| cover | Writes a cover letter for each ready application |
-| apply | Checks the posting is still open, then fills the form (LinkedIn Easy Apply, email drafts, or any other form through a browser agent) and stops at the send button for you |
-| track | Reads new recruiting emails from Gmail and updates the applications they are about, marks long-silent applications ghosted, and lists follow-ups |
+| Stage | What happens | Model |
+|---|---|---|
+| discover | Finds postings on every enabled platform and filters them | only for plain careers pages |
+| enrich | Full descriptions and apply links, ATS detection, closed postings | only when a page needs it |
+| score | A 0-100 fit score with reasons, a ghost-job check, and the master CV to tailor from | 1 call per job |
+| draft | A tailored CV, validated and checked for fabrication, as text and PDF | about 2-3 calls per CV |
+| review | You mark each draft ready or skip | none |
+| cover | A cover letter for each ready application | 1 call each |
+| apply | Checks the posting is open, fills the form, stops at submit | a few calls per form |
+| track | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
 
-After each run jobbot writes a **brief**: what is waiting for you, what changed, and the model calls
+Each stage stops at its daily cap (Settings → Pipeline). When a stage reaches its cap or your
+subscription's limit, the model stages after it are skipped, and the rest carries over to the next
+run. After every run jobbot writes a **brief**: what waits for you, what changed, and how many calls
 it used.
 
-## Requirements
+<img src="docs/images/brief.png" width="700" alt="The brief written after a run">
 
-- macOS or Linux. The daily run uses launchd on macOS and prints a crontab line elsewhere.
-- Python 3.12+ and [uv](https://docs.astral.sh/uv/).
-- Node 20+, to build the dashboard.
-- The [Claude Code](https://claude.com/claude-code) CLI signed in to your subscription, or the Codex CLI.
+## Quick start
 
-## Getting started
-
-### 1. Install
+You need macOS or Linux, Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 20+, and the
+[Claude Code](https://claude.com/claude-code) CLI signed in (or the Codex CLI).
 
 ```bash
 git clone https://github.com/ucfyao/jobbot && cd jobbot
 uv sync
-uv run patchright install chromium          # the browser that fills forms (install it first)
-uv run playwright install chromium          # headless browser for reading pages and printing PDFs
-(cd webapp && npm install && npm run build) # the dashboard; again after each update
-uv run jobbot init                          # config/*.yaml from the examples, and the database
+uv run patchright install chromium           # the browser that fills forms (install this one first)
+uv run playwright install chromium           # a headless browser for reading pages and printing PDFs
+(cd webapp && npm install && npm run build)  # the dashboard
+uv run jobbot init                           # config/ from the examples, and the database
+uv run jobbot serve                          # opens http://127.0.0.1:8420
 ```
 
-### 2. Open the dashboard
+`init` gives you a working example setup with "Alex Example" as the candidate. You can click **Run**
+straight away to see the whole flow before you add your own details. With the example settings, a
+first run looks like this:
+
+```
+discover: 8 new postings
+enrich: 8 of 8 enriched
+score: 3 scored, 5 gated out
+draft: 1 drafted, 0 with risk flags
+track: 0 to follow up, 0 marked ghosted
+1 to review
+```
+
+Then make it yours by following the setup checklist on the first page, or the [setup guide](#setup-guide) below.
+
+## Setup guide
+
+### 1. Your facts
+
+jobbot tailors only from what you give it. Edit these files on Settings → Files, in any editor, or by
+asking Claude (see [Claude Code skills](#claude-code-skills)):
+
+| File | What goes in it | |
+|---|---|---|
+| `config/profile.yaml` | Contact details, work rights, notice period, the skills a CV may list, and the names and numbers a CV must keep | **required** |
+| `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `fullstack.md` and `backend.md`). Put everything true in them; tailoring only selects and rewords | **required** |
+| `config/preferences.md` | The jobs you want and don't want, in plain words: seniority, stack, domains, deal-breakers | recommended |
+| `config/answers.yaml` | Fixed answers for application forms: salary, visa, notice period, where you heard about the job | recommended |
+| `config/cover_template.md` | A cover letter template | optional |
+
+The example files explain every field. Delete `config/masters/` examples once yours are in.
+
+### 2. What to search for
+
+On Settings → Search (or `config/settings.yaml`):
+
+- **Searches:** keyword and location pairs, for example "Senior Backend Engineer" in "Sydney".
+- **Filters:** titles, companies and description terms to exclude, and the locations to accept.
+- **Max age** of postings, and how many to take per search.
+
+On Settings → Sources, turn platforms on or off. Add companies to watch in `config/employers.yaml`
+(Greenhouse, Lever and Ashby board names, Workday tenants, or any careers page URL).
+
+### 3. Models and limits
+
+On Settings → Pipeline:
+
+- The provider: `claude` or `codex`.
+- The model per stage. By default, sonnet for scoring and answers, and opus for tailoring.
+- The score threshold.
+- How many CVs to tailor per run.
+- The **daily call cap per stage**. Start low, and raise it once you have seen what a run uses.
+
+### 4. Check it
 
 ```bash
-uv run jobbot serve        # http://127.0.0.1:8420
+uv run jobbot config check
 ```
 
-The first page shows a **setup checklist**. Each step has a button that takes you to where it is done.
+This loads every file as a run would, and reports the exact field or line at fault. The dashboard
+shows the same errors in a red banner, and **Run and Apply refuse to start until they are fixed**, so
+a scheduled run never fails halfway. When your master CVs disagree with each other or with the
+profile, jobbot warns you without blocking.
 
-### 3. Tell jobbot about you
+### 5. Sign-ins (to apply on a platform)
 
-Fill these in on Settings → Files, by hand, or by asking Claude after `jobbot install-skills` (see [Working with Claude](#working-with-claude)):
-
-| File | What goes in it |
-|---|---|
-| `config/profile.yaml` | Contact details, work rights, the skills a CV may list, and the names and numbers it must keep. **Required.** |
-| `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example fullstack or backend). jobbot tailors from these and never adds to them. **At least one is required.** |
-| `config/preferences.md` | The jobs you want and don't want, in plain words. Scoring reads it. |
-| `config/settings.yaml` | Searches (keywords and locations), platforms, score threshold, models per stage, daily call limits, and Gmail options. Most of it is also on Settings → Search, Sources and Pipeline as forms. |
-| `config/employers.yaml` | Companies to watch directly: Greenhouse, Lever, Ashby, Workday or plain career pages |
-| `config/answers.yaml` | Standard answers for application forms (notice period, salary, visa and similar) |
-| `config/cover_template.md` | Optional cover letter template |
-
-Every setting has a default, and the example files explain each one. When you have finished
-editing, check the config:
+Searching needs no sign-in. Applying through LinkedIn Easy Apply, SEEK or Indeed does. Open Settings →
+Accounts → **Sign in**: a browser window opens, you sign in yourself, and jobbot keeps the session
+cookies. It never sees your password.
 
 ```bash
-uv run jobbot config check   # loads every file as jobbot does and reports what would fail
+uv run jobbot login linkedin     # or: seek, indeed
 ```
 
-The dashboard shows config errors in a red banner, and Run and Apply refuse to start until they are
-fixed. When the master CVs disagree with each other or with the profile, `score` and `draft` warn
-you. Fixing them is up to you.
+Forms on company sites (Greenhouse, Lever, Ashby, Workday and others) need no sign-in.
 
-### 4. First run
+### 6. Gmail (to track replies)
 
-On the dashboard, click **Run** and then Run stages. From the terminal:
+<details>
+<summary>Connect Gmail with your own Google Cloud OAuth client (about 5 minutes, once)</summary>
 
-```bash
-uv run jobbot run            # discover enrich score draft track
-```
-
-The first run takes a while: it scores every new job and tailors CVs for the good ones, within the
-daily limits set on Settings → Pipeline.
-
-### 5. Review, then apply
-
-1. **Applications → To review:** open each draft to see the tailored CV next to the job, the score
-   reasons and any risk flags. Mark it **Ready** (R) or **Skip** (S); J and K move between drafts.
-   Ready applications get a cover letter.
-2. **Run → Apply to ready applications:** a **dry run** fills each form and stops at the send button,
-   so you can check what it would send. Turn on **Send after I confirm** to send for real. Each form
-   then waits for your click, with a screenshot of the filled page. Forms jobbot cannot finish are
-   listed under **Needs you**.
-
-### 6. Sign-ins (optional)
-
-Searching needs no sign-in. Applying on a platform does. On Settings → Accounts, click Sign in: a
-browser window opens, you sign in yourself, and jobbot keeps the session. It never sees your password.
-
-```bash
-uv run jobbot login linkedin   # or seek, indeed
-```
-
-### 7. Track replies from Gmail (optional)
-
-jobbot reads recruiting emails (read-only) and updates the matching application to received, replied,
-interview, offer or rejected.
-
-- When it is sure (95% or more by default, `mail.auto_confidence`), it changes the status at once.
-  You can undo that on the **Emails** page.
-- Anything less waits on the Emails page for you to confirm.
-
-Setup, once:
+jobbot reads Gmail **read-only** (`gmail.readonly`), using an OAuth client that you own. No third
+party ever holds your access.
 
 1. In [Google Cloud Console](https://console.cloud.google.com), create a project and enable the
    **Gmail API**.
-2. Under Google Auth Platform, set up the consent screen as **External** and add your own address as
-   a test user.
-3. Create an OAuth client of type **Desktop app** and download its JSON.
+2. Under **Google Auth Platform**, set up the consent screen as **External**, and add your own address
+   as a **test user**.
+3. Under **Clients**, create an OAuth client of type **Desktop app** and download its JSON.
 4. On Settings → Accounts → Gmail, paste the JSON and click **Connect Gmail**. In the browser tab that
-   opens, allow read access. Google calls the app unverified: it is your own, so continue.
+   opens, allow access. Google warns that the app is unverified: it is your own, so continue.
 
-From the terminal instead: `uv run jobbot login gmail --client client.json`.
+From a terminal instead: `uv run jobbot login gmail --client ~/Downloads/client_secret_….json`.
 
-Notes:
+- The client and the token are stored in `data/profiles/` (mode 0600), never in `config/`.
+- **Disconnect** revokes the token at Google.
+- While the app is in testing mode, Google asks you to connect again every 7 days. jobbot tells you
+  when that happens.
 
-- While the app stays in testing mode, Google asks you to connect again every 7 days. jobbot says so
-  when the access expires.
-- The client JSON and the token are kept in `data/profiles/` (readable only by you), never in the
-  config files.
-- Once connected, every `track` stage reads new email. `jobbot mail` (or **Read now** on the Emails
-  page) reads it on demand.
+</details>
 
-### 8. Daily run (optional)
+Once connected, every `track` stage looks for new recruiting email over the last 90 days and matches
+each email to an application. The search terms cover the common ATS, plus SEEK, Indeed and LinkedIn.
 
-On Settings → Accounts → Daily run, pick a time and click Turn on. From the terminal:
-`uv run jobbot schedule install --at 08:00`.
+- If the model is at least 95% sure (`mail.auto_confidence`), the status changes at once, and the
+  email is recorded in the application's history. You can **undo** it on the Emails page.
+- Anything less waits on the **Emails** page, with the model's guess, for you to confirm or dismiss.
 
-Every day it runs discover, enrich, score, draft and track (including Gmail), then writes the brief. It
-never sends an application. Your part is to review the new drafts and click apply.
+### 7. The daily run (optional)
 
-On macOS, if jobbot lives in a protected folder (Desktop, Documents or Downloads), give its Python
-**Full Disk Access**. The dashboard shows which file. Without it the scheduled run cannot read the
-folder.
+On Settings → Accounts → Daily run, pick a time and click **Turn on**. From a terminal:
 
-## Working with Claude
+```bash
+uv run jobbot schedule install --at 08:00      # status, remove
+```
 
-`uv run jobbot install-skills` links the Claude Code skills in `skills/` into `~/.claude/skills`:
+Every day it runs discover → enrich → score → draft → track, then writes the brief. **It never
+applies.** On macOS it is a launch agent. Off macOS the command prints a crontab line to add instead.
 
-| Skill | Use it to |
+> [!IMPORTANT]
+> macOS protects Desktop, Documents and Downloads from background jobs. If jobbot lives in one of
+> them, give its Python **Full Disk Access** (System Settings → Privacy & Security). The dashboard
+> shows the exact file. Otherwise, clone jobbot somewhere else, for example `~/code/jobbot`.
+
+## Daily use
+
+1. **Open the dashboard** (`uv run jobbot serve`) and read the brief.
+2. **Review** under Applications → *To review*. Each draft opens beside the list, with the tailored
+   CV, the job, the score reasons and any risk flags. Press **R** for ready, **S** for skip, and
+   **J**/**K** to move. Ready applications get a cover letter.
+3. **Apply** from **Run** → *Apply to ready applications*.
+   - A **dry run** fills each form and stops at submit, so you can check what would be sent.
+   - Tick **Send after I confirm** to send for real. Each form then waits for you, with a screenshot
+     of the filled page.
+   - Forms jobbot could not finish appear under **Needs you**, with the reason.
+4. **Track** on the **Emails** page: confirm what jobbot was not sure about. Record anything else on
+   the application (replied, interview, rejected, offer), or with `jobbot track`.
+5. **Stats** show which platforms, ATS and score bands lead to answers and interviews, so you can
+   tune your searches and threshold.
+
+## Claude Code skills
+
+```bash
+uv run jobbot install-skills     # links skills/ into ~/.claude/skills
+```
+
+| Skill | Ask things like |
 |---|---|
-| `jobbot` | Run stages, see status, review, apply |
-| `jobbot-add` | Add a posting from a link or pasted text |
-| `jobbot-facts` | Fill in or fix your profile and master CVs from your old CVs |
-| `jobbot-plugin` | Teach the form agent about a site it struggles with |
+| `jobbot` | "what's new today", "run the pipeline", "mark 12 ready", "apply to the ready ones (dry run)", "I got an interview from Canva" |
+| `jobbot-add` | "add this job" with a link, or a description pasted from an email, a referral or a screenshot |
+| `jobbot-facts` | "update my profile from this old CV", "add AWS certification", "my masters disagree" |
+| `jobbot-plugin` | "the agent got stuck on this Workday form": writes a site plugin from the failed run's trace |
 
-The config stays in plain files, so the dashboard and Claude edit the same thing. After an edit by
-hand or by Claude, run `jobbot config check`.
+The config stays in plain files, so the dashboard and Claude edit the same thing. The skills that
+edit config run `jobbot config check` afterwards.
 
 ## Commands
 
+All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activated.
+
 | Command | What it does |
 |---|---|
-| `jobbot init` | Create the config from the examples, and the database |
-| `jobbot serve` | Open the local dashboard on http://127.0.0.1:8420 (`--no-open` to skip opening the browser) |
-| `jobbot status` | Count applications per status |
-| `jobbot run [stages]` | Run stages in order. The default is discover enrich score draft track; `all` adds cover. A stage that hits the quota or the subscription limit skips the model stages left. Stops before any stage if the config has errors. Writes the brief at the end |
-| `jobbot discover` / `enrich` / `score` / `draft` / `cover` | Run one stage |
-| `jobbot review` | List drafts; `--ready` / `--skip` them |
-| `jobbot apply` | Fill ready applications. `--dry-run` is the default; with sending on, each send asks you first |
-| `jobbot track` | Read Gmail when connected, mark silent applications ghosted, and list follow-ups. `--replied`, `--interview`, `--rejected`, `--offer` and `--submitted` record news by hand |
-| `jobbot mail` | Read new recruiting emails now |
-| `jobbot add` | Add a posting by hand, from a link or text |
-| `jobbot login <platform>` | Sign in to linkedin, seek or indeed and keep the session. `gmail [--client file.json]` allows read-only Gmail access instead |
-| `jobbot stats [--days N]` | Show the funnel, and answer and interview rates by platform, ATS and score band |
-| `jobbot config check` | Report what in the config would fail |
-| `jobbot schedule install --at HH:MM` | Run daily via launchd (`status`, `remove`); off macOS it prints a crontab line |
-| `jobbot install-skills` | Link the Claude Code skills into `~/.claude/skills` |
+| `init` | Create `config/` from the examples, and the database |
+| `serve [--no-open]` | Open the dashboard on http://127.0.0.1:8420 |
+| `status` | Count applications per status |
+| `run [stages…]` | Run stages in order. The default is `discover enrich score draft track`; `all` adds `cover`. It stops before starting if the config has errors, and writes the brief at the end |
+| `discover` · `enrich` · `score` · `draft` · `cover` | Run one stage |
+| `review [--ready ID…] [--skip ID…]` | List drafts, or move them on |
+| `apply [--live] [--limit N]` | Fill ready applications. It is a dry run unless you pass `--live`, and `--live` asks before each send |
+| `track [--replied/--interview/--rejected/--offer/--submitted ID]` | Read Gmail when it is connected, mark silent applications ghosted, and list follow-ups, or record news by hand |
+| `mail` | Read new recruiting email now |
+| `add URL` · `add - --title … --company …` | Add a posting by hand, from a link, or a description piped in on stdin |
+| `login linkedin\|seek\|indeed\|gmail` | Sign in and keep the session. For Gmail, allow read access (`--client file.json`) |
+| `stats [--days N]` | Show the funnel, and answer and interview rates by platform, ATS and score band |
+| `config check` | Report what in the config would fail |
+| `schedule install --at HH:MM` · `status` · `remove` | Manage the daily run |
+| `install-skills` | Link the Claude Code skills into `~/.claude/skills` |
 
-Run every command as `uv run jobbot …`, or activate `.venv` first.
+## Safety and privacy
 
-## Where things live
+- **Sending** happens only:
+  - on your click on the dashboard;
+  - after your yes in the terminal (`apply --live`);
+  - or, if you turn on `submit.auto_submit` in `settings.yaml` (off by default), for applications
+    scoring at least `auto_min_score` (85 by default) with no risk flags.
+
+  A dry run never sends.
+- **The model never sends.** The form agent fills the page through a guarded set of browser tools.
+  Clicking submit is jobbot's own code, after approval.
+- **No fabrication.** Tailored CVs are validated against your facts, and a separate judge checks for
+  invented skills, numbers or employers. Problems show as risk flags in review.
+- **Everything is local.** Config, sessions, CVs and the database live in `config/` and `data/`, and
+  both are git-ignored apart from the examples. Model calls go to your own Claude or Codex CLI; Gmail
+  uses your own OAuth client.
+- **Be a good citizen.** jobbot reads public job pages at a human pace and uses your own sessions.
+  Respect each site's terms, and apply only where you would really take the job.
+
+## Configuration and data
 
 | Path | What |
 |---|---|
-| `config/` | Your config. Only the `*.example.*` files are in git. Saves from the dashboard keep YAML comments and leave a `.bak` |
-| `data/jobbot.db` | Jobs, applications, their history, emails read, and model calls |
-| `data/output/` | Tailored CVs and cover letters (PDF and Markdown) |
-| `data/profiles/` | Browser sessions and the Gmail client and token |
-| `data/brief.md` | The latest brief |
+| `config/settings.yaml` | Searches, platforms, threshold, models and caps per stage, apply rules, tracking, Gmail, the brief and the dashboard port. Every key has a default, shown in `settings.example.yaml` |
+| `config/employers.yaml` · `sites.yaml` | Companies to watch, and sites jobbot must not automate, or must hand to you (blocked, manual only, sign-in providers to avoid) |
+| `config/profile.yaml` · `masters/` · `answers.yaml` · `preferences.md` | Your facts (see [Your facts](#1-your-facts)) |
+| `data/jobbot.db` | SQLite database: jobs, applications and their full history, emails read, model calls |
+| `data/output/<job>/` | The tailored CV (`cv.pdf` and `cv.txt`), the cover letter, and why each was written that way |
+| `data/traces/` | Screenshots and logs of each form the agent filled |
+| `data/profiles/` | Browser sessions, plus the Gmail client and token |
+| `data/brief.md` | The latest brief. Set `notify` to also get a macOS notification, or to pipe the brief to any command, such as ntfy or Slack |
 
-`JOBBOT_CONFIG_DIR` and `JOBBOT_DATA_DIR` point jobbot elsewhere, for example to try things on a
-copy.
+Dashboard saves are validated before writing, keep your YAML comments, and leave a `.bak`. To try
+things without touching your real setup, point jobbot at copies with `JOBBOT_CONFIG_DIR=…
+JOBBOT_DATA_DIR=…`.
 
-## Layout
+## FAQ / troubleshooting
 
-```
-src/jobbot/
-  domain/    models, state machine, fingerprint
-  db/        SQLite schema and repository (all SQL)
-  sources/   one module per platform -> RawJob
-  pipeline/  stages: discover, enrich, score, draft, cover, track; runner
-  llm/       claude / codex CLI providers, quota, cache, prompts
-  facts/     fact bank and traceability checks
-  browser/   Chrome, per-platform profiles, sign-in
-  apply/     appliers: easy_apply, email, agent; answers; submit
-  mcp/       jobbot-browser MCP server: tools, guard, watchdog, site plugins
-  mail/      Gmail: OAuth, search, routing emails to applications
-  render/    CV and cover letter PDF
-  server/    dashboard API, config editing, setup checklist
-webapp/      dashboard frontend (React, shadcn/ui, Tailwind)
-skills/      Claude Code skills
-```
+<details>
+<summary><b>"LinkedIn jobs are waiting: run <code>jobbot login linkedin</code> first"</b></summary>
+
+Easy Apply needs your LinkedIn session. Sign in once on Settings → Accounts. The application stays
+ready in the meantime. Jobs on company sites apply without it.
+</details>
+
+<details>
+<summary><b>"stopped early: daily cap of N calls for 'draft' reached"</b></summary>
+
+That is the cap working as intended. The rest carries over to the next run. Raise the cap on Settings
+→ Pipeline if you want more per day. Tailoring takes about 2-3 calls per CV, because of the
+fabrication check and its retries.
+</details>
+
+<details>
+<summary><b>Run or Apply says "Fix the config first"</b></summary>
+
+Run `uv run jobbot config check`, or look at the red banner on the dashboard. Each error names the file
+and the field or line at fault.
+</details>
+
+<details>
+<summary><b>The scheduled run does nothing on macOS</b></summary>
+
+jobbot is probably in Desktop, Documents or Downloads. Give its Python Full Disk Access (the
+dashboard shows which file), or move the clone elsewhere. Logs are in `~/Library/Logs/jobbot/`.
+</details>
+
+<details>
+<summary><b>The form agent got stuck on a site</b></summary>
+
+The run is listed under **Needs you**, with its reason and a trace in `data/traces/`. Finish that one by
+hand, then ask Claude to write a plugin for the site from the trace (the `jobbot-plugin` skill), so the
+next form on that ATS goes through.
+</details>
+
+<details>
+<summary><b>Gmail says "access expired: connect it again"</b></summary>
+
+Google drops the access of apps in testing mode after 7 days. Click **Connect again** on Settings →
+Accounts → Gmail. No email is missed: the next read looks back 90 days.
+</details>
+
+<details>
+<summary><b>Browsers: "Executable doesn't exist" after an update</b></summary>
+
+Install both browsers again, patchright first: `uv run patchright install chromium && uv run playwright install chromium`.
+</details>
 
 ## Development
 
 ```bash
-uv run pytest
+uv run pytest                                      # unit tests
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
-cd webapp && npm run lint && npm run build   # npm run dev serves it on :5173 against jobbot serve
+cd webapp && npm run lint && npm run build         # `npm run dev` serves on :5173 against `jobbot serve`
 ```
 
-To run end to end on real postings, dry run only (it uses your config, your subscription and a real
-browser; nothing is sent):
+To run end to end on real postings (it uses your config, your subscription and a real browser, as a
+dry run, so nothing is sent):
 
 ```bash
-JOBBOT_E2E_URLS="https://jobs.ashbyhq.com/... https://jobs.lever.co/..." uv run pytest -m live tests/e2e -s
+JOBBOT_E2E_URLS="https://jobs.ashbyhq.com/… https://jobs.lever.co/…" uv run pytest -m live tests/e2e -s
 ```
+
+<details>
+<summary>Code layout</summary>
+
+```
+src/jobbot/
+  domain/    models, application state machine, fingerprints
+  db/        SQLite schema and repository (all SQL lives here)
+  sources/   one module per platform -> RawJob
+  pipeline/  stages: discover, enrich, score, draft, cover, apply, track; the runner
+  llm/       claude / codex CLI providers, quota, cache, versioned prompts
+  facts/     fact bank and traceability checks
+  browser/   Chrome, per-platform profiles, sign-in
+  apply/     appliers: easy_apply, email, agent; form answers; submit
+  mcp/       jobbot-browser MCP server: tools, guard, watchdog, site plugins
+  mail/      Gmail: OAuth, search, routing emails to applications
+  render/    CV and cover letter PDF
+  server/    dashboard API, config editing, setup checklist
+webapp/      dashboard (React, Vite, shadcn/ui, Tailwind)
+skills/      Claude Code skills
+config/      example config (*.example.*)
+```
+
+</details>
+
+## Acknowledgements
+
+jobbot draws on ideas and code from these open-source projects:
+
+- [ApplyPilot](https://github.com/Pickle-Pixel/ApplyPilot): tailoring with validation and a fabrication judge, filters, form agent.
+- [AIHawk](https://github.com/feder-cr/Jobs_Applier_AI_Agent_AIHawk): title matching, and the liveness check before applying.
+- [job-ops](https://github.com/DaKheera47/job-ops): Gmail post-application tracking, and the setup flow.
+- [JobSpy](https://github.com/speedyapply/JobSpy): the Indeed scraper.
+
+## License
+
+No license has been chosen yet. Until a `LICENSE` file is added, all rights are reserved.

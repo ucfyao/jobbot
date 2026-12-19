@@ -55,7 +55,7 @@ providers:
     apply: {model: sonnet}
 
 quota:
-  daily_calls: {enrich: 50, score: 80, draft: 20, judge: 30, cover: 20, answer: 60, apply: 15}
+  daily_calls: {discover: 10, enrich: 50, score: 80, draft: 20, judge: 30, cover: 20, answer: 60, apply: 15, mail: 50}
   agent_max_steps: 60   # browser tool calls per form, enforced by the MCP guard
 
 submit:
@@ -66,6 +66,11 @@ submit:
 track:
   follow_up_days: 14
   ghost_days: 21
+
+mail:                   # Gmail tracking, once Gmail is connected (Settings → Accounts)
+  search_days: 90       # how far back to look
+  max_messages: 100     # emails looked at per read
+  auto_confidence: 95   # at or above it an email changes the status itself (undo on the Emails page)
 
 notify:                 # after `jobbot run`: a Markdown brief of what waits for you
   # brief_path: ~/Documents/Notes/jobbot.md   # default: <data_dir>/brief.md

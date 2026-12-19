@@ -23,6 +23,12 @@ def test_example_settings_parse(name: str) -> None:
     assert settings.submit.auto_submit is False
 
 
+def test_example_caps_every_stage_with_a_default_cap() -> None:
+    # A daily_calls written in settings replaces the defaults: a stage left out has no cap at all.
+    data = yaml.safe_load((REPO_CONFIG / "settings.example.yaml").read_text())
+    assert set(Settings().quota.daily_calls) <= set(data["quota"]["daily_calls"])
+
+
 def test_example_profile_parses() -> None:
     profile = CandidateProfile.model_validate(
         yaml.safe_load((REPO_CONFIG / "profile.example.yaml").read_text())
