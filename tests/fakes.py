@@ -64,7 +64,6 @@ class FakeProvider:
         system: str,
         mcp_config: Path,
         allowed_tools: list[str],
-        max_turns: int,
         model: str | None = None,
     ) -> AgentResult:
         self.calls.append(
@@ -73,7 +72,7 @@ class FakeProvider:
                 task,
                 system,
                 model,
-                {"mcp_config": mcp_config, "allowed_tools": allowed_tools, "max_turns": max_turns},
+                {"mcp_config": mcp_config, "allowed_tools": allowed_tools},
             )
         )
         reply = self._next()

@@ -3,6 +3,7 @@
 Two kinds of call:
 - `complete` / `complete_text`: one prompt in, one answer out (scoring, drafting, answering a question).
 - `run_agent`: a multi-turn task that may only use the tools of the given MCP server (form filling).
+  The step limit is enforced by that MCP server (mcp/guard.py), not by the CLI.
 """
 
 from __future__ import annotations
@@ -48,6 +49,5 @@ class Provider(Protocol):
         system: str,
         mcp_config: Path,
         allowed_tools: list[str],
-        max_turns: int,
         model: str | None = None,
     ) -> AgentResult: ...
