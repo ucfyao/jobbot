@@ -11,6 +11,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export function useRefreshable<T>(fetcher: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<Error | null>(null)
+  // True while a fetch for new deps is in flight (not for background refreshes).
+  const [loading, setLoading] = useState(true)
   const fetcherRef = useRef(fetcher)
   fetcherRef.current = fetcher
 
@@ -32,8 +34,9 @@ export function useRefreshable<T>(fetcher: () => Promise<T>, deps: unknown[] = [
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- depsKey is the intentional, caller-controlled refetch trigger
   useEffect(() => {
-    refresh()
+    setLoading(true)
+    refresh().finally(() => setLoading(false))
   }, [refresh, depsKey])
 
-  return { data, error, refresh }
+  return { data, error, refresh, loading }
 }
