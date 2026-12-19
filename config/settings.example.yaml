@@ -41,7 +41,7 @@ providers:
 
 quota:
   daily_calls: {enrich: 50, score: 80, draft: 20, cover: 20, answer: 60, apply: 15}
-  agent_max_turns: 60
+  agent_max_steps: 60   # browser tool calls per form, enforced by the MCP guard
 
 submit:
   auto_submit: false

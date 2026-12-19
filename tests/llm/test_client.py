@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+from pydantic import BaseModel
+
+from jobbot.db import repo
+from jobbot.llm.cache import Cache
+from jobbot.llm.claude_cli import ClaudeCLI
+from jobbot.llm.client import LLM, build_providers
+from jobbot.llm.codex_cli import CodexCLI
+from jobbot.llm.provider import AgentResult, UsageLimitError
+from jobbot.llm.quota import QuotaExceeded
+from jobbot.settings import ProviderSettings, QuotaSettings, Settings, StageModel
+from tests.fakes import FakeProvider, usage_limit
+
+
+class Score(BaseModel):
+    score: int
+
+
+def make(
+    conn: sqlite3.Connection,
+    tmp_path: Path,
+    claude: FakeProvider,
+    codex: FakeProvider | None = None,
+    cap: int = 5,
+) -> LLM:
+    settings = Settings(
+        data_dir=tmp_path,
+        providers=ProviderSettings(
+            default="claude",
+            stages={
+                "score": StageModel(model="sonnet"),
+                "draft": StageModel(provider="codex", model="gpt-x"),
+            },
+        ),
+        quota=QuotaSettings(daily_calls={"score": cap, "draft": cap, "apply": cap}),
+    )
+    providers = {"claude": claude, "codex": codex or FakeProvider()}
+    return LLM(settings, conn, providers=providers, cache=Cache(tmp_path / "cache"))  # type: ignore[arg-type]
+
+
+def calls_today(llm: LLM, stage: str) -> int:
+    return repo.quota_used(llm.quota.conn, llm.quota.day, stage)["calls"]
+
+
+async def test_routes_stage_to_provider_and_model(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    claude, codex = FakeProvider([{"score": 80}]), FakeProvider(["draft text"])
+    llm = make(conn, tmp_path, claude, codex)
+    assert (await llm.complete("score", "rate", Score)).score == 80
+    assert await llm.complete_text("draft", "write") == "draft text"
+    assert claude.calls[0].model == "sonnet"
+    assert codex.calls[0].model == "gpt-x"
+    assert calls_today(llm, "score") == 1 and calls_today(llm, "draft") == 1
+
+
+async def test_unconfigured_stage_uses_default(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    claude = FakeProvider(["ok"])
+    llm = make(conn, tmp_path, claude)
+    await llm.complete_text("cover", "write")
+    assert claude.calls[0].model is None
+
+
+async def test_cache_hit_costs_no_call(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    claude = FakeProvider([{"score": 80}])
+    llm = make(conn, tmp_path, claude)
+    first = await llm.complete("score", "rate this", Score, system="s")
+    second = await llm.complete("score", "rate this", Score, system="s")
+    assert first == second and len(claude.calls) == 1
+    assert calls_today(llm, "score") == 1
+
+
+async def test_different_prompt_or_system_is_not_a_hit(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    claude = FakeProvider([{"score": 1}, {"score": 2}, {"score": 3}])
+    llm = make(conn, tmp_path, claude)
+    await llm.complete("score", "a", Score)
+    await llm.complete("score", "b", Score)
+    await llm.complete("score", "a", Score, system="other")
+    assert len(claude.calls) == 3
+
+
+async def test_cache_can_be_bypassed(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    claude = FakeProvider(["one", "two"])
+    llm = make(conn, tmp_path, claude)
+    assert await llm.complete_text("score", "x", use_cache=False) == "one"
+    assert await llm.complete_text("score", "x", use_cache=False) == "two"
+
+
+async def test_cap_stops_before_calling(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    claude = FakeProvider(["a", "b"])
+    llm = make(conn, tmp_path, claude, cap=1)
+    await llm.complete_text("score", "1")
+    with pytest.raises(QuotaExceeded):
+        await llm.complete_text("score", "2")
+    assert len(claude.calls) == 1
+
+
+async def test_usage_limit_is_recorded_and_pauses_the_day(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    claude = FakeProvider([usage_limit()])
+    llm = make(conn, tmp_path, claude)
+    with pytest.raises(UsageLimitError):
+        await llm.complete("score", "rate", Score)
+    assert repo.quota_used(conn, llm.quota.day)["limit_hit"] == 1
+    with pytest.raises(QuotaExceeded, match="usage limit"):
+        await llm.complete_text("cover", "anything")
+
+
+async def test_agent_runs_are_counted_with_turns_and_never_cached(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    claude = FakeProvider([AgentResult(output="done", turns=12), AgentResult(output="done", turns=8)])
+    llm = make(conn, tmp_path, claude)
+    for _ in range(2):
+        await llm.run_agent(
+            "apply", "fill", system="rules", mcp_config=tmp_path / "m.json", allowed_tools=["t"]
+        )
+    assert len(claude.calls) == 2
+    assert repo.quota_used(conn, llm.quota.day, "apply") == {"calls": 2, "turns": 20, "limit_hit": 0}
+
+
+def test_build_providers_uses_settings(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path, providers=ProviderSettings(claude_bin="/x/claude", timeout_s=42))
+    providers = build_providers(settings)
+    assert isinstance(providers["claude"], ClaudeCLI) and isinstance(providers["codex"], CodexCLI)
+    assert providers["claude"].timeout == 42

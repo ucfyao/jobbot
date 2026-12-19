@@ -69,7 +69,7 @@ class QuotaSettings(BaseModel):
             "apply": 15,
         }
     )
-    agent_max_turns: int = 60
+    agent_max_steps: int = 60  # enforced by the jobbot-browser MCP guard
 
 
 class SubmitSettings(BaseModel):

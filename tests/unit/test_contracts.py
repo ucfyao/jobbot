@@ -33,7 +33,7 @@ async def test_fake_provider_replies_in_order() -> None:
     assert await fake.complete_text("hi") == "hello"
     assert (await fake.complete("rate", Answer)).score == 80
     assert (await fake.complete("rate", Answer)).score == 5
-    result = await fake.run_agent("fill", system="", mcp_config=Path("m.json"), allowed_tools=[], max_turns=5)
+    result = await fake.run_agent("fill", system="", mcp_config=Path("m.json"), allowed_tools=[])
     assert result.turns == 7
     assert [c.kind for c in fake.calls] == ["text", "json", "json", "agent"]
 
