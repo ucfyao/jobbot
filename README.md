@@ -116,6 +116,11 @@ track: 0 to follow up, 0 marked ghosted
 1 to review
 ```
 
+> [!NOTE]
+> A run uses your subscription. The example's daily caps allow up to 80 scoring and 20 tailoring calls.
+> For a first look, lower them on Settings → Pipeline (or under `quota.daily_calls` in
+> `config/settings.yaml`), and set *CVs per run, at most* to 1.
+
 Then make it yours by following the setup checklist on the first page, or the [setup guide](#setup-guide) below.
 
 ## Setup guide
