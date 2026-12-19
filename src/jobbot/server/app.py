@@ -7,8 +7,10 @@ an apply whose every send waits for a click in the browser (dry run unless asked
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import sqlite3
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
@@ -28,6 +30,9 @@ from jobbot.domain.state import InvalidTransition
 from jobbot.notify import brief_path
 from jobbot.server.config import ConfigDir, Invalid
 from jobbot.server.contracts import (
+    Account,
+    Added,
+    AddJob,
     ApplyRequest,
     Brief,
     ConfigFileInfo,
@@ -46,6 +51,8 @@ from jobbot.server.contracts import (
     Rate,
     ReviewDecision,
     RunRequest,
+    ScheduleRequest,
+    ScheduleView,
     SectionSave,
     StatsView,
     TaskState,
@@ -301,6 +308,102 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         label = "apply (dry run)" if body.dry_run else "apply"
         return _start(tasks, "apply", label, work)
 
+    # ── Adding a job ─────────────────────────────────────────────────────────
+
+    @api.post("/api/jobs")
+    def add_job(body: AddJob) -> Added:
+        from jobbot.domain.ats import initial_ats
+        from jobbot.sources.base import SourceError
+        from jobbot.sources.common import Http
+        from jobbot.sources.manual import NeedsDetails, fetch_url, from_details
+
+        url, text = body.url.strip(), body.text.strip()
+        if not (url or text):
+            raise HTTPException(422, "give a link or paste the job description")
+        details = {"title": body.title, "company": body.company, "location": body.location}
+
+        async def read():  # noqa: ANN202
+            if url and not text:
+                async with Http() as http:
+                    job = await fetch_url(http, url)
+                if job:
+                    return job
+            return from_details(url=url or None, description=text, **details)
+
+        try:
+            raw = asyncio.run(read())
+        except NeedsDetails as error:
+            raise HTTPException(422, {"message": str(error), "errors": [], "needs_details": True}) from error
+        except SourceError as error:
+            raise HTTPException(502, str(error)) from error
+        with db() as conn:
+            job, created = repo.add_discovered(conn, raw, ats=initial_ats(raw))
+            app = repo.application_for_job(conn, job.id)
+        application_id = app.id if app else None
+        return Added(application_id=application_id, created=created, title=job.title, company=job.company)
+
+    # ── Sign-ins ─────────────────────────────────────────────────────────────
+
+    @api.get("/api/accounts")
+    def accounts() -> list[Account]:
+        from jobbot.browser.login import START_URLS, session_info
+        from jobbot.browser.session import state_file
+
+        return [
+            Account(platform=p, **session_info(state_file(settings.data.profiles, p), p)) for p in START_URLS
+        ]
+
+    @api.post("/api/accounts/{platform}/login")
+    def start_login(platform: str) -> TaskState:
+        from jobbot.browser.login import START_URLS, login
+        from jobbot.browser.session import state_file
+
+        if platform not in START_URLS:
+            raise HTTPException(404, f"no sign-in for {platform}")
+
+        async def work(task: Task) -> None:
+            async def confirmed() -> None:
+                question = f"Sign in to {platform} in the browser window jobbot opened, then confirm here."
+                await task.ask(Decision(id=0, kind="signin", question=question))
+
+            settings.data.ensure()
+            state = state_file(settings.data.profiles, platform)
+            if not await login(platform, state, say=task.say, press_enter=confirmed):
+                raise RuntimeError(f"not signed in to {platform}: try again")
+
+        return _start(tasks, "login", f"sign in to {platform}", work)
+
+    # ── Schedule ─────────────────────────────────────────────────────────────
+
+    @api.get("/api/schedule")
+    def schedule_view() -> ScheduleView:
+        return _schedule_view(settings)
+
+    @api.put("/api/schedule")
+    def schedule_install(body: ScheduleRequest) -> ScheduleView:
+        from jobbot import schedule
+        from jobbot.pipeline.runner import UnknownStage, resolve
+
+        if sys.platform != "darwin":
+            raise HTTPException(422, "scheduling from here needs macOS: add the crontab line instead")
+        try:
+            names = resolve(body.stages) if body.stages else []
+        except UnknownStage as error:
+            raise HTTPException(422, str(error)) from error
+        hour, minute = (int(part) for part in body.at.split(":"))
+        try:
+            schedule.install(schedule.job_for(names, hour, minute, settings.data.root))
+        except RuntimeError as error:
+            raise HTTPException(500, str(error)) from error
+        return _schedule_view(settings)
+
+    @api.delete("/api/schedule")
+    def schedule_remove() -> ScheduleView:
+        from jobbot import schedule
+
+        schedule.remove()
+        return _schedule_view(settings)
+
     # ── Settings ─────────────────────────────────────────────────────────────
 
     @api.get("/api/config")
@@ -353,6 +456,28 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
     if static is not None:
         api.mount("/", StaticFiles(directory=static, html=True), name="webapp")
     return api
+
+
+def _schedule_view(settings: Settings) -> ScheduleView:
+    from jobbot import schedule
+    from jobbot.pipeline.runner import DEFAULT_STAGES
+
+    job = schedule.job_for([], 8, 0, settings.data.root)
+    mac = sys.platform == "darwin"
+    found = schedule.installed() if mac else None
+    return ScheduleView(
+        supported=mac,
+        installed=found is not None,
+        at=f"{found.hour:02d}:{found.minute:02d}" if found else None,
+        stages=found.stages if found else [],
+        state=found.state if found else "",
+        last_exit=found.last_exit if found else "",
+        logs=str(job.logs),
+        guarded=[str(p) for p in schedule.guarded(job)],
+        python=str(job.python),
+        cron_line=None if mac else schedule.cron_line(job),
+        default_stages=list(DEFAULT_STAGES),
+    )
 
 
 def _config_view(config: ConfigDir) -> ConfigView:

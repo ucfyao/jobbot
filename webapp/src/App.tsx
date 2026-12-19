@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { getJob, getJobs, getStatus, getTask, recordOutcome, review } from '@/api/client'
 import type { JobDetail, Outcome } from '@/api/types'
+import { AddJobDialog } from '@/components/add-job-dialog'
 import { AppSidebar, type Page } from '@/components/app-sidebar'
 import { BriefPage } from '@/components/brief-page'
 import { JobSheet } from '@/components/job-sheet'
@@ -26,6 +27,7 @@ export default function App() {
   const [q, setQ] = useState(filters.search)
   const [selected, setSelected] = useState<number[]>([])
   const [openId, setOpenId] = useState<number | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
   const [open, setOpen] = useState<JobDetail | null>(null)
   const [taskOpen, setTaskOpen] = useState(false)
 
@@ -165,7 +167,7 @@ export default function App() {
       <AppSidebar page={page} onPage={setPage} overview={overview.data} />
       {/* Flat layout: only the content scrolls; the sidebar and header stay put. */}
       <SidebarInset className="h-svh overflow-hidden">
-        <SiteHeader title={TITLES[page]} task={task.data} onOpenTask={() => setTaskOpen(true)} />
+        <SiteHeader title={TITLES[page]} task={task.data} onOpenTask={() => setTaskOpen(true)} onAddJob={() => setAddOpen(true)} />
         {/* With an application open on a wide screen, the list keeps the room left of the sheet. */}
         <div className={cn('min-h-0 flex-1 overflow-y-auto p-4 transition-[padding] lg:p-6', open && page === 'jobs' && 'xl:pr-[44rem]')}>
           {page === 'jobs' && (
@@ -183,7 +185,7 @@ export default function App() {
             />
           )}
           {page === 'stats' && <StatsPage />}
-          {page === 'settings' && <SettingsPage />}
+          {page === 'settings' && <SettingsPage busy={Boolean(task.data?.running)} />}
           {page === 'brief' && <BriefPage version={task.data?.finished_at ?? ''} />}
         </div>
       </SidebarInset>
@@ -195,6 +197,17 @@ export default function App() {
         onClose={() => setOpenId(null)}
         onReview={reviewOpen}
         onOutcome={(value, note) => open && outcome(open.application_id, value, note)}
+      />
+      <AddJobDialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        onAdded={(id) => {
+          refreshAll()
+          if (id !== null) {
+            setPage('jobs')
+            setOpenId(id)
+          }
+        }}
       />
       <TaskSheet open={taskOpen} onOpenChange={setTaskOpen} task={task.data} onChange={refreshAll} onError={(m) => toast.error(m)} />
     </SidebarProvider>

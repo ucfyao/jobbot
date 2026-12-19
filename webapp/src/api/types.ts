@@ -103,7 +103,7 @@ export interface Moved {
 
 export interface Decision {
   id: number
-  kind: 'send' | 'manual'
+  kind: 'send' | 'manual' | 'signin'
   summary: string
   fields: Record<string, string>
   has_screenshot: boolean
@@ -113,7 +113,7 @@ export interface Decision {
 export type Answer = 'send' | 'decline' | 'continue' | 'later' | 'skip'
 
 export interface TaskState {
-  kind: 'run' | 'apply'
+  kind: 'run' | 'apply' | 'login'
   label: string
   running: boolean
   lines: string[]
@@ -229,3 +229,41 @@ export interface FieldProblem {
 }
 
 export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml'
+
+// ── Adding a job, sign-ins, schedule ─────────────────────────────────────────
+
+export interface AddJob {
+  url: string
+  text: string
+  title: string
+  company: string
+  location: string
+}
+
+export interface Added {
+  application_id: number | null
+  created: boolean
+  title: string
+  company: string
+}
+
+export interface Account {
+  platform: string
+  saved: boolean
+  saved_at: string | null
+  expires_at: string | null
+}
+
+export interface ScheduleView {
+  supported: boolean
+  installed: boolean
+  at: string | null
+  stages: string[]
+  state: string
+  last_exit: string
+  logs: string
+  guarded: string[]
+  python: string
+  cron_line: string | null
+  default_stages: string[]
+}

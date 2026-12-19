@@ -1,4 +1,4 @@
-import { BellRingIcon, Loader2Icon, PlayIcon } from 'lucide-react'
+import { BellRingIcon, Loader2Icon, PlayIcon, PlusIcon } from 'lucide-react'
 import type { TaskState } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -8,9 +8,10 @@ interface Props {
   title: string
   task: TaskState | null
   onOpenTask: () => void
+  onAddJob: () => void
 }
 
-export function SiteHeader({ title, task, onOpenTask }: Props) {
+export function SiteHeader({ title, task, onOpenTask, onAddJob }: Props) {
   const waiting = task?.decisions.length ?? 0
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background">
@@ -19,6 +20,10 @@ export function SiteHeader({ title, task, onOpenTask }: Props) {
         <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />
         <h1 className="text-base font-medium">{title}</h1>
         <div className="ml-auto flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={onAddJob}>
+            <PlusIcon />
+            <span className="hidden sm:inline">Add job</span>
+          </Button>
           {waiting > 0 ? (
             <Button size="sm" onClick={onOpenTask} className="bg-amber-500 text-white hover:bg-amber-500/90">
               <BellRingIcon />

@@ -138,6 +138,22 @@ export function TaskSheet({ open, onOpenChange, task, onChange, onError }: Props
 }
 
 function DecisionCard({ decision, onAnswer }: { decision: Decision; onAnswer: (value: Answer) => void }) {
+  if (decision.kind === 'signin') {
+    return (
+      <Card className="gap-3 border-amber-500/50 py-4">
+        <CardHeader className="px-4">
+          <CardTitle className="text-sm">Sign in</CardTitle>
+          <CardDescription>{decision.question}</CardDescription>
+        </CardHeader>
+        <CardContent className="px-4 text-sm text-muted-foreground">
+          Password, two-factor and email checks are all yours to do in that window. The session is kept for the next runs.
+        </CardContent>
+        <CardFooter className="px-4">
+          <Button size="sm" onClick={() => onAnswer('continue')}>I have signed in</Button>
+        </CardFooter>
+      </Card>
+    )
+  }
   if (decision.kind === 'manual') {
     return (
       <Card className="gap-3 border-amber-500/50 py-4">

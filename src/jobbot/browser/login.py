@@ -7,8 +7,11 @@ person presses Enter in the terminal once signed in.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import TypedDict
 
 from jobbot.browser.session import open_session
 
@@ -21,6 +24,8 @@ START_URLS = {
 UNAUTH_PATTERNS = ("/login", "/checkpoint", "/uas/login", "/signup", "/authwall", "/challenge")
 AUTH_PATTERNS = ("/feed/", "/jobs/", "/in/", "/mynetwork/", "/notifications/", "/messaging/")
 WAIT_S = 600
+# The cookie that carries the sign-in, where known: its expiry says when the session runs out.
+AUTH_COOKIES = {"linkedin": "li_at"}
 
 
 def looks_signed_in(url: str) -> bool:
@@ -60,3 +65,27 @@ async def login(
         await page.context.storage_state(path=str(state))
     say(f"session saved to {state}" if signed_in else f"not signed in; saved what there is to {state}")
     return signed_in
+
+
+class SessionInfo(TypedDict):
+    saved: bool
+    saved_at: datetime | None
+    expires_at: datetime | None
+
+
+def session_info(state: Path, platform: str) -> SessionInfo:
+    """Whether a session is saved for the platform, when, and when its sign-in cookie expires."""
+    if not state.is_file():
+        return {"saved": False, "saved_at": None, "expires_at": None}
+    expires = None
+    name = AUTH_COOKIES.get(platform)
+    if name:
+        try:
+            cookies = json.loads(state.read_text(encoding="utf-8")).get("cookies") or []
+        except (OSError, ValueError):
+            cookies = []
+        stamps = [c.get("expires") for c in cookies if c.get("name") == name]
+        stamps = [s for s in stamps if isinstance(s, int | float) and s > 0]
+        expires = datetime.fromtimestamp(max(stamps), UTC) if stamps else None
+    saved_at = datetime.fromtimestamp(state.stat().st_mtime, UTC)
+    return {"saved": True, "saved_at": saved_at, "expires_at": expires}
