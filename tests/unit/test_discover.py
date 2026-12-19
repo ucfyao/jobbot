@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from jobbot.cli import app
+from jobbot.db import repo
+from jobbot.domain.models import Ats, Platform, RawJob
+from jobbot.pipeline.discover import discover
+from jobbot.settings import SearchQuery, SearchSettings
+from jobbot.sources.base import SourceError
+
+
+def job(title: str, company: str = "Acme", platform: Platform = Platform.LINKEDIN, **extra: object) -> RawJob:
+    return RawJob(
+        source=platform.value,
+        source_id=f"{company}-{title}-{platform}",
+        platform=platform,
+        url=f"https://{platform}.test/{company}/{title}",
+        title=title,
+        company=company,
+        location="Sydney, NSW",
+        extra=dict(extra),
+    )
+
+
+class FakeSource:
+    def __init__(self, name: str, results: dict[str, list[RawJob] | Exception]) -> None:
+        self.name = name
+        self.results = results
+        self.warnings: list[str] = []
+        self.queries: list[str] = []
+
+    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+        self.queries.append(query.keywords)
+        result = self.results.get(query.keywords, [])
+        if isinstance(result, Exception):
+            raise result
+        self.warnings.append(f"note for {query.keywords}")
+        return result[:limit]
+
+
+SEARCH = SearchSettings(
+    queries=[SearchQuery(keywords="engineer"), SearchQuery(keywords="developer")],
+    exclude_title_words=["graduate"],
+)
+
+
+async def test_stores_new_jobs_and_merges_duplicates_across_sources(conn: sqlite3.Connection) -> None:
+    linkedin = FakeSource("linkedin", {"engineer": [job("Software Engineer", easy_apply=True)]})
+    boards = FakeSource("ats_boards", {"engineer": [job("Software Engineer", platform=Platform.GREENHOUSE)]})
+    report = await discover(conn, [linkedin, boards], SEARCH)  # type: ignore[list-item]
+    assert (report.sources[0].new, report.sources[1].new, report.sources[1].known) == (1, 0, 1)
+    stored = repo.list_applications(conn)
+    assert len(stored) == 1
+    the_job = repo.get_job(conn, stored[0].job_id)
+    assert the_job is not None and the_job.ats == Ats.EASY_APPLY
+    assert len(repo.job_sources(conn, the_job.id)) == 2
+
+
+async def test_excluded_titles_and_known_companies_are_not_stored(conn: sqlite3.Connection) -> None:
+    repo.mark_company(conn, "Dropped Co", "gated_out")
+    source = FakeSource(
+        "linkedin",
+        {
+            "engineer": [
+                job("Graduate Engineer"),
+                job("Engineer", company="Dropped Co Pty Ltd"),
+                job("Engineer"),
+            ]
+        },
+    )
+    report = await discover(conn, [source], SEARCH)  # type: ignore[list-item]
+    item = report.sources[0]
+    assert (item.found, item.excluded, item.skipped_company, item.new) == (3, 1, 1, 1)
+
+
+async def test_a_failing_query_does_not_stop_the_rest(conn: sqlite3.Connection) -> None:
+    flaky = FakeSource(
+        "linkedin", {"engineer": SourceError("bot-check page"), "developer": [job("Developer")]}
+    )
+    healthy = FakeSource("jobspy", {"engineer": [job("Engineer", company="Other", platform=Platform.INDEED)]})
+    report = await discover(conn, [flaky, healthy], SEARCH)  # type: ignore[list-item]
+    assert flaky.queries == ["engineer", "developer"]
+    assert report.sources[0].errors == ["'engineer': bot-check page", "note for developer"]
+    assert report.new == 2
+    assert flaky.warnings == []  # drained into the report
+
+
+runner = CliRunner()
+
+
+def test_add_a_pasted_jd(config_dir: Path) -> None:
+    runner.invoke(app, ["init"])
+    result = runner.invoke(
+        app,
+        ["add", "-", "--title", "Platform Engineer", "--company", "Acme"],
+        input="We need a platform engineer.",
+    )
+    assert result.exit_code == 0, result.output
+    assert "added job 1: Platform Engineer at Acme" in result.output
+    again = runner.invoke(
+        app, ["add", "-", "--title", "Platform Engineer", "--company", "Acme"], input="Same."
+    )
+    assert "already known as job 1" in again.output
+
+
+def test_add_without_details_explains(config_dir: Path) -> None:
+    runner.invoke(app, ["init"])
+    result = runner.invoke(app, ["add", "-"], input="some JD")
+    assert result.exit_code == 1
+    assert "--title and --company" in result.output
+
+
+def test_discover_reports_sources_that_cannot_run(config_dir: Path) -> None:
+    runner.invoke(app, ["init"])
+    result = runner.invoke(app, ["discover", "--source", "workday", "--source", "seek"])
+    assert result.exit_code == 0, result.output
+    assert "workday: no Workday sites" in result.output
+    assert "seek: not available" in result.output
+    assert "0 new postings" in result.output

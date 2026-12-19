@@ -1,0 +1,60 @@
+"""Which sources run, from settings.platforms and employers.yaml."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from jobbot.settings import Employers, Settings
+from jobbot.sources.ats_boards import AtsBoardsSource
+from jobbot.sources.base import Source
+from jobbot.sources.common import Http
+from jobbot.sources.jobspy import JobSpySource
+from jobbot.sources.linkedin import LinkedInSource
+from jobbot.sources.smartextract import SmartExtractSource
+from jobbot.sources.workday import WorkdaySource
+
+if TYPE_CHECKING:
+    from jobbot.llm.client import LLM
+
+
+def build_sources(
+    settings: Settings,
+    employers: Employers,
+    http: Http,
+    *,
+    llm: LLM | None = None,
+    skip_company: Callable[[str], bool] | None = None,
+    only: set[str] | None = None,
+) -> tuple[list[Source], list[str]]:
+    """The enabled sources, and notes on enabled ones that cannot run."""
+    on = settings.platforms
+    age = settings.search.max_age_days
+    sources: list[Source] = []
+    notes: list[str] = []
+
+    def wanted(name: str, enabled: bool) -> bool:
+        return name in only if only is not None else enabled
+
+    if wanted("linkedin", on.linkedin):
+        sources.append(LinkedInSource(http, max_age_days=age, skip_company=skip_company))
+    if wanted("jobspy", on.jobspy):
+        sources.append(JobSpySource(max_age_days=age))
+    if wanted("ats_boards", on.ats_boards):
+        if employers.greenhouse or employers.lever or employers.ashby:
+            sources.append(AtsBoardsSource(http, employers))
+        else:
+            notes.append("ats_boards: no greenhouse/lever/ashby boards in employers.yaml")
+    if wanted("workday", on.workday):
+        if employers.workday:
+            sources.append(WorkdaySource(http, employers.workday))
+        else:
+            notes.append("workday: no Workday sites in employers.yaml")
+    if wanted("smartextract", on.smartextract):
+        if employers.career_pages:
+            sources.append(SmartExtractSource(employers.career_pages, llm))
+        else:
+            notes.append("smartextract: no career_pages in employers.yaml")
+    if wanted("seek", on.seek):
+        notes.append("seek: not available (SEEK blocks automated browsers with Cloudflare)")
+    return sources, notes

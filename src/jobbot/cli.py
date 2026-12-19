@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, NoReturn
 
 import typer
 
 from jobbot import paths
 from jobbot.db.connect import connect
-from jobbot.db.repo import count_by_status
-from jobbot.domain.models import Status
-from jobbot.settings import ConfigError, Settings, load_settings
+from jobbot.db.repo import add_discovered, count_by_status
+from jobbot.domain.models import RawJob, Status
+from jobbot.settings import ConfigError, Employers, Settings, load_employers, load_settings
+
+if TYPE_CHECKING:
+    from jobbot.pipeline.discover import DiscoverReport
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Personal job-search automation.")
 
@@ -71,10 +75,57 @@ def status() -> None:
             typer.echo(f"{item:<{width}}  {counts[item]}")
 
 
+def _employers() -> Employers:
+    try:
+        return load_employers()
+    except ConfigError as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
+
+
 @app.command()
-def discover() -> None:
+def discover(
+    source: Annotated[
+        list[str] | None, typer.Option("--source", "-s", help="Run only these sources (repeatable).")
+    ] = None,
+) -> None:
     """Find new postings on every enabled platform."""
-    _todo(3)
+    from jobbot.llm.client import LLM
+    from jobbot.pipeline.discover import company_known
+    from jobbot.pipeline.discover import discover as run_discover
+    from jobbot.sources.common import Http
+    from jobbot.sources.registry import build_sources
+
+    settings, employers = _settings(), _employers()
+    settings.data.ensure()
+    conn = connect(settings.data.db)
+
+    async def go() -> DiscoverReport:
+        async with Http() as http:
+            sources, notes = build_sources(
+                settings,
+                employers,
+                http,
+                llm=LLM(settings, conn),
+                skip_company=lambda company: company_known(conn, company),
+                only=set(source) if source else None,
+            )
+            report = await run_discover(conn, sources, settings.search)
+            report.notes = notes
+            return report
+
+    report = asyncio.run(go())
+    conn.close()
+    for note in report.notes:
+        typer.secho(f"note  {note}", fg=typer.colors.YELLOW)
+    for item in report.sources:
+        typer.echo(
+            f"{item.name:<12} found {item.found:>4}  new {item.new:>4}  known {item.known:>4}  "
+            f"excluded {item.excluded:>3}  skipped company {item.skipped_company:>3}"
+        )
+        for error in item.errors:
+            typer.secho(f"             ! {error}", fg=typer.colors.RED)
+    typer.echo(f"{report.new} new postings")
 
 
 @app.command()
@@ -120,10 +171,42 @@ def run(stages: Annotated[list[str] | None, typer.Argument(help="Stages to run, 
 @app.command()
 def add(
     url_or_text: Annotated[str, typer.Argument(help="A posting URL, or '-' to read a JD from stdin.")],
+    title: Annotated[str, typer.Option(help="Needed for a pasted JD or an unknown site.")] = "",
+    company: Annotated[str, typer.Option(help="Needed for a pasted JD or an unknown site.")] = "",
+    location: Annotated[str, typer.Option()] = "",
+    url: Annotated[str, typer.Option(help="The posting's link, when the JD comes from stdin.")] = "",
 ) -> None:
     """Add a posting by hand (email, referral, social media)."""
-    _ = url_or_text
-    _todo(3)
+    import sys
+
+    from jobbot.domain.ats import initial_ats
+    from jobbot.sources.base import SourceError
+    from jobbot.sources.common import Http
+    from jobbot.sources.manual import NeedsDetails, fetch_url, from_details
+
+    settings = _settings()
+    settings.data.ensure()
+
+    async def read() -> RawJob:
+        if url_or_text == "-":
+            text = sys.stdin.read()
+            return from_details(
+                url=url or None, title=title, company=company, location=location, description=text
+            )
+        async with Http() as http:
+            job = await fetch_url(http, url_or_text)
+        return job or from_details(url=url_or_text, title=title, company=company, location=location)
+
+    try:
+        raw = asyncio.run(read())
+    except (NeedsDetails, SourceError) as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
+    conn = connect(settings.data.db)
+    job, created = add_discovered(conn, raw, ats=initial_ats(raw))
+    conn.close()
+    verb = "added" if created else "already known as"
+    typer.echo(f"{verb} job {job.id}: {job.title} at {job.company}")
 
 
 @app.command()
