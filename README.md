@@ -32,11 +32,14 @@ Model calls go through your claude or codex CLI subscription; no API key is need
 | `jobbot review` | List drafts; `--ready` / `--skip` them (ready ones get a cover letter) |
 | `jobbot cover` | Cover letters for ready applications that have none |
 | `jobbot apply` | Check the posting is open, then fill ready applications: LinkedIn Easy Apply, email drafts, and any other form through the form agent (claude/codex driving the `jobbot-browser` MCP tools). The model never sends: jobbot does, after you confirm (`--dry-run` by default) |
-| `jobbot run` | Run stages in order |
+| `jobbot run [stages]` | Run stages in order (default: discover enrich score draft track; `all` adds cover). A stage that hits the quota or the subscription limit skips the model stages left. Then writes the brief (`notify` in settings: a Markdown file, optionally a macOS notification or any command that reads it on stdin) |
+| `jobbot track` | Enter news (`--replied`, `--interview`, `--rejected`, `--offer`, `--submitted` by hand); marks applications silent for `ghost_days` ghosted; lists follow-ups |
 | `jobbot add` | Add a posting by hand |
 | `jobbot login <platform>` | Sign in by hand and keep the session |
 | `jobbot serve` | Local dashboard |
-| `jobbot stats` | Funnel and response rates |
+| `jobbot stats [--days N]` | Funnel; answer and interview rates by platform, ATS and score band |
+| `jobbot schedule install --at 08:00` | Run `jobbot run` daily via launchd (`status`, `remove`); off macOS it prints a crontab line |
+| `jobbot install-skills` | Link the Claude Code skills in `skills/` into `~/.claude/skills` |
 
 ## Layout
 

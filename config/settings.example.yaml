@@ -67,6 +67,11 @@ track:
   follow_up_days: 14
   ghost_days: 21
 
+notify:                 # after `jobbot run`: a Markdown brief of what waits for you
+  # brief_path: ~/Documents/Notes/jobbot.md   # default: <data_dir>/brief.md
+  macos: false          # also a macOS notification
+  # command: curl -s -d @- ntfy.sh/my-topic  # any command; it gets the brief on stdin
+
 server:
   host: 127.0.0.1
   port: 8420

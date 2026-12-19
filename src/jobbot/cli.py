@@ -417,10 +417,81 @@ def apply_cmd(
 
 
 @app.command()
-def run(stages: Annotated[list[str] | None, typer.Argument(help="Stages to run, in order.")] = None) -> None:
-    """Run pipeline stages (default: discover enrich score draft)."""
-    _ = stages
-    _todo(8)
+def run(
+    stages: Annotated[
+        list[str] | None,
+        typer.Argument(
+            help="Stages: discover enrich score draft cover track, or all. Default: all but cover."
+        ),
+    ] = None,
+) -> None:
+    """Run pipeline stages in order, then write the brief and send it where settings.notify says."""
+    from jobbot.notify import brief, send
+    from jobbot.pipeline.runner import UnknownStage, build_stages, resolve
+    from jobbot.pipeline.runner import run as run_stages
+    from jobbot.pipeline.track import TrackReport
+
+    try:
+        names = resolve(stages)
+    except UnknownStage as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
+    settings = _settings()
+    settings.data.ensure()
+    conn = connect(settings.data.db)
+    report = asyncio.run(run_stages(names, build_stages(settings, conn)))
+    for line, stage in zip(report.lines(), report.stages, strict=True):
+        typer.echo(line)
+        for error in stage.errors:
+            typer.secho(f"  ! {error}", fg=typer.colors.RED)
+    tracked = next((s.data for s in report.stages if isinstance(s.data, TrackReport)), None)
+    text, summary = brief(
+        conn, settings, report.lines(), tracked.follow_ups if tracked else (), report.stopped
+    )
+    conn.close()
+    for problem in send(settings, text, summary):
+        typer.secho(f"  ! {problem}", fg=typer.colors.YELLOW)
+    if report.stopped:
+        typer.secho(f"stopped early: {report.stopped}", fg=typer.colors.YELLOW)
+    typer.echo(summary)
+
+
+@app.command("track")
+def track_cmd(
+    submitted: Annotated[list[int] | None, typer.Option("--submitted", help="You sent it by hand.")] = None,
+    replied: Annotated[list[int] | None, typer.Option("--replied", help="The employer answered.")] = None,
+    interview: Annotated[list[int] | None, typer.Option("--interview", help="An interview is set.")] = None,
+    rejected: Annotated[list[int] | None, typer.Option("--rejected", help="A rejection came.")] = None,
+    offer: Annotated[list[int] | None, typer.Option("--offer", help="An offer came.")] = None,
+    note: Annotated[str, typer.Option(help="A note kept with the change.")] = "",
+) -> None:
+    """Enter news about applications; mark long-silent ones ghosted; list those due a follow-up."""
+    from jobbot.domain.state import InvalidTransition
+    from jobbot.pipeline.track import record, track
+
+    settings = _settings()
+    conn = connect(settings.data.db)
+    news = {
+        "submitted": submitted,
+        "replied": replied,
+        "interview": interview,
+        "rejected": rejected,
+        "offer": offer,
+    }
+    for outcome, ids in news.items():
+        for app_id in ids or []:
+            try:
+                typer.echo(f"{app_id} -> {record(conn, app_id, outcome, note)}")
+            except (InvalidTransition, KeyError) as error:
+                typer.secho(f"{app_id}: {error}", fg=typer.colors.RED)
+    report = track(conn, settings.track)
+    conn.close()
+    if report.ghosted:
+        typer.echo(f"marked ghosted: {report.ghosted} (no answer in {settings.track.ghost_days} days)")
+    for item in report.follow_ups:
+        typer.echo(f"follow up  {item.application_id:>5}  {item.company} — {item.title}  ({item.days} days)")
+    if not report.follow_ups:
+        typer.echo("nothing to follow up")
 
 
 @app.command()
@@ -487,9 +558,97 @@ def serve() -> None:
 
 
 @app.command()
-def stats() -> None:
+def stats(
+    days: Annotated[int | None, typer.Option(help="Only applications sent in the last N days.")] = None,
+) -> None:
     """Funnel and response rates by platform, ATS and score band."""
-    _todo(8)
+    from jobbot.pipeline.track import stats as read_stats
+
+    settings = _settings()
+    conn = connect(settings.data.db)
+    result = read_stats(conn, days)
+    conn.close()
+    typer.echo("funnel: " + "  ".join(f"{status} {n}" for status, n in result.funnel.items() if n))
+    typer.echo(result.total.line("all sent" + (f" ({days}d)" if days else "")))
+    for dimension, rates in result.by.items():
+        typer.echo(f"\nby {dimension}")
+        for key, rate in sorted(rates.items(), key=lambda item: -item[1].sent):
+            typer.echo("  " + rate.line(str(key)))
+
+
+schedule_app = typer.Typer(help="Run `jobbot run` every day (launchd on macOS).", no_args_is_help=True)
+app.add_typer(schedule_app, name="schedule")
+
+
+@schedule_app.command("install")
+def schedule_install(
+    at: Annotated[str, typer.Option(help="Time of day, HH:MM.")] = "08:00",
+    stages: Annotated[
+        list[str] | None, typer.Argument(help="Stages to run (default: as `jobbot run`).")
+    ] = None,
+) -> None:
+    """Install the daily job (or print a crontab line off macOS)."""
+    import sys
+
+    from jobbot import schedule
+    from jobbot.pipeline.runner import UnknownStage, resolve
+
+    try:
+        hour, minute = (int(part) for part in at.split(":"))
+        names = resolve(stages) if stages else []
+    except (ValueError, UnknownStage) as error:
+        typer.secho(f"{error}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
+    job = schedule.job_for(names, hour, minute, _settings().data.root)
+    if sys.platform != "darwin":
+        typer.echo("Add this line with `crontab -e`:")
+        typer.echo(schedule.cron_line(job))
+        return
+    target = schedule.install(job)
+    typer.echo(f"installed {target}: every day at {hour:02d}:{minute:02d}, logs in {job.logs}")
+    if places := schedule.guarded(job):
+        typer.secho(
+            f"These are in folders macOS guards: {', '.join(str(p) for p in places)}.\n"
+            f"Give Full Disk Access to {job.python}\n"
+            "(System Settings → Privacy & Security → Full Disk Access),\n"
+            f"then test now with: launchctl kickstart gui/$(id -u)/{schedule.LABEL}",
+            fg=typer.colors.YELLOW,
+        )
+
+
+@schedule_app.command("remove")
+def schedule_remove() -> None:
+    """Remove the daily job."""
+    from jobbot import schedule
+
+    typer.echo("removed" if schedule.remove() else "not installed")
+
+
+@schedule_app.command("status")
+def schedule_status() -> None:
+    """Whether the daily job is installed, and how its last run ended."""
+    from jobbot import schedule
+
+    typer.echo(schedule.status())
+
+
+@app.command("install-skills")
+def install_skills(
+    target: Annotated[Path, typer.Option(help="Where Claude Code reads skills.")] = Path("~/.claude/skills"),
+) -> None:
+    """Link jobbot's Claude Code skills (skills/*) into your skills folder."""
+    source = paths.PROJECT_ROOT / "skills"
+    folder = target.expanduser()
+    folder.mkdir(parents=True, exist_ok=True)
+    for skill in sorted(p for p in source.iterdir() if (p / "SKILL.md").is_file()):
+        link = folder / skill.name
+        if link.is_symlink() and link.resolve() == skill.resolve():
+            typer.echo(f"kept    {link}")
+        elif link.exists() or link.is_symlink():
+            typer.secho(f"skipped {link}: something else is there", fg=typer.colors.YELLOW)
+        else:
+            link.symlink_to(skill.resolve(), target_is_directory=True)
+            typer.echo(f"linked  {link} -> {skill}")
 
 
 if __name__ == "__main__":
