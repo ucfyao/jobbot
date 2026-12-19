@@ -34,9 +34,14 @@ class FieldError(BaseModel):
     line: int | None = None
 
 
+def _describe(error: FieldError) -> str:
+    where = error.loc or (f"line {error.line}" if error.line else "")
+    return f"{where}: {error.message}" if where else error.message
+
+
 class Invalid(Exception):
     def __init__(self, errors: list[FieldError]) -> None:
-        super().__init__("; ".join(f"{e.loc or 'file'}: {e.message}" for e in errors))
+        super().__init__("; ".join(_describe(e) for e in errors))
         self.errors = errors
 
 

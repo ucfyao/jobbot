@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { getJob, getJobs, getStatus, getTask, recordOutcome, review } from '@/api/client'
+import { getJob, getJobs, getSetup, getStatus, getTask, recordOutcome, review } from '@/api/client'
+import type { SetupId } from '@/api/types'
 import type { JobDetail, Outcome } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
 import { AppSidebar, type Page } from '@/components/app-sidebar'
@@ -8,7 +9,8 @@ import { BriefPage } from '@/components/brief-page'
 import { JobSheet } from '@/components/job-sheet'
 import { type Filters, JobsPage } from '@/components/jobs-page'
 import { SiteHeader } from '@/components/site-header'
-import { SettingsPage } from '@/components/settings/settings-page'
+import { type SettingsTab, SettingsPage } from '@/components/settings/settings-page'
+import { ConfigErrors, SetupChecklist } from '@/components/setup-checklist'
 import { StatsPage } from '@/components/stats-page'
 import { TaskSheet } from '@/components/task-sheet'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
@@ -43,6 +45,9 @@ export default function App() {
   }, [filters.search])
 
   const overview = useRefreshable(getStatus)
+  const setup = useRefreshable(getSetup)
+  const [settingsTab, setSettingsTab] = useLocalStorageState<SettingsTab>('jobbot-settings-tab', 'search')
+  const [settingsFile, setSettingsFile] = useState('profile.yaml')
   const task = useRefreshable(getTask)
   const jobs = useRefreshable(
     () =>
@@ -73,10 +78,11 @@ export default function App() {
 
   const refreshAll = useCallback(() => {
     overview.refresh()
+    setup.refresh()
     jobs.refresh()
     task.refresh()
     loadOpen()
-  }, [overview.refresh, jobs.refresh, task.refresh, loadOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [overview.refresh, setup.refresh, jobs.refresh, task.refresh, loadOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Poll: fast while a task runs (its log and questions), slow otherwise.
   const running = task.data?.running ?? false
@@ -117,6 +123,21 @@ export default function App() {
     const following = nextId ?? prevId // reviewed drafts leave the "drafted" list: go on to the next one
     await decide([open.application_id], decision)
     setOpenId(following)
+  }
+
+  function openSettings(tab: SettingsTab, file?: string) {
+    setSettingsTab(tab)
+    if (file) setSettingsFile(file)
+    setPage('settings')
+    setOpenId(null)
+  }
+
+  function goSetup(id: SetupId) {
+    if (id === 'profile') openSettings('files', 'profile.yaml')
+    else if (id === 'masters') openSettings('files', 'masters/')
+    else if (id === 'searches') openSettings('search')
+    else if (id === 'first_run') setTaskOpen(true)
+    else openSettings('accounts')
   }
 
   async function decide(ids: number[], decision: 'ready' | 'skip') {
@@ -170,6 +191,8 @@ export default function App() {
         <SiteHeader title={TITLES[page]} task={task.data} onOpenTask={() => setTaskOpen(true)} onAddJob={() => setAddOpen(true)} />
         {/* With an application open on a wide screen, the list keeps the room left of the sheet. */}
         <div className={cn('min-h-0 flex-1 overflow-y-auto p-4 transition-[padding] lg:p-6', open && page === 'jobs' && 'xl:pr-[44rem]')}>
+          {page !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openSettings('files')} />}
+          {page === 'jobs' && <SetupChecklist setup={setup.data} onGo={goSetup} />}
           {page === 'jobs' && (
             <JobsPage
               overview={overview.data}
@@ -185,7 +208,9 @@ export default function App() {
             />
           )}
           {page === 'stats' && <StatsPage />}
-          {page === 'settings' && <SettingsPage busy={Boolean(task.data?.running)} />}
+          {page === 'settings' && (
+            <SettingsPage busy={Boolean(task.data?.running)} tab={settingsTab} onTab={setSettingsTab} file={settingsFile} onFile={setSettingsFile} />
+          )}
           {page === 'brief' && <BriefPage version={task.data?.finished_at ?? ''} />}
         </div>
       </SidebarInset>

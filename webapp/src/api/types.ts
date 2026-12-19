@@ -267,3 +267,19 @@ export interface ScheduleView {
   cron_line: string | null
   default_stages: string[]
 }
+
+// ── Setup checklist ──────────────────────────────────────────────────────────
+
+export type SetupId = 'profile' | 'masters' | 'searches' | 'first_run' | 'linkedin' | 'schedule'
+
+export interface SetupItem {
+  id: SetupId
+  done: boolean
+  optional: boolean
+  detail: string
+}
+
+export interface SetupView {
+  errors: string[]
+  items: SetupItem[]
+}
