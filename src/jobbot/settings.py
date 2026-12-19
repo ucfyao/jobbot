@@ -108,6 +108,14 @@ class TrackSettings(BaseModel):
     ghost_days: int = 21
 
 
+class NotifySettings(BaseModel):
+    """Where the brief goes after `jobbot run` (see notify.py)."""
+
+    brief_path: Path | None = None  # default: <data_dir>/brief.md
+    macos: bool = False
+    command: str | None = None  # gets the brief on stdin, e.g. "curl -s -d @- ntfy.sh/my-topic"
+
+
 class ServerSettings(BaseModel):
     host: str = "127.0.0.1"
     port: int = 8420
@@ -123,6 +131,7 @@ class Settings(BaseModel):
     quota: QuotaSettings = Field(default_factory=QuotaSettings)
     submit: SubmitSettings = Field(default_factory=SubmitSettings)
     track: TrackSettings = Field(default_factory=TrackSettings)
+    notify: NotifySettings = Field(default_factory=NotifySettings)
     server: ServerSettings = Field(default_factory=ServerSettings)
 
     @property

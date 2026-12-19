@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+import plistlib
+import sqlite3
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from jobbot import schedule
+from jobbot.cli import app
+from jobbot.db import repo
+from jobbot.db.connect import connect
+from jobbot.domain.ats import initial_ats
+from jobbot.domain.models import Actor, Evaluation, GhostRisk, Platform, RawJob, Status
+from jobbot.notify import brief, send
+from jobbot.pipeline.runner import STAGE_ORDER, StageResult, UnknownStage, resolve, run
+from jobbot.pipeline.track import record, stats, track
+from jobbot.settings import NotifySettings, Settings, TrackSettings
+
+runner = CliRunner()
+NOW = datetime(2026, 12, 19, 8, tzinfo=UTC)
+
+
+def application(
+    conn: sqlite3.Connection, n: int, *, platform: Platform = Platform.LINKEDIN, score: int = 80
+) -> int:
+    raw = RawJob.model_validate(
+        {
+            "source": platform.value,
+            "source_id": str(n),
+            "platform": platform,
+            "url": f"https://example.com/{n}",
+            "title": f"Engineer {n}",
+            "company": f"Company {n}",
+            "description": "Python.",
+        }
+    )
+    job, _ = repo.add_discovered(conn, raw, ats=initial_ats(raw))
+    repo.add_evaluation(
+        conn,
+        Evaluation(job_id=job.id, score=score, ghost_risk=GhostRisk.LOW, provider="fake", prompt_version="1"),
+    )
+    app = repo.application_for_job(conn, job.id)
+    assert app is not None
+    return app.id
+
+
+def sent(conn: sqlite3.Connection, n: int, days_ago: int, **kwargs: object) -> int:
+    """An application sent `days_ago` days before NOW (moved by hand: needs_manual → submitted)."""
+    app_id = application(conn, n, **kwargs)  # type: ignore[arg-type]
+    for status in (Status.SCORED, Status.DRAFTED):
+        repo.transition(conn, app_id, status, actor=Actor.SYSTEM)
+    repo.update_application(conn, app_id, cv_path=Path("/tmp/cv.pdf"))
+    for status in (Status.READY, Status.NEEDS_MANUAL, Status.SUBMITTED):
+        repo.transition(conn, app_id, status, actor=Actor.HUMAN)
+    stamp = (NOW - timedelta(days=days_ago)).isoformat(timespec="seconds")
+    conn.execute("UPDATE applications SET submitted_at = ? WHERE id = ?", (stamp, app_id))
+    return app_id
+
+
+def status(conn: sqlite3.Connection, app_id: int) -> Status:
+    app = repo.get_application(conn, app_id)
+    assert app is not None
+    return app.status
+
+
+# ── runner ───────────────────────────────────────────────────────────────────
+
+
+def test_stages_run_in_pipeline_order() -> None:
+    assert resolve(None) == ["discover", "enrich", "score", "draft", "track"]
+    assert resolve(["draft", "discover"]) == ["discover", "draft"]
+    assert resolve(["all"]) == list(STAGE_ORDER)
+    with pytest.raises(UnknownStage, match="apply"):
+        resolve(["apply"])
+
+
+async def test_a_limit_skips_the_model_stages_left_and_a_failure_does_not_stop_the_run() -> None:
+    ran: list[str] = []
+
+    def stage(name: str, **result: object):  # noqa: ANN202
+        async def go() -> StageResult:
+            ran.append(name)
+            if name == "enrich":
+                raise RuntimeError("browser crashed")
+            return StageResult(name, "ok", **result)  # type: ignore[arg-type]
+
+        return go
+
+    stages = {name: stage(name) for name in STAGE_ORDER}
+    stages["score"] = stage("score", stopped="usage limit reached")
+    report = await run(list(STAGE_ORDER), stages)
+    assert ran == ["discover", "enrich", "score", "track"]  # draft and cover skipped, track still runs
+    assert report.stopped == "score: usage limit reached"
+    lines = report.lines()
+    assert lines[1] == "enrich: failed — 1 errors" and lines[3] == "draft: skipped (limit reached)"
+
+
+# ── track ────────────────────────────────────────────────────────────────────
+
+
+def test_silent_applications_are_followed_up_then_ghosted(conn: sqlite3.Connection) -> None:
+    fresh, due, silent = sent(conn, 1, 3), sent(conn, 2, 15), sent(conn, 3, 22)
+    report = track(conn, TrackSettings(), now=NOW)
+    assert [item.application_id for item in report.follow_ups] == [due] and report.follow_ups[0].days == 15
+    assert report.ghosted == 1 and status(conn, silent) == Status.GHOSTED
+    assert status(conn, fresh) == Status.SUBMITTED
+
+
+def test_the_person_records_news(conn: sqlite3.Connection) -> None:
+    app_id = sent(conn, 1, 2)
+    assert record(conn, app_id, "interview", note="phone screen Tue") == Status.INTERVIEW
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.outcome == "interview"
+    assert repo.events_for(conn, app_id)[-1].note == "phone screen Tue"
+
+
+def test_stats_count_answers_and_interviews_by_dimension(conn: sqlite3.Connection) -> None:
+    a = sent(conn, 1, 2, score=90)
+    b = sent(conn, 2, 3, score=70, platform=Platform.INDEED)
+    sent(conn, 3, 40, score=90)
+    record(conn, a, "interview")
+    record(conn, b, "rejected")
+    result = stats(conn, now=NOW)
+    assert (result.total.sent, result.total.answered, result.total.interviews) == (3, 2, 1)
+    assert result.by["score"]["85+"].interviews == 1 and result.by["score"]["60-74"].answered == 1
+    assert result.by["platform"]["indeed"].sent == 1
+    assert stats(conn, days=7, now=NOW).total.sent == 2
+    assert "67%" in result.total.line("all")
+
+
+# ── brief and channels ───────────────────────────────────────────────────────
+
+
+def test_brief_lists_what_waits_and_is_sent_to_every_channel(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    app_id = application(conn, 1)
+    repo.transition(conn, app_id, Status.SCORED, actor=Actor.SYSTEM)
+    due = sent(conn, 2, 15)
+    report = track(conn, TrackSettings(), now=NOW)
+    out = tmp_path / "from-command.md"
+    command = (
+        f"{sys.executable} -c \"import sys, pathlib; pathlib.Path('{out}').write_text(sys.stdin.read())\""
+    )
+    settings = Settings(
+        data_dir=tmp_path / "data",
+        notify=NotifySettings(brief_path=tmp_path / "notes/jb.md", command=command),
+    )
+    text, summary = brief(
+        conn, settings, ["score: 1 scored"], report.follow_ups, stopped="score: limit", now=NOW
+    )
+    assert "## This run\n- score: 1 scored" in text and "**Stopped early:** score: limit" in text
+    assert f"- {due} Company 2 — Engineer 2: sent 15 days ago" in text
+    assert summary == "stopped early; 1 to follow up"
+    assert "## Model calls today" not in text
+    assert send(settings, text, summary) == []
+    assert (tmp_path / "notes/jb.md").read_text() == text and out.read_text() == text
+
+
+def test_brief_counts_model_calls_per_stage(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    day = NOW.astimezone().date().isoformat()
+    repo.quota_add(conn, day, "score", "claude")
+    repo.quota_add(conn, day, "score", "claude")
+    repo.quota_add(conn, day, "draft", "claude", limit_hit=True)
+    text, _ = brief(conn, Settings(data_dir=tmp_path), now=NOW)
+    assert "- draft: 1/20 (subscription limit hit)\n- score: 2/80" in text
+
+
+def test_a_failing_channel_is_reported_not_raised(tmp_path: Path) -> None:
+    settings = Settings(
+        data_dir=tmp_path, notify=NotifySettings(command=f"{sys.executable} -c 'raise SystemExit(3)'")
+    )
+    problems = send(settings, "# brief\n", "nothing")
+    assert problems and "exited 3" in problems[0]
+    assert (tmp_path / "brief.md").exists()
+
+
+# ── schedule ─────────────────────────────────────────────────────────────────
+
+
+def test_the_launchd_job_avoids_v1s_traps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", "/Users/me/.local/bin:/opt/homebrew/bin:/usr/bin:/bin")
+    job = schedule.job_for(["discover", "score"], 8, 30, tmp_path / "data")
+    spec = plistlib.loads(schedule.plist(job))
+    assert spec["ProgramArguments"][:3] == [str(Path(sys.executable).resolve()), "-m", "jobbot"]
+    assert spec["ProgramArguments"][3:] == ["run", "discover", "score"]
+    assert ".venv" not in spec["ProgramArguments"][0]  # the real interpreter, not the project's link to it
+    env = spec["EnvironmentVariables"]
+    assert env["PATH"].startswith("/Users/me/.local/bin") and env["JOBBOT_DATA_DIR"] == str(
+        (tmp_path / "data").resolve()
+    )
+    assert "site-packages" in env["PYTHONPATH"]
+    assert spec["StandardOutPath"].endswith("Library/Logs/jobbot/run.log")
+    assert spec["StartCalendarInterval"] == {"Hour": 8, "Minute": 30}
+    assert "30 8 * * *" in schedule.cron_line(job)
+
+
+def test_guarded_folders_are_named(tmp_path: Path) -> None:
+    job = schedule.job_for([], 8, 0, Path.home() / "Documents" / "jobbot-data")
+    assert Path.home() / "Documents" / "jobbot-data" in schedule.guarded(job)
+
+
+def test_install_writes_the_agent_and_loads_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    calls: list[tuple[str, ...]] = []
+
+    def launchctl(*args: str):  # noqa: ANN202
+        calls.append(args)
+        return type("Done", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+
+    monkeypatch.setattr(schedule, "_launchctl", launchctl)
+    target = schedule.install(schedule.job_for([], 7, 0, tmp_path / "data"))
+    assert target == tmp_path / "Library/LaunchAgents/com.jobbot.run.plist" and target.exists()
+    assert calls[-1][0] == "bootstrap"
+    assert schedule.remove() and not target.exists()
+
+
+# ── CLI ──────────────────────────────────────────────────────────────────────
+
+
+def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> None:
+    assert runner.invoke(app, ["init"]).exit_code == 0
+    assert runner.invoke(app, ["run", "bogus"]).exit_code == 1
+    result = runner.invoke(app, ["run", "track"])
+    assert result.exit_code == 0, result.output
+    assert "track: 0 to follow up, 0 marked ghosted" in result.output and "nothing waiting" in result.output
+    assert "# jobbot" in (tmp_path / "data" / "brief.md").read_text()
+    conn = connect(tmp_path / "data" / "jobbot.db")
+    app_id = sent(conn, 1, 1)
+    conn.commit()
+    conn.close()
+    result = runner.invoke(app, ["track", "--replied", str(app_id)])
+    assert f"{app_id} -> replied" in result.output
+    result = runner.invoke(app, ["stats"])
+    assert "sent    1  answered   1 (100%)" in result.output
+
+
+def test_skills_are_linked(config_dir: Path, tmp_path: Path) -> None:
+    result = runner.invoke(app, ["install-skills", "--target", str(tmp_path / "skills")])
+    assert result.exit_code == 0, result.output
+    linked = sorted(p.name for p in (tmp_path / "skills").iterdir())
+    assert linked == ["jobbot", "jobbot-add", "jobbot-facts", "jobbot-plugin"]
+    assert all((tmp_path / "skills" / name / "SKILL.md").is_file() for name in linked)
+    assert "kept" in runner.invoke(app, ["install-skills", "--target", str(tmp_path / "skills")]).output

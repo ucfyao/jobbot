@@ -363,6 +363,14 @@ def quota_used(conn: sqlite3.Connection, day: str, stage: str | None = None) -> 
     return {"calls": calls, "turns": turns, "limit_hit": hit}
 
 
+def calls_by_stage(conn: sqlite3.Connection, day: str) -> dict[str, tuple[int, bool]]:
+    """Each stage's calls on `day`, and whether one of them hit the subscription limit."""
+    rows = conn.execute(
+        "SELECT stage, SUM(calls), MAX(limit_hit) FROM quota_ledger WHERE day = ? GROUP BY stage", (day,)
+    )
+    return {stage: (int(calls), bool(hit)) for stage, calls, hit in rows}
+
+
 # ── Companies ────────────────────────────────────────────────────────────────
 
 

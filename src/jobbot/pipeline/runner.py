@@ -1,0 +1,157 @@
+"""`jobbot run`: pipeline stages in order, one after another (ApplyPilot pipeline.py, sequential mode).
+
+Stages are put in STAGE_ORDER whatever order they are named in. A stage that fails is recorded and the
+next one runs, as in ApplyPilot. When a stage stops on the daily quota or the subscription limit, the
+remaining stages that call the model are skipped for the day (design §6.4); track still runs. Applying
+is not a stage here: it needs the person (or `jobbot apply`), so it is never scheduled.
+"""
+
+from __future__ import annotations
+
+import logging
+import sqlite3
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+
+from jobbot.settings import Settings
+
+log = logging.getLogger(__name__)
+
+STAGE_ORDER = ("discover", "enrich", "score", "draft", "cover", "track")
+DEFAULT_STAGES = ("discover", "enrich", "score", "draft", "track")
+USES_MODEL = frozenset({"enrich", "score", "draft", "cover"})
+
+
+@dataclass
+class StageResult:
+    name: str
+    summary: str = ""
+    errors: list[str] = field(default_factory=list)
+    stopped: str = ""  # the quota or subscription limit ended it
+    skipped: bool = False
+    data: object = None  # the stage's own report
+
+
+@dataclass
+class RunReport:
+    stages: list[StageResult] = field(default_factory=list)
+    stopped: str = ""
+
+    def lines(self) -> list[str]:
+        out = []
+        for stage in self.stages:
+            text = "skipped (limit reached)" if stage.skipped else stage.summary
+            out.append(f"{stage.name}: {text}" + (f" — {len(stage.errors)} errors" if stage.errors else ""))
+        return out
+
+
+StageFn = Callable[[], Awaitable[StageResult]]
+
+
+class UnknownStage(ValueError):
+    pass
+
+
+def resolve(names: Sequence[str] | None) -> list[str]:
+    """The named stages in pipeline order; none named means the default set, `all` every stage."""
+    if not names:
+        return list(DEFAULT_STAGES)
+    if "all" in names:
+        return list(STAGE_ORDER)
+    unknown = [name for name in names if name not in STAGE_ORDER]
+    if unknown:
+        raise UnknownStage(
+            f"unknown stage(s) {', '.join(unknown)}; choose from {', '.join(STAGE_ORDER)}, all"
+        )
+    return [name for name in STAGE_ORDER if name in names]
+
+
+async def run(names: Sequence[str], stages: Mapping[str, StageFn]) -> RunReport:
+    report = RunReport()
+    for name in names:
+        if report.stopped and name in USES_MODEL:
+            report.stages.append(StageResult(name, skipped=True))
+            continue
+        try:
+            result = await stages[name]()
+        except Exception as error:  # one stage failing must not lose the rest of the run
+            log.exception("stage %s failed", name)
+            result = StageResult(name, summary="failed", errors=[f"{type(error).__name__}: {error}"])
+        report.stages.append(result)
+        if result.stopped and not report.stopped:
+            report.stopped = f"{name}: {result.stopped}"
+    return report
+
+
+def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, StageFn]:
+    """Each stage wired as its CLI command wires it."""
+    from jobbot.browser.render import render_page
+    from jobbot.facts.profile import load_material
+    from jobbot.llm.client import LLM
+    from jobbot.pipeline import cover, discover, draft, enrich, score, track
+    from jobbot.settings import load_employers
+    from jobbot.sources.common import Http
+    from jobbot.sources.registry import build_sources
+
+    llm = LLM(settings, conn)
+
+    async def run_discover() -> StageResult:
+        async with Http() as http:
+            sources, notes = build_sources(
+                settings,
+                load_employers(),
+                http,
+                llm=llm,
+                skip_company=lambda company: discover.company_known(conn, company),
+            )
+            got = await discover.discover(conn, sources, settings.search)
+        errors = [f"{s.name}: {e}" for s in got.sources for e in s.errors]
+        summary = f"{got.new} new postings" + (f" (note: {'; '.join(notes)})" if notes else "")
+        return StageResult("discover", summary, errors=errors, data=got)
+
+    async def run_enrich() -> StageResult:
+        async with Http() as http:
+            got = await enrich.enrich(conn, http, render=render_page, llm=llm)
+        return StageResult("enrich", f"{got.enriched} of {got.checked} enriched", got.errors, data=got)
+
+    async def run_score() -> StageResult:
+        got = await score.score(conn, llm, load_material(), settings.gate)
+        return StageResult(
+            "score", f"{got.scored} scored, {got.gated_out} gated out", got.errors, got.stopped, data=got
+        )
+
+    async def run_draft() -> StageResult:
+        got = await draft.draft(
+            conn,
+            llm,
+            load_material(),
+            settings.draft,
+            settings.data.output,
+            limit=settings.gate.max_drafts_per_run,
+        )
+        return StageResult(
+            "draft",
+            f"{got.drafted} drafted, {got.flagged} with risk flags",
+            got.errors,
+            got.stopped,
+            data=got,
+        )
+
+    async def run_cover() -> StageResult:
+        got = await cover.cover(conn, llm, load_material(), settings.draft)
+        return StageResult("cover", f"{got.written} cover letters", got.errors, got.stopped, data=got)
+
+    async def run_track() -> StageResult:
+        got = track.track(conn, settings.track)
+        return StageResult(
+            "track", f"{len(got.follow_ups)} to follow up, {got.ghosted} marked ghosted", data=got
+        )
+
+    return {
+        "discover": run_discover,
+        "enrich": run_enrich,
+        "score": run_score,
+        "draft": run_draft,
+        "cover": run_cover,
+        "track": run_track,
+    }

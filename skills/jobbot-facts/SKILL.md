@@ -1,0 +1,32 @@
+---
+name: jobbot-facts
+description: Maintain the facts jobbot writes CVs from — config/profile.yaml (contact, work rights, availability, skills boundary, what a CV must keep), the master CVs in config/masters/, answers.yaml (fixed form answers) and preferences.md. Triggers: "update my profile", "add a skill/certification/job to my CV facts", "change my notice period / visa status / salary answer", "my masters disagree", "jobbot master warnings".
+---
+
+# jobbot-facts — the source of truth for every CV and form
+
+```bash
+JOBBOT_HOME="$(cd "$(readlink -f ~/.claude/skills/jobbot-facts)/../.." && pwd)"
+CONFIG="${JOBBOT_CONFIG_DIR:-$JOBBOT_HOME/config}"
+```
+
+| File | Holds |
+|---|---|
+| `$CONFIG/profile.yaml` | contact details, work authorization, availability, education level, `skills_boundary` (the only skills a tailored CV may list), `resume_facts` (companies, schools, titles a CV must keep) |
+| `$CONFIG/masters/*.md` | one master CV per direction; every experience, metric and date in a tailored CV comes from one of them |
+| `$CONFIG/answers.yaml` | fixed answers to form questions (`match` keywords → `answer`; `sensitive: true` ones are never inferred), optional `account_password` for ATS accounts |
+| `$CONFIG/preferences.md` | what the person wants and avoids, used when scoring |
+
+Rules:
+- Only the person supplies facts. Write what they say; never add a metric, date, employer, title or
+  certification they did not give. Ask when something is unclear.
+- A change to a fact goes into every master that states it, the same way. jobbot prints
+  "masters disagree" warnings before score/draft; fix the master or profile.yaml as the person decides —
+  do not pick for them.
+- A skill the person can pick up for a job may be listed in a tailored CV, but only a skill in a master
+  counts as experience. Add a skill to `skills_boundary` only when the person asks.
+- Keep `answers.yaml` honest: salary, visa and sponsorship answers come from the person.
+- Show the diff and get a yes before saving. The config folder is the person's private data: never
+  commit it or send it anywhere.
+
+The "masters disagree" warnings show again on the next `jobbot run`, score or draft if anything still differs.
