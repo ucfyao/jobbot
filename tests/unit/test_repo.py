@@ -134,13 +134,13 @@ def test_evaluations_keep_history(conn: sqlite3.Connection, raw_job: RawJob) -> 
                 score=score,
                 ghost_risk=GhostRisk.LOW,
                 reasons=["fit"],
-                fact_ids=["exp.acme.b1"],
+                master="fullstack",
                 provider="fake",
                 prompt_version="score@1",
             ),
         )
     latest = repo.latest_evaluation(conn, job.id)
-    assert latest is not None and latest.score == 82 and latest.fact_ids == ["exp.acme.b1"]
+    assert latest is not None and latest.score == 82 and latest.master == "fullstack"
 
 
 def test_apply_runs_and_answers(conn: sqlite3.Connection, raw_job: RawJob) -> None:

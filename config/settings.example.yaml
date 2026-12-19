@@ -35,6 +35,11 @@ gate:
   match_threshold: 70
   max_drafts_per_run: 15
   drop_high_ghost_risk: true
+  # baseline_master: fullstack   # the master CV that stands for you when scoring (default: the first)
+
+draft:
+  validation_mode: normal   # strict | normal | lenient (ApplyPilot validator; lenient skips the judge)
+  max_retries: 3
 
 providers:
   default: claude       # claude | codex (both use your subscription)
@@ -44,12 +49,13 @@ providers:
   stages:
     score: {model: sonnet}
     draft: {model: opus}
+    judge: {model: sonnet}
     cover: {model: sonnet}
     answer: {model: sonnet}
     apply: {model: sonnet}
 
 quota:
-  daily_calls: {enrich: 50, score: 80, draft: 20, cover: 20, answer: 60, apply: 15}
+  daily_calls: {enrich: 50, score: 80, draft: 20, judge: 30, cover: 20, answer: 60, apply: 15}
   agent_max_steps: 60   # browser tool calls per form, enforced by the MCP guard
 
 submit:

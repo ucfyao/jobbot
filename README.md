@@ -8,10 +8,14 @@ facts, and fill applications, sending each only after you confirm.
 ```bash
 uv sync
 uv run jobbot init        # creates config/*.yaml from the examples, and the database
+uv run playwright install chromium   # headless browser for reading pages and printing PDFs
 ```
 
-Edit `config/settings.yaml` (searches, platforms, thresholds) and `config/facts.yaml` (the only things
-a CV or answer may claim). Personal config and runtime data are git-ignored.
+Edit `config/settings.yaml` (searches, platforms, thresholds), `config/profile.yaml` (contact details,
+work rights, the skills a CV may list, the names and numbers it must keep), `config/preferences.md`
+(what jobs you want) and put your master CVs in `config/masters/*.md`. Personal config and runtime data
+are git-ignored. When masters disagree with each other or with the profile, `score` and `draft` say so:
+fixing them is up to you.
 
 Model calls go through your claude or codex CLI subscription; no API key is needed.
 
@@ -22,9 +26,10 @@ Model calls go through your claude or codex CLI subscription; no API key is need
 | `jobbot status` | Applications per status |
 | `jobbot discover` | Find postings on every enabled platform |
 | `jobbot enrich` | Full descriptions, apply links, ATS detection, closed postings |
-| `jobbot score` | Score and gate jobs |
-| `jobbot draft` | Tailor CVs from your facts |
-| `jobbot review` | Mark drafts ready or skipped |
+| `jobbot score` | Score and gate jobs, pick a master CV per job |
+| `jobbot draft` | Tailor the chosen master to each job, validate it, check it for fabrication, print a PDF |
+| `jobbot review` | List drafts; `--ready` / `--skip` them (ready ones get a cover letter) |
+| `jobbot cover` | Cover letters for ready applications that have none |
 | `jobbot apply` | Fill ready applications; send after confirmation (`--dry-run` by default) |
 | `jobbot run` | Run stages in order |
 | `jobbot add` | Add a posting by hand |

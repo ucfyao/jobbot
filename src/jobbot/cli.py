@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, NoReturn
 
@@ -16,12 +17,14 @@ from jobbot.domain.models import RawJob, Status
 from jobbot.settings import ConfigError, Employers, Settings, load_employers, load_settings
 
 if TYPE_CHECKING:
+    from jobbot.facts.profile import Material
     from jobbot.pipeline.discover import DiscoverReport
     from jobbot.pipeline.enrich import EnrichReport
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Personal job-search automation.")
 
-CONFIG_FILES = ("settings", "facts", "answers", "employers", "sites")
+CONFIG_FILES = ("settings", "profile", "answers", "employers", "sites")
+TEXT_FILES = ("preferences", "cover_template")
 
 
 def _settings() -> Settings:
@@ -41,7 +44,7 @@ def _todo(step: int) -> NoReturn:
 def init(
     config_dir: Annotated[Path | None, typer.Option(help="Where to write config files.")] = None,
 ) -> None:
-    """Create config/*.yaml from the examples (existing files are kept) and the database."""
+    """Create config files from the examples (existing files are kept) and the database."""
     folder = config_dir or paths.config_dir()
     folder.mkdir(parents=True, exist_ok=True)
     for name in CONFIG_FILES:
@@ -54,6 +57,15 @@ def init(
             typer.echo(f"created {target}")
         else:
             typer.secho(f"missing example {example}", fg=typer.colors.YELLOW)
+    for name in TEXT_FILES:
+        target, example = folder / f"{name}.md", folder / f"{name}.example.md"
+        if not target.exists() and example.exists():
+            shutil.copyfile(example, target)
+            typer.echo(f"created {target}")
+    masters = folder / "masters"
+    if not masters.exists() and (folder / "masters.example").is_dir():
+        shutil.copytree(folder / "masters.example", masters)
+        typer.echo(f"created {masters}/ (replace the example with your own master CVs)")
     settings = load_settings(folder)
     settings.data.ensure()
     connect(settings.data.db).close()
@@ -163,22 +175,123 @@ def enrich(
         typer.secho(f"  ! {error}", fg=typer.colors.RED)
 
 
-@app.command()
-def score() -> None:
-    """Score discovered jobs and gate out weak or suspicious ones."""
-    _todo(5)
+def _material() -> Material:
+    from jobbot.facts.profile import load_material, master_warnings
+
+    try:
+        material = load_material()
+    except ConfigError as error:
+        typer.secho(str(error), fg=typer.colors.RED, err=True)
+        raise typer.Exit(1) from error
+    for warning in master_warnings(material):
+        typer.secho(
+            f"  ? {warning} (masters disagree: fix the master or profile.yaml)", fg=typer.colors.YELLOW
+        )
+    return material
+
+
+def _problems(errors: list[str], stopped: str) -> None:
+    for error in errors:
+        typer.secho(f"  ! {error}", fg=typer.colors.RED)
+    if stopped:
+        typer.secho(f"stopped: {stopped}", fg=typer.colors.YELLOW)
 
 
 @app.command()
-def draft() -> None:
-    """Tailor a CV from your facts for every scored job."""
-    _todo(5)
+def score(limit: Annotated[int, typer.Option(help="At most this many jobs.")] = 100) -> None:
+    """Score discovered jobs, pick a master CV for each, and gate out weak or suspicious ones."""
+    from jobbot.llm.client import LLM
+    from jobbot.pipeline.score import score as run_score
+
+    settings = _settings()
+    material = _material()
+    conn = connect(settings.data.db)
+    report = asyncio.run(run_score(conn, LLM(settings, conn), material, settings.gate, limit=limit))
+    conn.close()
+    typer.echo(f"scored {report.scored}  gated out {report.gated_out}")
+    _problems(report.errors, report.stopped)
 
 
 @app.command()
-def review() -> None:
-    """List drafted applications and mark them ready or skipped."""
-    _todo(5)
+def draft(
+    limit: Annotated[int | None, typer.Option(help="Default: gate.max_drafts_per_run.")] = None,
+) -> None:
+    """Tailor a CV from the chosen master for every scored job (validated, then checked for fabrication)."""
+    from jobbot.llm.client import LLM
+    from jobbot.pipeline.draft import draft as run_draft
+
+    settings = _settings()
+    material = _material()
+    settings.data.ensure()
+    conn = connect(settings.data.db)
+    report = asyncio.run(
+        run_draft(
+            conn,
+            LLM(settings, conn),
+            material,
+            settings.draft,
+            settings.data.output,
+            limit=limit or settings.gate.max_drafts_per_run,
+        )
+    )
+    conn.close()
+    typer.echo(f"drafted {report.drafted}  with risk flags {report.flagged}")
+    _problems(report.errors, report.stopped)
+
+
+def _write_covers(settings: Settings, conn: sqlite3.Connection) -> None:
+    from jobbot.llm.client import LLM
+    from jobbot.pipeline.cover import cover as run_cover
+
+    report = asyncio.run(run_cover(conn, LLM(settings, conn), _material(), settings.draft))
+    typer.echo(f"cover letters {report.written}  with risk flags {report.flagged}")
+    _problems(report.errors, report.stopped)
+
+
+@app.command()
+def review(
+    ready: Annotated[list[int] | None, typer.Option("--ready", help="Application id to mark ready.")] = None,
+    skip: Annotated[list[int] | None, typer.Option("--skip", help="Application id to skip.")] = None,
+) -> None:
+    """List drafted applications; --ready / --skip move them on. Ready ones get a cover letter (v1)."""
+    from jobbot.db import repo
+    from jobbot.domain.models import Actor
+    from jobbot.domain.state import InvalidTransition
+
+    settings = _settings()
+    conn = connect(settings.data.db)
+    moves = [(app_id, Status.READY) for app_id in ready or []] + [
+        (app_id, Status.SKIPPED) for app_id in skip or []
+    ]
+    for app_id, target in moves:
+        try:
+            repo.transition(conn, app_id, target, actor=Actor.HUMAN)
+            typer.echo(f"{app_id} -> {target}")
+        except (InvalidTransition, KeyError) as error:
+            typer.secho(f"{app_id}: {error}", fg=typer.colors.RED)
+    if any(target == Status.READY for _, target in moves):
+        _write_covers(settings, conn)
+    if not moves:
+        for app in repo.list_applications(conn, [Status.DRAFTED]):
+            job = repo.get_job(conn, app.job_id)
+            evaluation = repo.latest_evaluation(conn, app.job_id)
+            if job is None:
+                continue
+            score_text = f"{evaluation.score:>3}" if evaluation else "  -"
+            typer.echo(f"{app.id:>5}  {score_text}  {job.company} — {job.title}")
+            typer.echo(f"       {app.cv_path}")
+            for flag in app.risk_flags:
+                typer.secho(f"       ! {flag}", fg=typer.colors.YELLOW)
+    conn.close()
+
+
+@app.command()
+def cover() -> None:
+    """Write cover letters for ready applications that have none (review --ready does it too)."""
+    settings = _settings()
+    conn = connect(settings.data.db)
+    _write_covers(settings, conn)
+    conn.close()
 
 
 @app.command("apply")

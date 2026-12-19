@@ -1,0 +1,110 @@
+"""Cover: a cover letter for each application that has become ready (v1 cover.py).
+
+Only ready applications get one: most drafts are never sent, so writing letters at draft time would be
+wasted calls (v1's reason for moving it). The letter is grounded in the tailored CV, normalized to a
+greeting + body + sign-off, checked by ApplyPilot's cover letter validator, and printed to cover.pdf.
+Validator problems go to the application's risk flags; the letter is kept for review.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from jobbot.db import repo
+from jobbot.domain.models import Job
+from jobbot.facts.profile import Material
+from jobbot.facts.validate import sanitize_text, validate_cover_letter
+from jobbot.llm import prompts
+from jobbot.llm.client import LLM
+from jobbot.llm.provider import ProviderError, UsageLimitError
+from jobbot.llm.quota import QuotaExceeded
+from jobbot.pipeline.draft import PdfRenderer
+from jobbot.render.pdf import build_cover_html, render_pdf
+from jobbot.settings import DraftSettings
+
+STAGE = "cover"
+SIGN_OFFS = {"kind regards,", "regards,", "sincerely,", "best regards,"}
+
+
+@dataclass
+class CoverReport:
+    written: int = 0
+    flagged: int = 0
+    errors: list[str] = field(default_factory=list)
+    stopped: str = ""
+
+
+def normalize_cover(cover: str, name: str) -> str:
+    """v1 `normalize_cover_format`: keep the greeting and body, then the standard sign-off."""
+    lines = cover.strip().splitlines()
+    greeting = next((i for i, line in enumerate(lines) if line.startswith(("Dear ", "Hi "))), 0)
+    body = lines[greeting:]
+    signoff = next((i for i, line in enumerate(body) if line.strip().casefold() in SIGN_OFFS), None)
+    if signoff is not None:
+        body = body[:signoff]
+    else:
+        while body and any(token in body[-1].casefold() for token in ("@", "github", "linkedin")):
+            body.pop()
+        if body and body[-1].strip().casefold() == name.casefold():
+            body.pop()
+    return sanitize_text("\n".join(body)) + f"\n\nKind regards,\n{name}"
+
+
+def cover_prompt(job: Job, material: Material, cv_text: str) -> tuple[str, str]:
+    template = material.cover_template
+    block = (
+        f"\n=== Cover letter template (follow its structure + rules + sign-off EXACTLY) ===\n{template}\n"
+        if template
+        else ""
+    )
+    name = material.profile.personal.full_name
+    prompt = prompts.load("cover").render(
+        template=block,
+        company=job.company,
+        title=job.title,
+        description=job.description[:3500],
+        cv=cv_text[:4000],
+    )
+    return prompt, prompts.load("cover_system").render(name=name)
+
+
+async def cover(
+    conn: sqlite3.Connection,
+    llm: LLM,
+    material: Material,
+    cfg: DraftSettings,
+    *,
+    render: PdfRenderer | None = None,
+    limit: int = 20,
+) -> CoverReport:
+    to_pdf = render or render_pdf
+    report = CoverReport()
+    name = material.profile.personal.full_name
+    for app in repo.pending(conn, repo.Stage.COVER, limit):
+        job = repo.get_job(conn, app.job_id)
+        if job is None or app.cv_path is None:
+            continue
+        cv_text_file = Path(app.cv_path).with_name("cv.txt")
+        cv_text = cv_text_file.read_text(encoding="utf-8") if cv_text_file.is_file() else ""
+        prompt, system = cover_prompt(job, material, cv_text)
+        try:
+            letter = normalize_cover(await llm.complete_text(STAGE, prompt, system=system), name)
+        except (UsageLimitError, QuotaExceeded) as error:
+            report.stopped = str(error)
+            break
+        except ProviderError as error:
+            report.errors.append(f"{job.company} — {job.title}: {error}")
+            continue
+        folder = Path(app.cv_path).parent
+        (folder / "cover.txt").write_text(letter, encoding="utf-8")
+        pdf = await to_pdf(build_cover_html(letter), folder / "cover.pdf")
+        validation = validate_cover_letter(letter, cfg.validation_mode)
+        flags = [*app.risk_flags, *(f"cover: {p}" for p in (*validation.errors, *validation.warnings))]
+        if "[TODO" in letter:
+            flags.append("cover: has [TODO] placeholders to fill in")
+        repo.update_application(conn, app.id, cover_path=pdf, risk_flags=flags)
+        report.written += 1
+        report.flagged += len(flags) > len(app.risk_flags)
+    return report
