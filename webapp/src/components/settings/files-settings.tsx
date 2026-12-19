@@ -34,13 +34,18 @@ const ABOUT: Record<string, string> = {
 const label = (name: string) => name.replace(/^masters\//, '')
 
 interface Props {
+  name: string // the open file, kept by the app so other pages can open one
+  onName: (name: string) => void
   files: ConfigFileInfo[]
   onSaved: () => void
 }
 
-export function FilesSettings({ files, onSaved }: Props) {
+export function FilesSettings({ files, onSaved, name: requested, onName: setName }: Props) {
+  // "masters/" opens the first master CV; a name that is not a config file falls back to the profile.
+  const name = files.some((f) => f.name === requested)
+    ? requested
+    : (files.find((f) => f.name.startsWith(requested))?.name ?? 'profile.yaml')
   const { resolvedTheme } = useTheme()
-  const [name, setName] = useState('profile.yaml')
   const [saved, setSaved] = useState<string | null>(null) // text on disk; null while loading
   const [text, setText] = useState('')
   const [saving, setSaving] = useState(false)

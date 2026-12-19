@@ -4,6 +4,7 @@ import type {
   AddJob,
   Answer,
   ScheduleView,
+  SetupView,
   ConfigSaved,
   ConfigText,
   ConfigView,
@@ -89,3 +90,4 @@ export const startLogin = (platform: string) => post<TaskState>(`/api/accounts/$
 export const getSchedule = () => request<ScheduleView>('/api/schedule')
 export const installSchedule = (at: string, stages: string[]) => post<ScheduleView>('/api/schedule', { at, stages }, 'PUT')
 export const removeSchedule = () => request<ScheduleView>('/api/schedule', { method: 'DELETE' })
+export const getSetup = () => request<SetupView>('/api/setup')

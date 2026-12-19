@@ -85,6 +85,12 @@ def status() -> None:
             typer.echo(f"{item:<{width}}  {counts[item]}")
 
 
+def _config_errors() -> list[str]:
+    from jobbot.server.config import ConfigDir
+
+    return ConfigDir(paths.config_dir()).review().errors
+
+
 def _employers() -> Employers:
     try:
         return load_employers()
@@ -369,6 +375,16 @@ def run(
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(1) from error
     settings = _settings()
+    if errors := _config_errors():
+        # Stop before any stage rather than half way; the brief says why (a scheduled run has no terminal).
+        from jobbot.notify import send
+
+        text = "# jobbot: run not started\n\nFix the config first (`jobbot config check`):\n\n"
+        text += "".join(f"- {error}\n" for error in errors)
+        send(settings, text, "jobbot did not run: fix the config")
+        for error in errors:
+            typer.secho(f"✗ {error}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
     settings.data.ensure()
     conn = connect(settings.data.db)
     report = asyncio.run(run_stages(names, build_stages(settings, conn)))

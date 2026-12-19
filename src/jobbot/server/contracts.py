@@ -223,3 +223,18 @@ class ScheduleView(BaseModel):
 class ScheduleRequest(BaseModel):
     at: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     stages: list[str] = Field(default_factory=list)
+
+
+# ── Setup checklist ──────────────────────────────────────────────────────────
+
+
+class SetupItem(BaseModel):
+    id: Literal["profile", "masters", "searches", "first_run", "linkedin", "schedule"]
+    done: bool
+    optional: bool = False
+    detail: str = ""  # why it is not done
+
+
+class SetupView(BaseModel):
+    errors: list[str]  # config that would make the next run fail
+    items: list[SetupItem]

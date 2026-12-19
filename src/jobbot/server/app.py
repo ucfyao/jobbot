@@ -54,6 +54,7 @@ from jobbot.server.contracts import (
     ScheduleRequest,
     ScheduleView,
     SectionSave,
+    SetupView,
     StatsView,
     TaskState,
 )
@@ -257,12 +258,14 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             names = resolve(body.stages or None)
         except UnknownStage as error:
             raise HTTPException(422, str(error)) from error
+        _ready(config)
         return _start(tasks, "run", "run " + " ".join(names), _stages_work(settings, names, brief=True))
 
     @api.post("/api/apply")
     def start_apply(body: ApplyRequest) -> TaskState:
         from jobbot.facts.profile import load_material
 
+        _ready(config)
         try:
             material = load_material()
         except ConfigError as error:
@@ -404,6 +407,13 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         schedule.remove()
         return _schedule_view(settings)
 
+    @api.get("/api/setup")
+    def setup() -> SetupView:
+        from jobbot.server.setup import setup_view
+
+        with db() as conn:
+            return setup_view(settings, config, conn)
+
     # ── Settings ─────────────────────────────────────────────────────────────
 
     @api.get("/api/config")
@@ -508,6 +518,17 @@ def _saved(config: ConfigDir, name: str) -> ConfigSaved:
         except (ConfigError, ValueError) as error:
             warnings = [str(error)]
     return ConfigSaved(name=name, warnings=warnings)
+
+
+def _ready(config: ConfigDir) -> None:
+    """Refuse to start a run or an apply on config that would make it fail half way."""
+    errors = config.review().errors
+    if errors:
+        detail = {
+            "message": "Fix the config first: " + "; ".join(errors),
+            "errors": [{"loc": "", "message": e, "line": None} for e in errors],
+        }
+        raise HTTPException(422, detail)
 
 
 def _invalid(error: Invalid) -> HTTPException:

@@ -3,7 +3,6 @@ import { lazy, Suspense } from 'react'
 import { getConfig } from '@/api/client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { cn } from '@/lib/utils'
 import { AccountsSettings } from './accounts-settings'
@@ -14,9 +13,9 @@ import { SourcesSettings } from './sources-settings'
 // The editor (CodeMirror) loads only when the Files section opens.
 const FilesSettings = lazy(() => import('./files-settings').then((m) => ({ default: m.FilesSettings })))
 
-type Tab = 'search' | 'sources' | 'pipeline' | 'files' | 'accounts'
+export type SettingsTab = 'search' | 'sources' | 'pipeline' | 'files' | 'accounts'
 
-const TABS: { id: Tab; title: string; description: string; icon: React.ReactNode }[] = [
+const TABS: { id: SettingsTab; title: string; description: string; icon: React.ReactNode }[] = [
   { id: 'search', title: 'Search', description: 'What to look for, and what to leave out.', icon: <FilterIcon /> },
   { id: 'sources', title: 'Sources', description: 'Job sites, company boards and site rules.', icon: <GlobeIcon /> },
   { id: 'pipeline', title: 'Pipeline', description: 'Scoring threshold, tailoring, models and daily limits.', icon: <WorkflowIcon /> },
@@ -25,8 +24,15 @@ const TABS: { id: Tab; title: string; description: string; icon: React.ReactNode
 ]
 
 // Layout after shadcn-admin's settings (MIT): a section list on the left, the section on the right.
-export function SettingsPage({ busy }: { busy: boolean }) {
-  const [tab, setTab] = useLocalStorageState<Tab>('jobbot-settings-tab', 'search')
+interface Props {
+  busy: boolean
+  tab: SettingsTab
+  onTab: (tab: SettingsTab) => void
+  file: string // the file open in Files
+  onFile: (name: string) => void
+}
+
+export function SettingsPage({ busy, tab, onTab: setTab, file, onFile }: Props) {
   const config = useRefreshable(getConfig)
   const view = config.data
   const current = TABS.find((t) => t.id === tab) ?? TABS[0]
@@ -85,7 +91,7 @@ export function SettingsPage({ busy }: { busy: boolean }) {
         {tab === 'accounts' && <AccountsSettings busy={busy} />}
         {view && tab === 'files' && (
           <Suspense fallback={<Skeleton className="h-96" />}>
-            <FilesSettings files={view.files} onSaved={config.refresh} />
+            <FilesSettings files={view.files} onSaved={config.refresh} name={file} onName={onFile} />
           </Suspense>
         )}
       </div>
