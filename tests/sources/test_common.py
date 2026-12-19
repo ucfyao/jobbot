@@ -5,57 +5,44 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from jobbot.settings import SearchQuery
+from jobbot.settings import LocationFilters, SearchSettings
 from jobbot.sources.base import SourceError
-from jobbot.sources.common import (
-    excluded_title,
-    html_to_text,
-    location_matches,
-    parse_time,
-    title_matches,
-)
+from jobbot.sources.common import exclusion_reason, html_to_text, location_ok, parse_time
 from tests.sources.conftest import mock_http
 
-SYDNEY = SearchQuery(keywords="Full Stack Engineer", location="Sydney, New South Wales, Australia")
+SYDNEY = LocationFilters(accept_patterns=["Sydney", "NSW", "Australia"], reject_patterns=["Melbourne only"])
 
 
 @pytest.mark.parametrize(
-    ("title", "ok"),
+    ("location", "ok"),
     [
-        ("Senior Full-Stack Engineer", True),
-        ("Full Stack Software Engineer", True),
-        ("Backend Engineer", False),
+        ("Sydney, NSW", True),
+        ("Melbourne, Australia", True),  # accepted by "Australia", as ApplyPilot's substring rule does
+        ("Melbourne only, Australia", False),
+        ("Singapore", False),
+        ("US - Remote", True),  # remote always passes in ApplyPilot
+        ("", True),
     ],
 )
-def test_title_needs_every_keyword(title: str, ok: bool) -> None:
-    assert title_matches(SYDNEY.keywords, title) is ok
+def test_location_ok(location: str, ok: bool) -> None:
+    assert location_ok(location, SYDNEY) is ok
 
 
-@pytest.mark.parametrize(
-    ("location", "remote", "ok"),
-    [
-        ("Sydney, NSW", False, True),
-        ("Melbourne, Australia", False, False),
-        ("Remote - Australia", False, True),
-        ("Australia", True, True),
-        ("Remote", False, True),
-        ("US - Remote", True, False),
-        ("", False, True),
-    ],
-)
-def test_location_rules(location: str, remote: bool, ok: bool) -> None:
-    assert location_matches(SYDNEY, location, remote=remote) is ok
+def test_no_accept_patterns_means_no_location_filter() -> None:
+    assert location_ok("Singapore", LocationFilters())
 
 
-def test_remote_needs_the_query_to_allow_it() -> None:
-    onsite_only = SYDNEY.model_copy(update={"remote_ok": False})
-    assert not location_matches(onsite_only, "Remote - Australia")
-
-
-def test_excluded_title_matches_whole_words() -> None:
-    assert excluded_title("Graduate Software Engineer", ["graduate"])
-    assert excluded_title("Head of Engineering", ["head of"])
-    assert not excluded_title("Internal Tools Engineer", ["intern"])
+def test_exclusion_reason() -> None:
+    search = SearchSettings(
+        exclude_titles=["graduate"], exclude_companies=["Acme"], exclude_description_terms=["citizen"]
+    )
+    assert exclusion_reason("Graduate Engineer", "X", "", search) == "excluded title: graduate"
+    assert exclusion_reason("Engineer", "ACME Pty Ltd", "", search) == "excluded company: Acme"
+    assert (
+        exclusion_reason("Engineer", "X", "Australian citizens only", search)
+        == "excluded requirement: citizen"
+    )
+    assert exclusion_reason("Engineer", "X", "", search) is None
 
 
 def test_parse_time() -> None:
@@ -71,12 +58,10 @@ def test_html_to_text_keeps_structure() -> None:
     assert "## About" in text and "- Python" in text and "img" not in text
 
 
-async def test_http_retries_rate_limits_and_bot_checks() -> None:
-    replies = iter(
-        [httpx.Response(429), httpx.Response(200, text="CHALLENGE"), httpx.Response(200, text="ok")]
-    )
+async def test_http_retries_rate_limits_and_server_errors() -> None:
+    replies = iter([httpx.Response(429), httpx.Response(502), httpx.Response(200, text="ok")])
     http = mock_http(lambda _: next(replies))
-    assert await http.get_text("https://x.test", blocked=lambda t: t == "CHALLENGE") == "ok"
+    assert await http.get_text("https://x.test") == "ok"
 
 
 async def test_http_gives_up() -> None:

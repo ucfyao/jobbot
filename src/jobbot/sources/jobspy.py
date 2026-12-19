@@ -1,7 +1,7 @@
-"""Indeed (and other JobSpy boards) through python-jobspy (row mapping from ApplyPilot discovery/jobspy.py).
+"""Indeed through python-jobspy, as ApplyPilot does (row mapping from its discovery/jobspy.py).
 
 JobSpy is synchronous and pandas-based, so it runs in a worker thread. Indeed sometimes gives the
-employer's own apply link (`job_url_direct`), which saves enrich a step.
+employer's own apply link (`job_url_direct`). LinkedIn is searched by sources/linkedin.py (v1).
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from jobbot.sources.common import parse_time
 
 Scrape = Callable[..., Any]
 
-_PLATFORMS = {"indeed": Platform.INDEED, "glassdoor": Platform.GLASSDOOR}
+_PLATFORMS = {"indeed": Platform.INDEED, "linkedin": Platform.LINKEDIN, "glassdoor": Platform.GLASSDOOR}
 
 
 def _value(raw: object) -> str:
@@ -74,16 +74,16 @@ def _default_scrape(**kwargs: Any) -> Any:
 
 
 class JobSpySource:
-    name = "jobspy"
-
     def __init__(
         self,
         *,
+        name: str = "jobspy",
         sites: Iterable[str] = ("indeed",),
         country: str = "australia",
         max_age_days: int = 7,
         scrape: Scrape | None = None,
     ) -> None:
+        self.name = name
         self.sites = list(sites)
         self.country = country
         self.max_age_days = max_age_days
@@ -99,6 +99,7 @@ class JobSpySource:
             "country_indeed": self.country,
             "description_format": "markdown",
             "verbose": 0,
+            "fetch_description": "linkedin" in self.sites,  # LinkedIn lists no description otherwise
         }
         if self.max_age_days > 0:
             kwargs["hours_old"] = self.max_age_days * 24

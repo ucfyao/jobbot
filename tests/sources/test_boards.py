@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from jobbot.domain.models import Platform
-from jobbot.settings import Board, Employers, SearchQuery, WorkdayTenant
+from jobbot.settings import Board, Employers, LocationFilters, SearchQuery, WorkdayTenant
 from jobbot.sources.ats_boards import AtsBoardsSource, ashby_job, greenhouse_job, lever_job
 from jobbot.sources.base import SourceError
 from jobbot.sources.workday import WorkdaySource
@@ -65,20 +65,17 @@ class Boards:
         return httpx.Response(200, json=load("ats/ashby_lorikeet.json"))
 
 
-async def test_boards_are_fetched_once_and_matched_per_query() -> None:
+async def test_boards_are_fetched_once_and_matched_by_title() -> None:
     site = Boards()
     employers = Employers(greenhouse=["cultureamp"], lever=["gone"], ashby=["lorikeet"])  # type: ignore[list-item]
     source = AtsBoardsSource(mock_http(site), employers)
-    anywhere = SearchQuery(keywords="", location="")
-    everything = await source.search(anywhere, limit=100)
-    assert {job.platform for job in everything} == {Platform.GREENHOUSE, Platform.ASHBY}
-    sydney = await source.search(SearchQuery(keywords="pitch", location="Sydney, NSW, Australia"), limit=100)
-    assert [job.title for job in sydney] == ["Pitch us a role"]
-    us_remote = await source.search(
-        SearchQuery(keywords="recruiter", location="Sydney, NSW, Australia"), limit=9
-    )
-    assert us_remote == []
+    assert await source.search(SearchQuery(keywords="engineer"), limit=100) == []  # no engineers listed here
+    executives = await source.search(SearchQuery(keywords="Account Executive"), limit=100)
+    assert {job.title.strip() for job in executives} == {"Account Executive"}
+    success = await source.search(SearchQuery(keywords="customer success"), limit=100)
+    assert {job.title for job in success} == {"Director, Customer Success"} and len(success) == 3
     assert len(site.calls) == 3  # each board once, the failing one included
+
     assert source.warnings == ["lever board 'gone': HTTP 404 from https://api.lever.co/v0/postings/gone"]
 
 
@@ -102,9 +99,12 @@ def workday_site(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json=load("workday/reagroup_detail.json"))
 
 
+BRISBANE = LocationFilters(accept_patterns=["Brisbane"])
+
+
 async def test_workday_filters_by_location_then_fetches_details() -> None:
-    source = WorkdaySource(mock_http(workday_site), [REA])
-    jobs = await source.search(SearchQuery(keywords="manager", location="Brisbane, QLD, Australia"), limit=10)
+    source = WorkdaySource(mock_http(workday_site), [REA], locations=BRISBANE)
+    jobs = await source.search(SearchQuery(keywords="manager"), limit=10)
     assert len(jobs) == 1
     job = jobs[0]
     assert job.platform == Platform.WORKDAY and job.company == "REA Group"
@@ -115,10 +115,13 @@ async def test_workday_filters_by_location_then_fetches_details() -> None:
     assert len(job.description) > 500
 
 
-async def test_workday_reads_city_from_path_when_locations_are_hidden() -> None:
-    source = WorkdaySource(mock_http(workday_site), [REA])
-    jobs = await source.search(SearchQuery(keywords="manager", location="Sydney, NSW, Australia"), limit=10)
-    assert len(jobs) == 2  # "Sydney, NSW" and "2 Locations" (/job/Sydney-NSW/...)
+async def test_workday_hidden_locations_are_filtered_out() -> None:
+    # ApplyPilot reads only the list's location text: "2 Locations" matches no accept pattern
+    source = WorkdaySource(
+        mock_http(workday_site), [REA], locations=LocationFilters(accept_patterns=["Sydney"])
+    )
+    jobs = await source.search(SearchQuery(keywords="manager"), limit=10)
+    assert len(jobs) == 1  # "Sydney, NSW" passes; "2 Locations" does not
 
 
 async def test_workday_site_failure() -> None:
@@ -126,3 +129,10 @@ async def test_workday_site_failure() -> None:
     with pytest.raises(SourceError, match="every configured Workday site failed"):
         await source.search(SearchQuery(keywords="manager"), limit=5)
     assert "REA Group" in source.warnings[0]
+
+
+async def test_boards_filter_locations_before_the_limit() -> None:
+    austin = LocationFilters(accept_patterns=["Austin"])
+    source = AtsBoardsSource(mock_http(Boards()), Employers(greenhouse=["cultureamp"]), locations=austin)  # type: ignore[list-item]
+    jobs = await source.search(SearchQuery(keywords="customer success"), limit=1)
+    assert [job.location for job in jobs] == ["Austin TX"]  # the third posting, not the first two

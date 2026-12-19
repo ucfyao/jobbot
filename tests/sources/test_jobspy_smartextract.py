@@ -125,9 +125,10 @@ async def test_model_reads_pages_without_json_ld(conn: sqlite3.Connection, tmp_p
 
     source = SmartExtractSource([PAGE], llm, render=render)
     jobs = await source.search(QUERY, limit=10)
-    assert [job.url for job in jobs] == ["https://acme.example/j/1"]
+    assert [job.url for job in jobs] == ["https://acme.example/j/1"]  # titles holding "software engineer"
     assert jobs[0].extra["via"] == "smartextract@1"
-    await source.search(QUERY.model_copy(update={"keywords": "manager"}), limit=10)
+    managers = await source.search(QUERY.model_copy(update={"keywords": "manager"}), limit=10)
+    assert [job.title for job in managers] == ["Office Manager"]
     assert len(renders) == 1 and len(claude.calls) == 1  # one render and one call per page per run
     assert "Acme" in claude.calls[0].prompt
 

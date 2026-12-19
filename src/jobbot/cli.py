@@ -17,6 +17,7 @@ from jobbot.settings import ConfigError, Employers, Settings, load_employers, lo
 
 if TYPE_CHECKING:
     from jobbot.pipeline.discover import DiscoverReport
+    from jobbot.pipeline.enrich import EnrichReport
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Personal job-search automation.")
 
@@ -129,9 +130,37 @@ def discover(
 
 
 @app.command()
-def enrich() -> None:
-    """Fetch full descriptions and apply links; detect the ATS; mark closed postings."""
-    _todo(4)
+def enrich(
+    limit: Annotated[int, typer.Option(help="At most this many jobs.")] = 100,
+    browser: Annotated[
+        bool,
+        typer.Option(help="Open pages in a browser (as ApplyPilot does); --no-browser uses plain requests."),
+    ] = True,
+) -> None:
+    """Read the pages of jobs listed without a full description; identify the ATS from apply links."""
+    from jobbot.browser.render import render_page
+    from jobbot.llm.client import LLM
+    from jobbot.pipeline.enrich import enrich as run_enrich
+    from jobbot.sources.common import Http
+
+    settings = _settings()
+    settings.data.ensure()
+    conn = connect(settings.data.db)
+
+    async def go() -> EnrichReport:
+        async with Http() as http:
+            return await run_enrich(
+                conn, http, render=render_page if browser else None, llm=LLM(settings, conn), limit=limit
+            )
+
+    report = asyncio.run(go())
+    conn.close()
+    typer.echo(
+        f"checked {report.checked}  enriched {report.enriched}  pages read {report.pages_read}  "
+        f"still without description {report.no_description}"
+    )
+    for error in report.errors:
+        typer.secho(f"  ! {error}", fg=typer.colors.RED)
 
 
 @app.command()

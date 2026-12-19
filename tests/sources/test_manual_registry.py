@@ -108,7 +108,7 @@ def test_registry_follows_settings(tmp_path: Path) -> None:
     http = mock_http(handler)
     settings = Settings(data_dir=tmp_path, platforms=PlatformSettings(seek=True, smartextract=True))
     sources, notes = build_sources(settings, Employers(), http)
-    assert [source.name for source in sources] == ["linkedin", "jobspy"]
+    assert [source.name for source in sources] == ["linkedin", "indeed"]
     assert any(note.startswith("ats_boards") for note in notes)
     assert any(note.startswith("seek: not available") for note in notes)
 

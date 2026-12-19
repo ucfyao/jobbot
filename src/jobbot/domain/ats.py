@@ -46,11 +46,12 @@ def detect_ats(url: str | None) -> Ats:
 
 
 def initial_ats(raw: RawJob) -> Ats:
-    """The best guess at discovery time; enrich confirms it from the real apply link."""
+    """The best guess at discovery time. A LinkedIn external-apply job stays unknown: its page, read when
+    applying, leads to the employer's site."""
     if raw.platform in _PLATFORM_ATS:
         return _PLATFORM_ATS[raw.platform]
     if raw.platform == Platform.LINKEDIN and raw.extra.get("easy_apply"):
-        return Ats.EASY_APPLY
+        return Ats.EASY_APPLY  # v1: the guest page's apply button says so
     if raw.apply_url:
         return detect_ats(raw.apply_url)
     return Ats.UNKNOWN

@@ -13,25 +13,24 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup, Tag
 from pydantic import BaseModel
 
+from jobbot.browser.render import Render, render_page
 from jobbot.domain.models import Platform, RawJob
 from jobbot.llm import prompts
 from jobbot.llm.provider import ProviderError
 from jobbot.llm.quota import QuotaExceeded
-from jobbot.settings import CareerPage, SearchQuery
+from jobbot.settings import CareerPage, LocationFilters, SearchQuery
 from jobbot.sources.base import SourceError
-from jobbot.sources.common import html_to_text, matches, parse_time
+from jobbot.sources.common import html_to_text, location_ok, parse_time, title_matches
 
 if TYPE_CHECKING:
     from jobbot.llm.client import LLM
-
-Render = Callable[[str], Awaitable[str]]
 
 _KEEP_ATTRS = {"href", "id", "role", "aria-label", "data-id", "data-testid"}
 _DROP_TAGS = ["script", "style", "svg", "noscript", "iframe", "link", "meta", "head", "footer", "nav", "form"]
@@ -46,22 +45,6 @@ class ListedJob(BaseModel):
 
 class ListedJobs(BaseModel):
     jobs: list[ListedJob]
-
-
-async def render_page(url: str) -> str:
-    """The page's HTML after scripts ran (most career pages load postings with JavaScript)."""
-    from patchright.async_api import async_playwright
-
-    async with async_playwright() as driver:
-        browser = await driver.chromium.launch(headless=True)
-        try:
-            page = await browser.new_page()
-            await page.goto(url, wait_until="networkidle", timeout=45_000)
-            return await page.content()
-        except Exception as error:  # playwright raises its own error types for timeouts and crashes
-            raise SourceError(f"could not load {url}: {error}") from error
-        finally:
-            await browser.close()
 
 
 def _walk(node: Any) -> Iterator[dict]:
@@ -149,8 +132,16 @@ def clean_html(html: str, limit: int = MAX_HTML) -> str:
 class SmartExtractSource:
     name = "smartextract"
 
-    def __init__(self, pages: list[CareerPage], llm: LLM | None, *, render: Render = render_page) -> None:
+    def __init__(
+        self,
+        pages: list[CareerPage],
+        llm: LLM | None,
+        *,
+        render: Render = render_page,
+        locations: LocationFilters | None = None,
+    ) -> None:
         self.pages = pages
+        self.locations = locations or LocationFilters()
         self.llm = llm
         self.render = render
         self.warnings: list[str] = []
@@ -192,7 +183,13 @@ class SmartExtractSource:
         return self._read[page.url]
 
     async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+        """The page's postings whose titles hold the query's keywords as whole words (AIHawk's rule), in the
+        wanted locations: both before the limit."""
         found: list[RawJob] = []
         for page in self.pages:
-            found += [job for job in await self._page(page) if matches(query, job.title, job.location)]
+            found += [
+                job
+                for job in await self._page(page)
+                if title_matches(job.title, [query.keywords]) and location_ok(job.location, self.locations)
+            ]
         return found[:limit]

@@ -7,9 +7,9 @@ from typer.testing import CliRunner
 
 from jobbot.cli import app
 from jobbot.db import repo
-from jobbot.domain.models import Ats, Platform, RawJob
+from jobbot.domain.models import Platform, RawJob
 from jobbot.pipeline.discover import discover
-from jobbot.settings import SearchQuery, SearchSettings
+from jobbot.settings import LocationFilters, SearchQuery, SearchSettings
 from jobbot.sources.base import SourceError
 
 
@@ -44,23 +44,24 @@ class FakeSource:
 
 SEARCH = SearchSettings(
     queries=[SearchQuery(keywords="engineer"), SearchQuery(keywords="developer")],
-    exclude_title_words=["graduate"],
+    exclude_titles=["graduate"],
+    location=LocationFilters(accept_patterns=["Sydney"]),
 )
 
 
 async def test_stores_new_jobs_and_merges_duplicates_across_sources(conn: sqlite3.Connection) -> None:
-    linkedin = FakeSource("linkedin", {"engineer": [job("Software Engineer", easy_apply=True)]})
+    linkedin = FakeSource("linkedin", {"engineer": [job("Software Engineer")]})
     boards = FakeSource("ats_boards", {"engineer": [job("Software Engineer", platform=Platform.GREENHOUSE)]})
     report = await discover(conn, [linkedin, boards], SEARCH)  # type: ignore[list-item]
     assert (report.sources[0].new, report.sources[1].new, report.sources[1].known) == (1, 0, 1)
     stored = repo.list_applications(conn)
     assert len(stored) == 1
     the_job = repo.get_job(conn, stored[0].job_id)
-    assert the_job is not None and the_job.ats == Ats.EASY_APPLY
+    assert the_job is not None and the_job.platform == Platform.LINKEDIN  # the first source's record is kept
     assert len(repo.job_sources(conn, the_job.id)) == 2
 
 
-async def test_excluded_titles_and_known_companies_are_not_stored(conn: sqlite3.Connection) -> None:
+async def test_exclusions_locations_and_known_companies_are_not_stored(conn: sqlite3.Connection) -> None:
     repo.mark_company(conn, "Dropped Co", "gated_out")
     source = FakeSource(
         "linkedin",
@@ -68,13 +69,14 @@ async def test_excluded_titles_and_known_companies_are_not_stored(conn: sqlite3.
             "engineer": [
                 job("Graduate Engineer"),
                 job("Engineer", company="Dropped Co Pty Ltd"),
+                job("Engineer").model_copy(update={"location": "Singapore", "source_id": "sg"}),
                 job("Engineer"),
             ]
         },
     )
     report = await discover(conn, [source], SEARCH)  # type: ignore[list-item]
     item = report.sources[0]
-    assert (item.found, item.excluded, item.skipped_company, item.new) == (3, 1, 1, 1)
+    assert (item.found, item.excluded, item.skipped_company, item.new) == (4, 2, 1, 1)
 
 
 async def test_a_failing_query_does_not_stop_the_rest(conn: sqlite3.Connection) -> None:
