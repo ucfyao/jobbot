@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS evaluations (
     score          INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100),
     ghost_risk     TEXT    NOT NULL,
     reasons_json   TEXT    NOT NULL DEFAULT '[]',
-    fact_ids_json  TEXT    NOT NULL DEFAULT '[]',
+    master         TEXT    NOT NULL DEFAULT '',
     provider       TEXT    NOT NULL,
     prompt_version TEXT    NOT NULL,
     created_at     TEXT    NOT NULL

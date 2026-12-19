@@ -1,0 +1,35 @@
+# Who you are and what a tailored CV must keep (ApplyPilot's profile, as YAML).
+# Tailoring checks every CV against this file, so keep it in line with your master CVs:
+# jobbot warns when a master lacks a company or school listed here.
+
+personal:
+  full_name: "Alex Example"
+  email: "alex@example.com"
+  phone: "+61 400 000 000"
+  location: "Sydney, NSW"
+  linkedin_url: "https://www.linkedin.com/in/alex-example/"
+  github_url: "https://github.com/alex-example"
+  website_url: ""
+
+# Facts a posting's requirements may hinge on; scoring reads them.
+work_authorization:
+  status: "Australian permanent resident"
+  sponsorship_needed: "no"
+availability:
+  notice_period: "2 weeks"
+
+education_level: "Master of Information Technology"
+
+# The only skills a tailored CV may list. A watchlist of unrelated tools (Rust, Django, certifications...)
+# is rejected unless it is here.
+skills_boundary:
+  languages: [TypeScript, Python, SQL]
+  frameworks: [Next.js, React, FastAPI, Node.js]
+  cloud_and_devops: [AWS, Vercel, Docker, GitHub Actions]
+  databases: [PostgreSQL, Supabase, Redis]
+
+resume_facts:
+  preserved_companies: ["Acme Pty Ltd"]       # every tailored CV keeps each of these in its experience
+  preserved_projects: ["Demo Project"]
+  preserved_school: "Example University"
+  real_metrics: ["4,000 customers", "40%"]   # numbers that may never change

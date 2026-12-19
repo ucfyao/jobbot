@@ -7,7 +7,7 @@ import yaml
 from typer.testing import CliRunner
 
 from jobbot.cli import app
-from jobbot.domain.models import FactBank
+from jobbot.domain.models import CandidateProfile
 from jobbot.settings import ConfigError, Settings, load_settings
 
 runner = CliRunner()
@@ -23,10 +23,12 @@ def test_example_settings_parse(name: str) -> None:
     assert settings.submit.auto_submit is False
 
 
-def test_example_facts_parse() -> None:
-    bank = FactBank.model_validate(yaml.safe_load((REPO_CONFIG / "facts.example.yaml").read_text()))
-    ids = [item.id for exp in bank.experiences for item in exp.items]
-    assert "exp.acme.b1" in ids
+def test_example_profile_parses() -> None:
+    profile = CandidateProfile.model_validate(
+        yaml.safe_load((REPO_CONFIG / "profile.example.yaml").read_text())
+    )
+    assert profile.resume_facts.preserved_companies == ["Acme Pty Ltd"]
+    assert "Python" in profile.skills_boundary["languages"]
 
 
 def test_missing_settings_explains_init(tmp_path: Path) -> None:
@@ -37,8 +39,9 @@ def test_missing_settings_explains_init(tmp_path: Path) -> None:
 def test_init_creates_config_and_database(config_dir: Path) -> None:
     result = runner.invoke(app, ["init"])
     assert result.exit_code == 0, result.output
-    for name in ("settings", "facts", "answers", "employers", "sites"):
+    for name in ("settings", "profile", "answers", "employers", "sites"):
         assert (config_dir / f"{name}.yaml").exists()
+    assert (config_dir / "preferences.md").exists() and (config_dir / "masters" / "fullstack.md").exists()
     settings = load_settings(config_dir)
     assert settings.data.db.exists()
 
@@ -54,6 +57,6 @@ def test_status_on_empty_database(config_dir: Path) -> None:
 
 
 def test_unbuilt_commands_say_so(config_dir: Path) -> None:
-    result = runner.invoke(app, ["score"])
+    result = runner.invoke(app, ["apply"])
     assert result.exit_code == 2
     assert "Not implemented yet" in result.output

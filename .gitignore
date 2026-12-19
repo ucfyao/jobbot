@@ -13,6 +13,9 @@ build/
 .env
 config/*.yaml
 !config/*.example.yaml
+config/*.md
+!config/*.example.md
+config/masters/
 
 # Runtime data
 data/

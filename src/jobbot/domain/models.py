@@ -142,7 +142,7 @@ class Evaluation(BaseModel):
     score: int = Field(ge=0, le=100)
     ghost_risk: GhostRisk
     reasons: list[str] = Field(default_factory=list)
-    fact_ids: list[str] = Field(default_factory=list)
+    master: str = ""  # the master CV chosen as the base for tailoring
     provider: str
     prompt_version: str
     created_at: datetime | None = None
@@ -182,56 +182,34 @@ class ApplyRun(BaseModel):
     created_at: datetime | None = None
 
 
-# ── Facts (the only source of truth for what a CV or answer may claim) ───────
+# ── Candidate profile (ApplyPilot profile.json, as YAML) ─────────────────────
 
 
-class Profile(BaseModel):
-    name: str
-    email: str
+class Personal(BaseModel):
+    full_name: str
+    email: str = ""
     phone: str = ""
     location: str = ""
-    links: dict[str, str] = Field(default_factory=dict)
-    work_rights: str = ""
+    linkedin_url: str = ""
+    github_url: str = ""
+    website_url: str = ""
 
 
-class FactItem(BaseModel):
-    """One claimable statement, e.g. a CV bullet. `id` is stable and cited by drafts."""
+class ResumeFacts(BaseModel):
+    """What a tailored CV must keep as it is (ApplyPilot `resume_facts`)."""
 
-    id: str
-    text: str
-    skills: list[str] = Field(default_factory=list)
-    metrics: list[str] = Field(default_factory=list)
-
-
-class Experience(BaseModel):
-    id: str
-    company: str
-    title: str
-    start: str
-    end: str = "present"
-    location: str = ""
-    items: list[FactItem] = Field(default_factory=list)
+    preserved_companies: list[str] = Field(default_factory=list)
+    preserved_projects: list[str] = Field(default_factory=list)
+    preserved_school: str = ""
+    real_metrics: list[str] = Field(default_factory=list)
 
 
-class Project(BaseModel):
-    id: str
-    name: str
-    url: str = ""
-    items: list[FactItem] = Field(default_factory=list)
-
-
-class Education(BaseModel):
-    id: str
-    school: str
-    degree: str
-    start: str = ""
-    end: str = ""
-
-
-class FactBank(BaseModel):
-    profile: Profile
-    summary_options: list[FactItem] = Field(default_factory=list)
-    experiences: list[Experience] = Field(default_factory=list)
-    projects: list[Project] = Field(default_factory=list)
-    education: list[Education] = Field(default_factory=list)
-    skills: dict[str, list[str]] = Field(default_factory=dict)
+class CandidateProfile(BaseModel):
+    personal: Personal
+    # Facts a posting's requirements may hinge on (work rights, notice period, salary...): given to scoring.
+    work_authorization: dict[str, str] = Field(default_factory=dict)
+    availability: dict[str, str] = Field(default_factory=dict)
+    education_level: str = ""
+    # The only skills a tailored CV may list, by category (ApplyPilot `skills_boundary`).
+    skills_boundary: dict[str, list[str]] = Field(default_factory=dict)
+    resume_facts: ResumeFacts = Field(default_factory=ResumeFacts)

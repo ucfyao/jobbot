@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -38,8 +39,9 @@ def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A config folder holding copies of the repo's example files, with data under tmp."""
     folder = tmp_path / "config"
     folder.mkdir()
-    for example in REPO_CONFIG.glob("*.example.yaml"):
+    for example in [*REPO_CONFIG.glob("*.example.yaml"), *REPO_CONFIG.glob("*.example.md")]:
         (folder / example.name).write_text(example.read_text())
+    shutil.copytree(REPO_CONFIG / "masters.example", folder / "masters.example")
     monkeypatch.setenv("JOBBOT_CONFIG_DIR", str(folder))
     monkeypatch.setenv("JOBBOT_DATA_DIR", str(tmp_path / "data"))
     return folder

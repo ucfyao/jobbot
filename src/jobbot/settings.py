@@ -53,6 +53,17 @@ class GateSettings(BaseModel):
     match_threshold: int = Field(default=70, ge=0, le=100)
     max_drafts_per_run: int = 15
     drop_high_ghost_risk: bool = True
+    baseline_master: str = ""  # the master CV that stands for the candidate when scoring; empty: the first
+
+
+class DraftSettings(BaseModel):
+    """ApplyPilot tailoring: retries with fresh context, and how strict the validator is.
+
+    strict: banned words are errors and the judge must pass; normal: banned words are warnings;
+    lenient: banned words ignored and no judge call."""
+
+    validation_mode: Literal["strict", "normal", "lenient"] = "normal"
+    max_retries: int = Field(default=3, ge=0, le=5)
 
 
 class StageModel(BaseModel):
@@ -77,6 +88,7 @@ class QuotaSettings(BaseModel):
             "enrich": 50,
             "score": 80,
             "draft": 20,
+            "judge": 30,
             "cover": 20,
             "answer": 60,
             "apply": 15,
@@ -106,6 +118,7 @@ class Settings(BaseModel):
     search: SearchSettings = Field(default_factory=SearchSettings)
     platforms: PlatformSettings = Field(default_factory=PlatformSettings)
     gate: GateSettings = Field(default_factory=GateSettings)
+    draft: DraftSettings = Field(default_factory=DraftSettings)
     providers: ProviderSettings = Field(default_factory=ProviderSettings)
     quota: QuotaSettings = Field(default_factory=QuotaSettings)
     submit: SubmitSettings = Field(default_factory=SubmitSettings)

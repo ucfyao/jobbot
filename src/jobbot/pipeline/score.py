@@ -1,0 +1,140 @@
+"""Score: one model call per job for match score, master CV choice and ghost-job screen (v1 assess_job).
+
+A job below `gate.match_threshold`, or screened "suspicious" when `gate.drop_high_ghost_risk` is on, is
+gated out; the rest move to scored and wait for drafting. Jobs without a description are not picked.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import sqlite3
+from dataclasses import dataclass, field
+
+from jobbot.db import repo
+from jobbot.domain.models import Actor, Evaluation, GhostRisk, Job, Status
+from jobbot.facts.profile import Material, candidate_context
+from jobbot.llm import prompts
+from jobbot.llm.client import LLM
+from jobbot.llm.provider import ProviderError, UsageLimitError
+from jobbot.llm.quota import QuotaExceeded
+from jobbot.settings import GateSettings
+
+log = logging.getLogger(__name__)
+
+STAGE = "score"
+LEGIT = {"likely-real": GhostRisk.LOW, "caution": GhostRisk.MEDIUM, "suspicious": GhostRisk.HIGH}
+
+
+@dataclass
+class Assessment:
+    score: int = 0
+    reason: str = ""
+    master: str = ""
+    legit: str = "caution"
+    legit_reason: str = ""
+
+
+@dataclass
+class ScoreReport:
+    scored: int = 0
+    gated_out: int = 0
+    errors: list[str] = field(default_factory=list)
+    stopped: str = ""
+
+
+def parse_score(text: str) -> tuple[int, str]:
+    """v1 `_parse_score`: '<n>|<reason>' with tolerance for missing parts."""
+    match = re.search(r"\d{1,3}", text)
+    score = max(0, min(100, int(match.group(0)))) if match else 0
+    reason = text.split("|", 1)[1].strip() if "|" in text else re.sub(r"^\D*\d{1,3}\D*", "", text).strip()
+    return score, reason[:200]
+
+
+def parse_assessment(reply: str, masters: list[str]) -> Assessment:
+    """v1: the MATCH / MASTER / LEGIT lines; an unknown master falls back to the first one."""
+    result = Assessment()
+    for line in reply.splitlines():
+        line = line.strip().lstrip("*#").strip()
+        lower = line.lower()
+        if lower.startswith("match:"):
+            result.score, result.reason = parse_score(line[6:])
+        elif lower.startswith("master:"):
+            result.master = re.sub(r"[^a-z0-9_.-]", "", line[7:].strip().lower())
+        elif lower.startswith("legit:"):
+            rest = line[6:].strip()
+            result.legit = next((tier for tier in LEGIT if tier in rest.lower()), "caution")
+            result.legit_reason = (rest.split("|", 1)[1] if "|" in rest else rest).strip()[:200]
+    if result.master not in masters:
+        result.master = masters[0]
+    return result
+
+
+def baseline(material: Material, preferred: str) -> str:
+    """v1 `profile_baseline`: the master standing for the candidate (configured, else the first)."""
+    return material.masters.get(preferred) or next(iter(material.masters.values()))
+
+
+def prompt_for(job: Job, material: Material, preferred: str) -> str:
+    summaries = "\n\n".join(
+        f"### {slug}\n{text[:400] + '...' if len(text) > 400 else text}"
+        for slug, text in material.masters.items()
+    )
+    return prompts.load("score").render(
+        name=material.profile.personal.full_name,
+        baseline=baseline(material, preferred)[:3000],
+        context=candidate_context(material.profile) or "(none given)",
+        preferences=material.preferences or "(no preferences file)",
+        masters=summaries,
+        company=job.company,
+        title=job.title,
+        location=job.location,
+        description=job.description[:3500],
+    )
+
+
+def gated(assessment: Assessment, gate: GateSettings) -> bool:
+    if assessment.score < gate.match_threshold:
+        return True
+    return gate.drop_high_ghost_risk and LEGIT[assessment.legit] == GhostRisk.HIGH
+
+
+async def score(
+    conn: sqlite3.Connection, llm: LLM, material: Material, gate: GateSettings, *, limit: int = 100
+) -> ScoreReport:
+    report = ScoreReport()
+    version = prompts.load("score").version
+    provider_name = llm.route(STAGE)[0].name
+    for app in repo.pending(conn, repo.Stage.SCORE, limit):
+        job = repo.get_job(conn, app.job_id)
+        if job is None:
+            continue
+        try:
+            reply = await llm.complete_text(STAGE, prompt_for(job, material, gate.baseline_master))
+        except (UsageLimitError, QuotaExceeded) as error:
+            report.stopped = str(error)
+            break
+        except ProviderError as error:
+            report.errors.append(f"{job.company} — {job.title}: {error}")
+            continue
+        assessment = parse_assessment(reply, list(material.masters))
+        repo.add_evaluation(
+            conn,
+            Evaluation(
+                job_id=job.id,
+                score=assessment.score,
+                ghost_risk=LEGIT[assessment.legit],
+                reasons=[assessment.reason, f"{assessment.legit}: {assessment.legit_reason}"],
+                master=assessment.master,
+                provider=provider_name,
+                prompt_version=version,
+            ),
+        )
+        repo.transition(conn, app.id, Status.SCORED, actor=Actor.SYSTEM, note=f"score {assessment.score}")
+        if gated(assessment, gate):
+            repo.transition(conn, app.id, Status.GATED_OUT, actor=Actor.SYSTEM, note=assessment.reason)
+            repo.mark_company(conn, job.company, "gated_out")
+            report.gated_out += 1
+        else:
+            report.scored += 1
+    return report

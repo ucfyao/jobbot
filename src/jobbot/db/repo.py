@@ -179,7 +179,9 @@ def count_by_status(conn: sqlite3.Connection) -> dict[Status, int]:
 
 _PENDING_SQL: dict[Stage, str] = {
     Stage.ENRICH: "a.status = 'discovered' AND j.enriched_at IS NULL",
-    Stage.SCORE: "a.status = 'discovered' AND j.enriched_at IS NOT NULL AND j.closed_at IS NULL",
+    # A job without a description cannot be judged: it waits (e.g. for `jobbot add` with the text).
+    Stage.SCORE: "a.status = 'discovered' AND j.enriched_at IS NOT NULL AND j.closed_at IS NULL"
+    " AND length(j.description) > 0",
     Stage.DRAFT: "a.status = 'scored'",
     Stage.COVER: "a.status = 'ready' AND a.cover_path IS NULL",
     Stage.APPLY: "a.status = 'ready' AND j.closed_at IS NULL",
@@ -257,14 +259,14 @@ def events_for(conn: sqlite3.Connection, app_id: int) -> list[Event]:
 
 def add_evaluation(conn: sqlite3.Connection, ev: Evaluation) -> int:
     cur = conn.execute(
-        """INSERT INTO evaluations (job_id, score, ghost_risk, reasons_json, fact_ids_json, provider,
+        """INSERT INTO evaluations (job_id, score, ghost_risk, reasons_json, master, provider,
            prompt_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             ev.job_id,
             ev.score,
             ev.ghost_risk,
             json.dumps(ev.reasons),
-            json.dumps(ev.fact_ids),
+            ev.master,
             ev.provider,
             ev.prompt_version,
             now(),
@@ -281,7 +283,6 @@ def latest_evaluation(conn: sqlite3.Connection, job_id: int) -> Evaluation | Non
         return None
     data = dict(row)
     data["reasons"] = json.loads(data.pop("reasons_json"))
-    data["fact_ids"] = json.loads(data.pop("fact_ids_json"))
     data["created_at"] = _dt(data["created_at"])
     return Evaluation.model_validate(data)
 
