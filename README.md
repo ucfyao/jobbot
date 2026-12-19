@@ -57,7 +57,7 @@ src/jobbot/
   mcp/       jobbot-browser MCP server: tools, guard, watchdog, site plugins
   render/    CV and cover letter PDF
   server/    dashboard API
-webapp/      dashboard frontend
+webapp/      dashboard frontend (React, shadcn/ui, Tailwind)
 skills/      Claude Code skills
 ```
 
