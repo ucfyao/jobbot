@@ -13,7 +13,7 @@ interface Props {
 export function SiteHeader({ title, task, onOpenTask }: Props) {
   const waiting = task?.decisions.length ?? 0
   return (
-    <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 backdrop-blur">
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background">
       <div className="flex w-full items-center gap-2 px-4 lg:px-6">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mx-1 data-[orientation=vertical]:h-4" />

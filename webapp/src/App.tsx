@@ -161,11 +161,12 @@ export default function App() {
 
   return (
     <SidebarProvider style={{ '--sidebar-width': '15rem' } as React.CSSProperties}>
-      <AppSidebar variant="inset" page={page} onPage={setPage} overview={overview.data} />
-      <SidebarInset>
+      <AppSidebar page={page} onPage={setPage} overview={overview.data} />
+      {/* Flat layout: only the content scrolls; the sidebar and header stay put. */}
+      <SidebarInset className="h-svh overflow-hidden">
         <SiteHeader title={TITLES[page]} task={task.data} onOpenTask={() => setTaskOpen(true)} />
         {/* With an application open on a wide screen, the list keeps the room left of the sheet. */}
-        <main className={cn('flex-1 p-4 transition-[padding] lg:p-6', open && page === 'jobs' && 'xl:pr-[44rem]')}>
+        <div className={cn('min-h-0 flex-1 overflow-y-auto p-4 transition-[padding] lg:p-6', open && page === 'jobs' && 'xl:pr-[44rem]')}>
           {page === 'jobs' && (
             <JobsPage
               overview={overview.data}
@@ -182,7 +183,7 @@ export default function App() {
           )}
           {page === 'stats' && <StatsPage />}
           {page === 'brief' && <BriefPage version={task.data?.finished_at ?? ''} />}
-        </main>
+        </div>
       </SidebarInset>
       <JobSheet
         job={page === 'jobs' ? open : null}
