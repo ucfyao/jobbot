@@ -13,13 +13,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup, Tag
 from pydantic import BaseModel
 
+from jobbot.browser.render import Render, render_page
 from jobbot.domain.models import Platform, RawJob
 from jobbot.llm import prompts
 from jobbot.llm.provider import ProviderError
@@ -30,8 +31,6 @@ from jobbot.sources.common import html_to_text, matches, parse_time
 
 if TYPE_CHECKING:
     from jobbot.llm.client import LLM
-
-Render = Callable[[str], Awaitable[str]]
 
 _KEEP_ATTRS = {"href", "id", "role", "aria-label", "data-id", "data-testid"}
 _DROP_TAGS = ["script", "style", "svg", "noscript", "iframe", "link", "meta", "head", "footer", "nav", "form"]
@@ -46,22 +45,6 @@ class ListedJob(BaseModel):
 
 class ListedJobs(BaseModel):
     jobs: list[ListedJob]
-
-
-async def render_page(url: str) -> str:
-    """The page's HTML after scripts ran (most career pages load postings with JavaScript)."""
-    from patchright.async_api import async_playwright
-
-    async with async_playwright() as driver:
-        browser = await driver.chromium.launch(headless=True)
-        try:
-            page = await browser.new_page()
-            await page.goto(url, wait_until="networkidle", timeout=45_000)
-            return await page.content()
-        except Exception as error:  # playwright raises its own error types for timeouts and crashes
-            raise SourceError(f"could not load {url}: {error}") from error
-        finally:
-            await browser.close()
 
 
 def _walk(node: Any) -> Iterator[dict]:

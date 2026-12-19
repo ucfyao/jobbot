@@ -17,8 +17,6 @@ GREENHOUSE_URL = "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"
 LEVER_URL = "https://api.lever.co/v0/postings/{slug}"
 ASHBY_URL = "https://api.ashbyhq.com/posting-api/job-board/{slug}"
 
-Fetch = Callable[[Board], Awaitable[list[RawJob]]]
-
 
 def greenhouse_job(board: Board, item: dict) -> RawJob:
     return RawJob(
@@ -87,6 +85,28 @@ def ashby_job(board: Board, item: dict) -> RawJob:
     )
 
 
+async def fetch_greenhouse(http: Http, board: Board) -> list[RawJob]:
+    data = await http.get_json(GREENHOUSE_URL.format(slug=board.slug), params={"content": "true"})
+    return [greenhouse_job(board, item) for item in data.get("jobs", [])]
+
+
+async def fetch_lever(http: Http, board: Board) -> list[RawJob]:
+    data = await http.get_json(LEVER_URL.format(slug=board.slug), params={"mode": "json"})
+    return [lever_job(board, item) for item in data]
+
+
+async def fetch_ashby(http: Http, board: Board) -> list[RawJob]:
+    data = await http.get_json(ASHBY_URL.format(slug=board.slug), params={"includeCompensation": "true"})
+    return [ashby_job(board, item) for item in data.get("jobs", []) if item.get("isListed", True)]
+
+
+FETCHERS: dict[str, Callable[[Http, Board], Awaitable[list[RawJob]]]] = {
+    "greenhouse": fetch_greenhouse,
+    "lever": fetch_lever,
+    "ashby": fetch_ashby,
+}
+
+
 class AtsBoardsSource:
     name = "ats_boards"
 
@@ -97,32 +117,18 @@ class AtsBoardsSource:
         self._boards: dict[tuple[str, str], list[RawJob]] = {}
         self._failed: set[tuple[str, str]] = set()
 
-    async def _greenhouse(self, board: Board) -> list[RawJob]:
-        data = await self.http.get_json(GREENHOUSE_URL.format(slug=board.slug), params={"content": "true"})
-        return [greenhouse_job(board, item) for item in data.get("jobs", [])]
-
-    async def _lever(self, board: Board) -> list[RawJob]:
-        data = await self.http.get_json(LEVER_URL.format(slug=board.slug), params={"mode": "json"})
-        return [lever_job(board, item) for item in data]
-
-    async def _ashby(self, board: Board) -> list[RawJob]:
-        data = await self.http.get_json(
-            ASHBY_URL.format(slug=board.slug), params={"includeCompensation": "true"}
+    def _all(self) -> list[tuple[str, Board]]:
+        return (
+            [("greenhouse", board) for board in self.employers.greenhouse]
+            + [("lever", board) for board in self.employers.lever]
+            + [("ashby", board) for board in self.employers.ashby]
         )
-        return [ashby_job(board, item) for item in data.get("jobs", []) if item.get("isListed", True)]
 
-    def _all(self) -> list[tuple[str, Board, Fetch]]:
-        boards: list[tuple[str, Board, Fetch]] = []
-        boards += [("greenhouse", board, self._greenhouse) for board in self.employers.greenhouse]
-        boards += [("lever", board, self._lever) for board in self.employers.lever]
-        boards += [("ashby", board, self._ashby) for board in self.employers.ashby]
-        return boards
-
-    async def board(self, kind: str, board: Board, fetch: Fetch) -> list[RawJob]:
+    async def board(self, kind: str, board: Board) -> list[RawJob]:
         key = (kind, board.slug)
         if key not in self._boards and key not in self._failed:
             try:
-                self._boards[key] = await fetch(board)
+                self._boards[key] = await FETCHERS[kind](self.http, board)
             except (SourceError, KeyError, ValueError) as error:
                 self._failed.add(key)
                 self.warnings.append(f"{kind} board '{board.slug}': {error}")
@@ -131,8 +137,8 @@ class AtsBoardsSource:
     async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
         boards = self._all()
         found: list[RawJob] = []
-        for kind, board, fetch in boards:
-            for job in await self.board(kind, board, fetch):
+        for kind, board in boards:
+            for job in await self.board(kind, board):
                 if matches(query, job.title, job.location, remote=job.work_mode == "remote"):
                     found.append(job)
         if boards and len(self._failed) == len(boards):
