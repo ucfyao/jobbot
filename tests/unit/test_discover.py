@@ -136,5 +136,14 @@ async def test_discover_reports_each_source_and_query(conn: sqlite3.Connection) 
     assert seen[0].kind == "start" and seen[0].total == 2
     assert [(e.result, e.label, e.text) for e in seen[1:]] == [
         ("error", "linkedin", "'engineer': bot-check page"),
-        ("ok", "linkedin", "'developer': 1 found, 1 new"),
+        ("warn", "linkedin", "'developer': 1 found, 1 new"),  # FakeSource leaves a note per search
     ]
+
+
+async def test_discover_warns_when_a_source_reports_a_warning(conn: sqlite3.Connection) -> None:
+    source = FakeSource("linkedin", {"engineer": [job("Engineer")]})  # FakeSource adds a warning per search
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        report = await discover(conn, [source], SEARCH)  # type: ignore[list-item]
+    assert [e.result for e in seen[1:]] == ["warn", "warn"]
+    assert report.sources[0].errors == ["note for engineer", "note for developer"]

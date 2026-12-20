@@ -98,7 +98,7 @@ async def enrich(
         errors, empty = len(report.errors), report.no_description
         await enrich_job(conn, job, report, render=render, http=http, llm=llm)
         if len(report.errors) > errors:  # "job 7 (Acme): <why>": the page could not be read
-            why = report.errors[-1].split(": ", 1)[-1]
+            why = report.errors[-1].split("): ", 1)[-1]
             progress.item("enrich", "warn", f"page not read: {why}", application_id=app.id, label=label)
         elif report.no_description > empty:
             text = "no description: paste it on the job to score it"

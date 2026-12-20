@@ -13,6 +13,7 @@ from jobbot.facts.resume import Entry, SkillRow, TailoredResume, assemble_resume
 from jobbot.facts.validate import sanitize_text, validate_cover_letter, validate_resume
 from jobbot.llm.cache import Cache
 from jobbot.llm.client import LLM
+from jobbot.llm.provider import ProviderError
 from jobbot.pipeline import progress
 from jobbot.pipeline.cover import cover, normalize_cover
 from jobbot.pipeline.draft import (
@@ -518,3 +519,15 @@ async def test_draft_and_cover_report_each_application(conn: sqlite3.Connection,
     assert written.result in ("ok", "warn") and written.text.startswith(
         "written"
     )  # warn: the check flagged it
+
+
+async def test_score_reports_a_provider_error_after_the_busy_item(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    app_id = add_job(conn, "Backend Engineer", "Good Co")
+    llm, _ = make_llm(conn, tmp_path, [ProviderError("claude: overloaded")])
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await score(conn, llm, MATERIAL, GateSettings(match_threshold=70))
+    items = [(e.result, e.application_id) for e in seen if e.kind == "item"]
+    assert items == [("busy", app_id), ("error", app_id)]

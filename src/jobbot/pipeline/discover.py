@@ -90,12 +90,13 @@ async def discover(conn: sqlite3.Connection, sources: list[Source], search: Sear
                 progress.item("discover", "error", f"'{query.keywords}': {error}", label=source.name)
                 continue
             finally:
-                source_report.errors += _drain(source)
+                warnings = _drain(source)
+                source_report.errors += warnings
             for raw in found:
                 store(conn, raw, search, source_report)
             progress.item(
                 "discover",
-                "ok",
+                "warn" if warnings else "ok",
                 f"'{query.keywords}': {source_report.found - found_before} found,"
                 f" {source_report.new - new_before} new",
                 label=source.name,

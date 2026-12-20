@@ -113,10 +113,12 @@ def settle(conn: sqlite3.Connection, app: Application, outcome: ApplyOutcome, re
 
 _OUTCOME_RESULT: dict[OutcomeKind, progress.Result] = {
     OutcomeKind.SUBMITTED: "ok",
-    OutcomeKind.UNCONFIRMED: "ok",
+    OutcomeKind.UNCONFIRMED: "warn",  # sent, no confirmation: needs the person
     OutcomeKind.DRY_RUN: "ok",
     OutcomeKind.DECLINED: "ok",
     OutcomeKind.SKIPPED: "skip",
+    OutcomeKind.BLOCKED: "error",
+    OutcomeKind.FAILED: "error",
 }
 
 
@@ -136,6 +138,29 @@ async def apply(
     submit: SubmitSettings,
     dry_run: bool = True,
     limit: int = 20,
+) -> ApplyReport:
+    # apply runs outside runner.run, so it ends its own stage, also when something raises
+    try:
+        report = await _apply(
+            conn, appliers, approve, sites=sites, check=check, submit=submit, dry_run=dry_run, limit=limit
+        )
+    except Exception as error:
+        progress.stage_end("apply", "failed", errors=[f"{type(error).__name__}: {error}"], failed=True)
+        raise
+    progress.stage_end("apply", report.summary(dry_run), stopped=report.stopped)
+    return report
+
+
+async def _apply(
+    conn: sqlite3.Connection,
+    appliers: Appliers,
+    approve: Approve,
+    *,
+    sites: Sites,
+    check: Check,
+    submit: SubmitSettings,
+    dry_run: bool,
+    limit: int,
 ) -> ApplyReport:
     report = ApplyReport()
     apps = repo.pending(conn, repo.Stage.APPLY, limit)
@@ -225,5 +250,4 @@ async def apply(
             who,
             settle(conn, app, outcome, report),
         )
-    progress.stage_end("apply", report.summary(dry_run), stopped=report.stopped)
     return report
