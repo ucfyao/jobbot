@@ -1,4 +1,4 @@
-import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, FieldProblem, FormFile, JobDetail, JobPage, JobQuery, MailStage, MailView, Moved, Note, Outcome, Overview, ScheduleView, SetupView, StatsView, TaskState } from './types'
+import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, Overview, ScheduleView, SetupView, StatsView, TaskState } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -55,6 +55,9 @@ export const review = (ids: number[], decision: 'ready' | 'skip') =>
   post<Moved[]>('/api/review', { application_ids: ids, decision })
 
 export const saveDescription = (id: number, text: string) => post<Moved>(`/api/jobs/${id}/description`, { text }, 'PUT')
+
+export const getBoard = () => request<InterviewBoard>('/api/board')
+export const moveLane = (id: number, lane: Lane) => post<Moved>(`/api/applications/${id}/lane`, { lane })
 
 export const addNote = (id: number, text: string) => post<Note>(`/api/applications/${id}/notes`, { text })
 export const deleteNote = (id: number, noteId: number) =>

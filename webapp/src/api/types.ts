@@ -66,6 +66,22 @@ export interface JobPage {
   page_size: number
 }
 
+export type Lane = 'applied' | 'replied' | 'screening' | 'assessment' | 'interviews' | 'final' | 'offer' | 'closed'
+
+export interface BoardCard {
+  application_id: number
+  status: Status
+  company: string
+  title: string
+  location: string | null
+  days: number | null // since it was sent
+  last_note: string | null
+}
+
+export interface InterviewBoard {
+  lanes: { id: Lane; title: string; cards: BoardCard[] }[]
+}
+
 export interface Note {
   id: number
   application_id: number
@@ -93,6 +109,7 @@ export interface JobDetail extends JobSummary {
   has_cover: boolean
   cover_text: string | null
   outcome: string | null
+  stage: string | null // the interview round
   events: Event[]
   notes: Note[] // newest first
 }

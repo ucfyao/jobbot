@@ -251,6 +251,10 @@ applies.** On macOS it is a launch agent. Off macOS the command prints a crontab
    - Forms jobbot could not finish appear under **Needs you**, with the reason.
 4. **Track** on the **Emails** page: confirm what jobbot was not sure about. Record anything else on
    the application (replied, interview, rejected, offer), or with `jobbot track`.
+   - The **Interviews** page shows every sent application in lanes: Applied, Replied, Screening,
+     Assessment, Interviews, Final round, Offer and Closed. Move a card with its arrow as it progresses.
+   - Each application has **notes** for calls, interview questions and salary talks. The latest shows
+     on its card.
 5. **Stats** show which platforms, ATS and score bands lead to answers and interviews, so you can
    tune your searches and threshold.
 

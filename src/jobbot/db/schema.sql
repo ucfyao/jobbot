@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS applications (
     risk_flags_json TEXT    NOT NULL DEFAULT '[]',
     submitted_at    TEXT,
     outcome         TEXT,
+    stage           TEXT,   -- the interview round while status is interview (pipeline/board.py)
     created_at      TEXT    NOT NULL,
     updated_at      TEXT    NOT NULL
 );

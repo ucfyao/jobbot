@@ -17,6 +17,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { formatTime, label, sentence } from '@/lib/format'
 
 // News the person can record from each status (domain/state.py allows these moves).
+const ROUNDS: Record<string, string> = { screening: 'Screening', assessment: 'Assessment', interviews: 'Interviews', final: 'Final round' }
+
 const OUTCOMES: Partial<Record<Status, Outcome[]>> = {
   needs_manual: ['submitted'],
   submitted: ['replied', 'interview', 'rejected', 'offer'],
@@ -103,6 +105,7 @@ export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onO
               <div className="flex flex-wrap items-center gap-2 pt-2">
                 <ScoreBadge score={job.score} />
                 <StatusBadge status={job.status} />
+                {job.status === 'interview' && job.stage && <span className="text-xs text-muted-foreground">{ROUNDS[job.stage]}</span>}
                 {job.ghost_risk && <span className="text-xs text-muted-foreground">ghost risk {job.ghost_risk}</span>}
                 <div className="ml-auto flex gap-1">
                   <Button variant="ghost" size="sm" asChild>
