@@ -21,6 +21,7 @@ from jobbot.browser.render import Render
 from jobbot.db import repo
 from jobbot.domain.ats import detect_ats
 from jobbot.domain.models import Ats, Job, Platform
+from jobbot.pipeline import progress
 from jobbot.sources.base import SourceError
 from jobbot.sources.common import Http
 from jobbot.sources.detail import FULL, read_posting
@@ -85,11 +86,24 @@ async def enrich(
     limit: int | None = None,
 ) -> EnrichReport:
     report = EnrichReport()
-    for app in repo.pending(conn, repo.Stage.ENRICH, limit=limit):
+    apps = repo.pending(conn, repo.Stage.ENRICH, limit=limit)
+    progress.expect("enrich", len(apps))
+    for app in apps:
         job = repo.get_job(conn, app.job_id)
         if job is None:
             continue
         report.checked += 1
+        label = progress.job_label(job.company, job.title)
+        progress.item("enrich", "busy", "reading the posting", application_id=app.id, label=label)
+        errors, empty = len(report.errors), report.no_description
         await enrich_job(conn, job, report, render=render, http=http, llm=llm)
+        if len(report.errors) > errors:  # "job 7 (Acme): <why>": the page could not be read
+            why = report.errors[-1].split(": ", 1)[-1]
+            progress.item("enrich", "warn", f"page not read: {why}", application_id=app.id, label=label)
+        elif report.no_description > empty:
+            text = "no description: paste it on the job to score it"
+            progress.item("enrich", "warn", text, application_id=app.id, label=label)
+        else:
+            progress.item("enrich", "ok", "read", application_id=app.id, label=label)
     report.waiting = repo.count_pending(conn, repo.Stage.ENRICH)
     return report

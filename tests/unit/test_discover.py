@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 from jobbot.cli import app
 from jobbot.db import repo
 from jobbot.domain.models import Platform, RawJob
+from jobbot.pipeline import progress
 from jobbot.pipeline.discover import discover
 from jobbot.settings import LocationFilters, SearchQuery, SearchSettings
 from jobbot.sources.base import SourceError
@@ -123,3 +124,15 @@ def test_discover_reports_sources_that_cannot_run(config_dir: Path) -> None:
     assert "workday: no Workday sites" in result.output
     assert "seek: not available" in result.output
     assert "0 new postings" in result.output
+
+
+async def test_discover_reports_each_source_and_query(conn: sqlite3.Connection) -> None:
+    flaky = FakeSource("linkedin", {"engineer": SourceError("bot-check page"), "developer": [job("Developer")]})
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await discover(conn, [flaky], SEARCH)  # type: ignore[list-item]
+    assert seen[0].kind == "start" and seen[0].total == 2
+    assert [(e.result, e.label, e.text) for e in seen[1:]] == [
+        ("error", "linkedin", "'engineer': bot-check page"),
+        ("ok", "linkedin", "'developer': 1 found, 1 new"),
+    ]
