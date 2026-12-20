@@ -353,9 +353,14 @@ def apply_cmd(
             warn=lambda text: typer.secho(text, fg=typer.colors.YELLOW),
         )
     )
+    from jobbot.notify import report_run
+
+    _, problems = report_run(conn, settings, report.brief_lines(dry_run), stopped=report.stopped)
     conn.close()
     for line in report.lines:
         typer.echo(f"  {line}")
+    for problem in problems:
+        typer.secho(f"  ! {problem}", fg=typer.colors.YELLOW)
     typer.echo(
         f"submitted {report.submitted}  filled {report.filled}  needs you {report.needs_manual}  "
         f"blocked {report.blocked}  skipped {report.skipped}  closed {report.closed}  failed {report.failed}"

@@ -15,7 +15,7 @@ from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, Evaluation, GhostRisk, Platform, RawJob, Status
-from jobbot.notify import brief, send
+from jobbot.notify import brief, last_run, report_run, send
 from jobbot.pipeline.runner import STAGE_ORDER, StageResult, UnknownStage, resolve, run
 from jobbot.pipeline.track import record, stats, track
 from jobbot.settings import NotifySettings, Settings, TrackSettings
@@ -162,6 +162,28 @@ def test_brief_lists_what_waits_and_is_sent_to_every_channel(
     assert "## Model calls today" not in text
     assert send(settings, text, summary) == []
     assert (tmp_path / "notes/jb.md").read_text() == text and out.read_text() == text
+
+
+def test_a_run_is_kept_so_the_brief_can_be_shown_again_later(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    settings = Settings(data_dir=tmp_path / "data")
+    due = sent(conn, 2, 15)
+    report = track(conn, TrackSettings(), now=NOW)
+    summary, problems = report_run(conn, settings, ["track: 1 to follow up"], report.follow_ups, now=NOW)
+    assert problems == [] and summary == "1 to follow up"
+    assert "## This run\n- track: 1 to follow up" in (tmp_path / "data/brief.md").read_text()
+    run = last_run(settings)
+    assert run is not None and run.lines == ["track: 1 to follow up"] and run.at == NOW
+    assert run.follow_ups[0].application_id == due
+
+    drafted = application(conn, 3)  # something to review since the run
+    for status in (Status.SCORED, Status.DRAFTED):
+        repo.transition(conn, drafted, status, actor=Actor.SYSTEM)
+    later, _ = brief(conn, settings, run.lines, run.follow_ups, ran_at=run.at, where="dashboard")
+    assert later.startswith(f"# jobbot — last run {NOW.astimezone():%Y-%m-%d %H:%M}")
+    assert "- 1 to review (Applications → To review)" in later  # counted now, in the dashboard's words
+    assert f"- {due} Company 2 — Engineer 2: sent 15 days ago" in later
 
 
 def test_brief_counts_model_calls_per_stage(conn: sqlite3.Connection, tmp_path: Path) -> None:

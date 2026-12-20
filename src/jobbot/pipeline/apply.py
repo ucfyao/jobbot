@@ -49,6 +49,17 @@ class ApplyReport:
     lines: list[str] = field(default_factory=list)
     stopped: str = ""  # why the run stopped early (quota)
 
+    def summary(self, dry_run: bool) -> str:
+        return (
+            f"submitted {self.submitted}, filled {self.filled}, needs you {self.needs_manual}, "
+            f"blocked {self.blocked}, skipped {self.skipped}, closed {self.closed}, failed {self.failed}"
+            + (" (dry run: nothing sent)" if dry_run else "")
+        )
+
+    def brief_lines(self, dry_run: bool) -> list[str]:
+        """For the brief: the totals, then one line per application."""
+        return [f"apply: {self.summary(dry_run)}", *self.lines]
+
 
 def auto_approves(rules: SubmitSettings, score: int | None, risk_flags: list[str]) -> bool:
     if not rules.auto_submit or score is None or score < rules.auto_min_score:

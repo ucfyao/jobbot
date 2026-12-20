@@ -321,8 +321,19 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
     @api.get("/api/brief")
     def latest_brief() -> Brief:
-        path = brief_path(settings)
-        return Brief(text=path.read_text(encoding="utf-8") if path.is_file() else None)
+        """The last run's brief with what waits counted now, in the dashboard's words. Before any run
+        is kept (an older data folder), the brief file as it was written."""
+        from jobbot.notify import brief, last_run
+
+        run = last_run(settings)
+        if run is None:
+            path = brief_path(settings)
+            return Brief(text=path.read_text(encoding="utf-8") if path.is_file() else None)
+        with db() as conn:
+            text, _ = brief(
+                conn, settings, run.lines, run.follow_ups, run.stopped, ran_at=run.at, where="dashboard"
+            )
+        return Brief(text=text)
 
     # ── The person's decisions ───────────────────────────────────────────────
 
@@ -425,6 +436,8 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                 answer = await task.ask(Decision(id=0, kind="manual", question=question))
                 return answer if answer in ("continue", "skip") else "later"  # type: ignore[return-value]
 
+            from jobbot.notify import report_run
+
             conn = connect(settings.data.db)
             try:
                 report = await apply_ready(
@@ -437,17 +450,18 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                     limit=body.limit,
                     warn=task.say,
                 )
+                for line in report.lines:
+                    task.say(line)
+                task.say(report.summary(body.dry_run))
+                if report.stopped:
+                    task.say(f"stopped early: {report.stopped}")
+                _, problems = report_run(
+                    conn, settings, report.brief_lines(body.dry_run), stopped=report.stopped
+                )
+                for problem in problems:
+                    task.say(f"  ! {problem}")
             finally:
                 conn.close()
-            for line in report.lines:
-                task.say(line)
-            task.say(
-                f"submitted {report.submitted}, filled {report.filled}, needs you {report.needs_manual}, "
-                f"blocked {report.blocked}, skipped {report.skipped}, closed {report.closed}, "
-                f"failed {report.failed}" + (" (dry run: nothing sent)" if body.dry_run else "")
-            )
-            if report.stopped:
-                task.say(f"stopped early: {report.stopped}")
 
         label = "apply (dry run)" if body.dry_run else "apply"
         return _start(tasks, "apply", label, work)

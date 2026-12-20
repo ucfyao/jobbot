@@ -87,8 +87,9 @@ flowchart LR
 Each stage stops at its own daily cap (Settings → Advanced), and the stages after it go on with theirs;
 what is left carries over to the next run, and the run's summary says how many still wait. When your
 subscription's limit is reached, every model stage pauses until the next day. Jobs you add by hand go
-first. After them, enriching and scoring take the newest postings and tailoring the highest scores. After every run jobbot writes a **brief**: what waits for you, what
-changed, and how many calls it used.
+first. After them, enriching and scoring take the newest postings and tailoring the highest scores. After every run, and after every apply, jobbot writes a **brief**: what
+waits for you, what changed, and how many calls it used. The Brief page shows the latest one with what
+waits counted when you open it, so it stays current after you review or apply in the dashboard.
 
 <img src="docs/images/brief.png" width="700" alt="The brief written after a run">
 
