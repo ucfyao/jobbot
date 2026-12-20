@@ -65,7 +65,7 @@ async def test_errors_are_unclear() -> None:
     assert await liveness("https://jobs.lever.co/a/b", client) == UNCLEAR
 
 
-# ── reading a posting page (ApplyPilot tiers) ───────────────────────────────
+# ── reading a posting page (tiers) ──────────────────────────────────────────
 
 LONG = "<p>" + "We build reliable payment systems in Python and Go. " * 8 + "</p>"
 URL = "https://acme.example/jobs/7"

@@ -1,4 +1,4 @@
-"""Draft: a CV tailored to each scored job (ApplyPilot tailor_resume).
+"""Draft: a CV tailored to each scored job.
 
 The base is the master CV scoring chose. Each attempt is a fresh call; the problems of earlier attempts
 are added to the prompt. The model returns JSON, the code assembles the text (the header from the
@@ -101,7 +101,7 @@ def job_text(job: Job) -> dict[str, str]:
 
 
 def parse_judgement(reply: str) -> Judgement:
-    """ApplyPilot: PASS only when the reply says 'VERDICT: PASS'; the issues follow 'ISSUES:'."""
+    """PASS only when the reply says 'VERDICT: PASS'; the issues follow 'ISSUES:'."""
     upper = reply.upper()
     issues = "none"
     if "ISSUES:" in upper:

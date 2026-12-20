@@ -1,10 +1,10 @@
 """enrich: give every discovered job its full description and, where the page shows one, an apply link.
 
-As in ApplyPilot (enrichment/detail.py `run_enrichment`): only jobs whose listing came without a full
+Only jobs whose listing came without a full
 description (FULL characters) have their page read; the others are done as they are. The ATS is
 identified from the apply link. Jobs with no apply link are applied to from their own page (a LinkedIn
 job's page leads to Easy Apply or to the employer's site), and whether a posting has closed is asked
-right before applying (AIHawk), not here.
+right before applying, not here.
 
 A page that cannot be read is reported and the job is marked enriched anyway, so it is not retried every
 run; scoring skips jobs that have no description.
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Like ApplyPilot's SKIP_DETAIL_SITES (Glassdoor): pages that show a sign-in wall instead of the job.
+# Pages that show a sign-in wall instead of the job.
 # LinkedIn's guest page was already read at discovery; opened again it is a wall.
 SKIP_DETAIL = (Platform.GLASSDOOR, Platform.LINKEDIN)
 

@@ -1,4 +1,4 @@
-"""Workday career sites through their public CXS JSON API (from ApplyPilot discovery/workday.py).
+"""Workday career sites through their public CXS JSON API.
 
 - list:   POST {base}/wday/cxs/{tenant}/{site}/jobs   {"searchText", "limit", "offset", "appliedFacets"}
 - detail: GET  {base}/wday/cxs/{tenant}/{site}{externalPath}
@@ -87,7 +87,7 @@ class WorkdaySource:
                 if len(jobs) >= limit:
                     return jobs
                 path = posting.get("externalPath", "")
-                # ApplyPilot filters on the list's location text before asking for details
+                # filter on the list's location text before asking for details
                 if not path or not location_ok(posting.get("locationsText", ""), self.locations):
                     continue
                 try:

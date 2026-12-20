@@ -1,6 +1,6 @@
 """Greenhouse, Lever and Ashby public job board APIs, for the companies listed in employers.yaml.
 
-A board has no search, so its postings are matched to the query by title as AIHawk does: the query's
+A board has no search, so its postings are matched to the query by title: the query's
 keywords as whole words ("Software Engineer" finds "Senior Software Engineer"). Each board is fetched
 once per run. Discover's location and exclusion filters then apply as to every source.
 A board that fails is reported and skipped; the source only fails when every board does.

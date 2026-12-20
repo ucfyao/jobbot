@@ -41,6 +41,35 @@ def test_a_form_section_is_saved_in_place_and_applies_at_once(client: TestClient
     assert client.get("/api/status").json()["caps"]["score"] == 5  # the running server uses it
 
 
+def test_the_profile_is_a_form_too(client: TestClient, config_dir: Path) -> None:
+    profile = client.get("/api/config").json()["profile"]
+    assert profile["personal"]["full_name"] == "Alex Example"
+    profile["personal"]["full_name"] = "Sam Lee"
+    saved = client.put(
+        "/api/config/section", json={"name": "profile.yaml", "key": "personal", "value": profile["personal"]}
+    )
+    assert saved.status_code == 200, saved.text
+    level = {"name": "profile.yaml", "key": "education_level", "value": "Bachelor of Science"}
+    assert client.put("/api/config/section", json=level).status_code == 200
+    text = (config_dir / "profile.yaml").read_text()
+    assert 'full_name: "Sam Lee"' in text and "Bachelor of Science" in text
+    assert "# Who you are and what a tailored CV must keep." in text  # comments stay
+    assert client.get("/api/config").json()["profile"]["personal"]["full_name"] == "Sam Lee"
+
+
+def test_editing_one_item_of_a_list_changes_only_its_field(client: TestClient, config_dir: Path) -> None:
+    search = client.get("/api/config").json()["settings"]["search"]
+    search["queries"][-1]["keywords"] = "ML Engineer"
+    section = {"name": "settings.yaml", "key": "search", "value": search}
+    saved = client.put("/api/config/section", json=section)
+    assert saved.status_code == 200, saved.text
+    text = (config_dir / "settings.yaml").read_text()
+    assert "ML Engineer" in text
+    # Its other fields keep their quotes.
+    assert text.count('location: "Sydney, New South Wales, Australia"') == 3
+    assert "remote_ok" not in text  # and a default the file leaves out stays out
+
+
 def test_an_invalid_value_is_refused_with_its_field(client: TestClient, config_dir: Path) -> None:
     before = (config_dir / "settings.yaml").read_text()
     gate = client.get("/api/config").json()["settings"]["gate"]

@@ -20,7 +20,7 @@ class SearchQuery(BaseModel):
 
 
 class LocationFilters(BaseModel):
-    """ApplyPilot's location filter: a job passes when its location is empty or says remote, or
+    """Location filter: a job passes when its location is empty or says remote, or
     contains an accept pattern and no reject pattern (case-insensitive substrings)."""
 
     accept_patterns: list[str] = Field(default_factory=list)
@@ -31,11 +31,20 @@ class SearchSettings(BaseModel):
     queries: list[SearchQuery] = Field(default_factory=list)
     max_age_days: int = 7
     max_per_query: int = 50
-    # Post-search filters, as ApplyPilot does them (config.job_exclusion_reason): case-insensitive substrings.
+    # Post-search filters: case-insensitive substrings.
     exclude_titles: list[str] = Field(default_factory=list)
     exclude_companies: list[str] = Field(default_factory=list)
     exclude_description_terms: list[str] = Field(default_factory=list)
     location: LocationFilters = Field(default_factory=lambda: LocationFilters())
+
+    def location_filter(self) -> LocationFilters:
+        """The filter in effect. With no accept patterns set, the places the searches name are accepted
+        ("Sydney, New South Wales, Australia" gives each part), so a location is written only once."""
+        if self.location.accept_patterns:
+            return self.location
+        places = [part.strip() for query in self.queries for part in query.location.split(",")]
+        accept = list(dict.fromkeys(place for place in places if place))
+        return LocationFilters(accept_patterns=accept, reject_patterns=self.location.reject_patterns)
 
 
 class PlatformSettings(BaseModel):
@@ -57,7 +66,7 @@ class GateSettings(BaseModel):
 
 
 class DraftSettings(BaseModel):
-    """ApplyPilot tailoring: retries with fresh context, and how strict the validator is.
+    """Tailoring: retries with fresh context, and how strict the validator is.
 
     strict: banned words are errors and the judge must pass; normal: banned words are warnings;
     lenient: banned words ignored and no judge call."""

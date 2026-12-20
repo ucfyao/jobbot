@@ -1,4 +1,4 @@
-"""Score: one model call per job for match score, master CV choice and ghost-job screen (v1 assess_job).
+"""Score: one model call per job for match score, master CV choice and ghost-job screen.
 
 A job below `gate.match_threshold`, or screened "suspicious" when `gate.drop_high_ghost_risk` is on, is
 gated out; the rest move to scored and wait for drafting. Jobs without a description are not picked.
@@ -44,7 +44,7 @@ class ScoreReport:
 
 
 def parse_score(text: str) -> tuple[int, str]:
-    """v1 `_parse_score`: '<n>|<reason>' with tolerance for missing parts."""
+    """'<n>|<reason>' with tolerance for missing parts."""
     match = re.search(r"\d{1,3}", text)
     score = max(0, min(100, int(match.group(0)))) if match else 0
     reason = text.split("|", 1)[1].strip() if "|" in text else re.sub(r"^\D*\d{1,3}\D*", "", text).strip()
@@ -52,7 +52,7 @@ def parse_score(text: str) -> tuple[int, str]:
 
 
 def parse_assessment(reply: str, masters: list[str]) -> Assessment:
-    """v1: the MATCH / MASTER / LEGIT lines; an unknown master falls back to the first one."""
+    """The MATCH / MASTER / LEGIT lines; an unknown master falls back to the first one."""
     result = Assessment()
     for line in reply.splitlines():
         line = line.strip().lstrip("*#").strip()
@@ -71,7 +71,7 @@ def parse_assessment(reply: str, masters: list[str]) -> Assessment:
 
 
 def baseline(material: Material, preferred: str) -> str:
-    """v1 `profile_baseline`: the master standing for the candidate (configured, else the first)."""
+    """The master standing for the candidate (configured, else the first)."""
     return material.masters.get(preferred) or next(iter(material.masters.values()))
 
 

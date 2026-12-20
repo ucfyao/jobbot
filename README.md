@@ -84,7 +84,7 @@ flowchart LR
 | apply | Checks the posting is open, fills the form, stops at submit | a few calls per form |
 | track | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
 
-Each stage stops at its own daily cap (Settings → Pipeline), and the stages after it go on with theirs;
+Each stage stops at its own daily cap (Settings → Advanced), and the stages after it go on with theirs;
 what is left carries over to the next run. When your subscription's limit is reached, every model stage
 pauses until the next day. Jobs you add by hand go first. After them, scoring takes the newest postings
 and tailoring the highest scores. After every run jobbot writes a **brief**: what waits for you, what
@@ -122,7 +122,7 @@ track: 0 to follow up, 0 marked ghosted
 
 > [!NOTE]
 > A run uses your subscription. The example's daily caps allow up to 80 scoring and 20 tailoring calls.
-> For a first look, lower them on Settings → Pipeline (or under `quota.daily_calls` in
+> For a first look, lower them on Settings → Advanced (or under `quota.daily_calls` in
 > `config/settings.yaml`), and set *CVs per run, at most* to 1.
 
 Then make it yours by following the setup checklist on the first page, or the [setup guide](#setup-guide) below.
@@ -131,8 +131,8 @@ Then make it yours by following the setup checklist on the first page, or the [s
 
 ### 1. Your facts
 
-jobbot tailors only from what you give it. Edit these files on Settings → Files, in any editor, or by
-asking Claude (see [Claude Code skills](#claude-code-skills)):
+jobbot tailors only from what you give it. Fill them in on Settings → Profile (answers and the cover
+letter template are under Advanced → Files), or edit the files in any editor, or ask Claude (see [Claude Code skills](#claude-code-skills)):
 
 | File | What goes in it | |
 |---|---|---|
@@ -146,23 +146,25 @@ The example files explain every field. Delete `config/masters/` examples once yo
 
 ### 2. What to search for
 
-On Settings → Search (or `config/settings.yaml`):
+On Settings → Job search (or `config/settings.yaml`):
 
-- **Searches:** keyword and location pairs, for example "Senior Backend Engineer" in "Sydney".
-- **Filters:** titles, companies and description terms to exclude, and the locations to accept.
-- **Max age** of postings, and how many to take per search.
+- **What to look for:** a job title and where, for example "Senior Backend Engineer" in "Sydney". Postings
+  elsewhere are left out unless they are remote; the places come from these searches.
+- **Where to look:** turn job sites on or off. Under each one, add the companies to watch (Greenhouse,
+  Lever and Ashby board names, Workday tenants, or any careers page URL); they are kept in
+  `config/employers.yaml`.
+- **Leave out:** titles, companies, description terms and sites.
 
-On Settings → Sources, turn platforms on or off. Add companies to watch in `config/employers.yaml`
-(Greenhouse, Lever and Ashby board names, Workday tenants, or any careers page URL).
+How far back to search, how many postings per search and a hand-written location list are under Advanced.
 
 ### 3. Models and limits
 
-On Settings → Pipeline:
+The defaults work; change them on Settings → Advanced:
+
+- The score threshold, and how many CVs to tailor per run.
 
 - The provider: `claude` or `codex`.
 - The model per stage. By default, sonnet for scoring and answers, and opus for tailoring.
-- The score threshold.
-- How many CVs to tailor per run.
 - The **daily call cap per stage**. Start low, and raise it once you have seen what a run uses.
 
 ### 4. Check it
@@ -201,7 +203,7 @@ party ever holds your access.
 2. Under **Google Auth Platform**, set up the consent screen as **External**, and add your own address
    as a **test user**.
 3. Under **Clients**, create an OAuth client of type **Desktop app** and download its JSON.
-4. On Settings → Accounts → Gmail, paste the JSON and click **Connect Gmail**. In the browser tab that
+4. On Settings → Integrations → Gmail, paste the JSON and click **Connect Gmail**. In the browser tab that
    opens, allow access. Google warns that the app is unverified: it is your own, so continue.
 
 From a terminal instead: `uv run jobbot login gmail --client ~/Downloads/client_secret_….json`.
@@ -222,7 +224,7 @@ each email to an application. The search terms cover the common ATS, plus SEEK, 
 
 ### 7. The daily run (optional)
 
-On Settings → Accounts → Daily run, pick a time and click **Turn on**. From a terminal:
+On Settings → Integrations → Daily run, pick a time and click **Turn on**. From a terminal:
 
 ```bash
 uv run jobbot schedule install --at 08:00      # status, remove
@@ -332,7 +334,7 @@ JOBBOT_DATA_DIR=…`.
 <details>
 <summary><b>"LinkedIn jobs are waiting: run <code>jobbot login linkedin</code> first"</b></summary>
 
-Easy Apply needs your LinkedIn session. Sign in once on Settings → Accounts. The application stays
+Easy Apply needs your LinkedIn session. Sign in once on Settings → Integrations. The application stays
 ready in the meantime. Jobs on company sites apply without it.
 </details>
 
@@ -340,7 +342,7 @@ ready in the meantime. Jobs on company sites apply without it.
 <summary><b>"stopped early: daily cap of N calls for 'draft' reached"</b></summary>
 
 That is the cap working as intended. Only that stage stops; the others go on with their own caps, and
-the rest carries over to the next run. Raise the cap on Settings → Pipeline if you want more per day.
+the rest carries over to the next run. Raise the cap on Settings → Advanced if you want more per day.
 Tailoring takes about 2-3 calls per CV, because of the fabrication check and its retries.
 </details>
 

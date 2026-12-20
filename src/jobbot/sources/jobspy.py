@@ -1,7 +1,7 @@
-"""Indeed through python-jobspy, as ApplyPilot does (row mapping from its discovery/jobspy.py).
+"""Indeed through the python-jobspy library.
 
-JobSpy is synchronous and pandas-based, so it runs in a worker thread. Indeed sometimes gives the
-employer's own apply link (`job_url_direct`). LinkedIn is searched by sources/linkedin.py (v1).
+The library is synchronous and pandas-based, so it runs in a worker thread. Indeed sometimes gives the
+employer's own apply link (`job_url_direct`). LinkedIn is searched by sources/linkedin.py.
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ class JobSpySource:
             kwargs["hours_old"] = self.max_age_days * 24
         try:
             frame = await asyncio.to_thread(self.scrape, **kwargs)
-        except Exception as error:  # JobSpy raises plain exceptions for blocks and layout changes
+        except Exception as error:  # the library raises plain exceptions for blocks and layout changes
             raise SourceError(f"jobspy {','.join(self.sites)}: {error}") from error
         rows: list[dict[str, Any]] = frame.to_dict("records") if hasattr(frame, "to_dict") else list(frame)
         jobs = [job for job in (row_to_job(row) for row in rows) if job is not None]

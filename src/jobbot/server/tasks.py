@@ -1,6 +1,6 @@
 """The one background task the dashboard runs at a time: a pipeline run, or an apply.
 
-Like ApplyPilot's search_state, a single-process guard: it stops two runs started from the browser
+A single-process guard: it stops two runs started from the browser
 from overlapping, not a `jobbot run` from the terminal (SQLite's WAL and busy timeout keep that safe,
 just slower). Each task runs on its own thread with its own event loop and database connection.
 

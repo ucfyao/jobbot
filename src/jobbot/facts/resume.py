@@ -1,4 +1,4 @@
-"""A tailored CV as the model returns it, and the text the code assembles from it (ApplyPilot tailor.py).
+"""A tailored CV as the model returns it, and the text the code assembles from it.
 
 The model never writes the header: the name and contact line come from profile.yaml. Section names are
 the plain ones an ATS parses (SUMMARY, TECHNICAL SKILLS, EXPERIENCE, PROJECTS, EDUCATION).
@@ -42,7 +42,7 @@ def contact_line(profile: CandidateProfile) -> str:
 
 
 def assemble_resume_text(data: TailoredResume, profile: CandidateProfile) -> str:
-    """ApplyPilot `assemble_resume_text`: header from the profile, every field sanitized."""
+    """Header from the profile, every field sanitized."""
     lines = [profile.personal.full_name, sanitize_text(data.title or "Software Engineer")]
     if profile.personal.location:
         lines.append(profile.personal.location)

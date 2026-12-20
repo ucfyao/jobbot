@@ -1,9 +1,9 @@
 """PDFs for the tailored CV and the cover letter.
 
-The CV: ApplyPilot scoring/pdf.py (parse the assembled text, one-column HTML with plain section names,
-headless Chromium). The text stays selectable, with no tables or images, so an ATS reads it. Page size
-is A4 rather than ApplyPilot's US Letter, and every value is HTML-escaped.
-The cover letter: v1 cover.py `render_cover_pdf` (a plain business letter).
+The CV: parse the assembled text into one-column HTML with plain section names, printed by
+headless Chromium. The text stays selectable, with no tables or images, so an ATS reads it. Page size
+is A4, and every value is HTML-escaped.
+The cover letter: a plain business letter.
 """
 
 from __future__ import annotations

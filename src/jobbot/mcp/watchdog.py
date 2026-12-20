@@ -1,10 +1,9 @@
-"""What ends an agent run that goes nowhere (AIHawk apply.py `_Watch`).
+"""What ends an agent run that goes nowhere.
 
 The same calls with the same results, in a cycle of up to LOOP_CYCLE calls, are warned at LOOP_WARN
-repeats and stopped at LOOP_STOP (Gemini CLI stops at five repeats of up to five calls; OpenClaw counts a
-repeat only when the result is the same too, so ArrowDown down a long list is not a loop). AIHawk's
-second check, a model reading the last calls, is left out: it costs a call, and the step limit in the
-guard ends the loops it would catch.
+repeats and stopped at LOOP_STOP. A repeat counts only when the result is the same too, so ArrowDown down a
+long list is not a loop. A second check, a model reading the last calls, is left out: it costs a call,
+and the step limit in the guard ends the loops it would catch.
 """
 
 from __future__ import annotations

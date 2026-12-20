@@ -149,7 +149,7 @@ def enrich(
     limit: Annotated[int, typer.Option(help="At most this many jobs.")] = 100,
     browser: Annotated[
         bool,
-        typer.Option(help="Open pages in a browser (as ApplyPilot does); --no-browser uses plain requests."),
+        typer.Option(help="Open pages in a browser; --no-browser uses plain requests."),
     ] = True,
 ) -> None:
     """Read the pages of jobs listed without a full description; identify the ATS from apply links."""
@@ -256,7 +256,7 @@ def review(
     ready: Annotated[list[int] | None, typer.Option("--ready", help="Application id to mark ready.")] = None,
     skip: Annotated[list[int] | None, typer.Option("--skip", help="Application id to skip.")] = None,
 ) -> None:
-    """List drafted applications; --ready / --skip move them on. Ready ones get a cover letter (v1)."""
+    """List drafted applications; --ready / --skip move them on. Ready ones get a cover letter."""
     from jobbot.db import repo
     from jobbot.domain.models import Actor
     from jobbot.domain.state import InvalidTransition

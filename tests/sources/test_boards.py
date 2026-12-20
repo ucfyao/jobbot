@@ -116,7 +116,7 @@ async def test_workday_filters_by_location_then_fetches_details() -> None:
 
 
 async def test_workday_hidden_locations_are_filtered_out() -> None:
-    # ApplyPilot reads only the list's location text: "2 Locations" matches no accept pattern
+    # only the list's location text is read: "2 Locations" matches no accept pattern
     source = WorkdaySource(
         mock_http(workday_site), [REA], locations=LocationFilters(accept_patterns=["Sydney"])
     )

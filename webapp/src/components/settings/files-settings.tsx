@@ -13,22 +13,16 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
-
-const GROUPS: { title: string; match: (name: string) => boolean }[] = [
-  { title: 'About you', match: (n) => n === 'profile.yaml' || n === 'answers.yaml' },
-  { title: 'Writing', match: (n) => n === 'preferences.md' || n === 'cover_template.md' },
-  { title: 'Master CVs', match: (n) => n.startsWith('masters/') },
-  { title: 'Also in the forms', match: (n) => ['settings.yaml', 'employers.yaml', 'sites.yaml'].includes(n) },
-]
+import type { FileGroup } from './file-groups'
 
 const ABOUT: Record<string, string> = {
-  'profile.yaml': 'Contact details, work rights, and the facts a CV must keep.',
+  'profile.yaml': 'Your details, as on the Profile page.',
   'answers.yaml': 'Fixed answers to application form questions, matched by keywords.',
   'preferences.md': 'What jobs you want, in your words. Scoring reads it.',
   'cover_template.md': 'Style guide for cover letters.',
-  'settings.yaml': 'Everything on the Search, Sources and Pipeline pages, plus a few rarer keys.',
-  'employers.yaml': 'The company boards on the Sources page.',
-  'sites.yaml': 'The site rules on the Sources page.',
+  'settings.yaml': 'Job search and Advanced, plus a few rarer keys (auto-send, data folder, notifications).',
+  'employers.yaml': 'The companies you follow, on the Job search page.',
+  'sites.yaml': 'The sites to leave alone or apply to by hand.',
 }
 
 const label = (name: string) => name.replace(/^masters\//, '')
@@ -37,14 +31,16 @@ interface Props {
   name: string // the open file, kept by the app so other pages can open one
   onName: (name: string) => void
   files: ConfigFileInfo[]
+  groups: FileGroup[] // which files this page lists
   onSaved: () => void
 }
 
-export function FilesSettings({ files, onSaved, name: requested, onName: setName }: Props) {
-  // "masters/" opens the first master CV; a name that is not a config file falls back to the profile.
+export function FilesSettings({ files: all, groups, onSaved, name: requested, onName: setName }: Props) {
+  const files = all.filter((f) => groups.some((g) => g.match(f.name)))
+  // "masters/" opens the first master CV; a name not listed here falls back to the first file listed.
   const name = files.some((f) => f.name === requested)
     ? requested
-    : (files.find((f) => f.name.startsWith(requested))?.name ?? 'profile.yaml')
+    : (files.find((f) => f.name.startsWith(requested))?.name ?? files.find((f) => groups[0].match(f.name))?.name ?? '')
   const { resolvedTheme } = useTheme()
   const [saved, setSaved] = useState<string | null>(null) // text on disk; null while loading
   const [text, setText] = useState('')
@@ -57,6 +53,7 @@ export function FilesSettings({ files, onSaved, name: requested, onName: setName
     let live = true
     setSaved(null)
     setProblems([])
+    if (!name) return
     getConfigFile(name)
       .then((file) => {
         if (!live) return
@@ -112,7 +109,7 @@ export function FilesSettings({ files, onSaved, name: requested, onName: setName
   return (
     <div className="grid gap-6 lg:grid-cols-[14rem_1fr]">
       <nav className="space-y-4" aria-label="Config files">
-        {GROUPS.map((group) => {
+        {groups.map((group) => {
           const items = files.filter((f) => group.match(f.name))
           return (
             <div key={group.title} className="space-y-1">

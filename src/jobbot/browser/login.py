@@ -1,6 +1,6 @@
-"""`jobbot login <platform>`: sign in by hand in a visible window and keep the session (v1 linkedin_login.py).
+"""`jobbot login <platform>`: sign in by hand in a visible window and keep the session.
 
-LinkedIn is recognised by its signed-in URLs, as in v1. Other platforms have no such rule yet: the
+LinkedIn is recognised by its signed-in URLs. Other platforms have no such rule yet: the
 person presses Enter in the terminal once signed in.
 """
 
@@ -28,7 +28,7 @@ AUTH_COOKIES = {"linkedin": "li_at"}
 
 
 def looks_signed_in(url: str) -> bool:
-    """v1 `_looks_authed` (LinkedIn)."""
+    """Whether a LinkedIn URL is one only a signed-in person reaches."""
     if not url or url == "about:blank" or any(p in url for p in UNAUTH_PATTERNS):
         return False
     return any(p in url for p in AUTH_PATTERNS)

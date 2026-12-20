@@ -1,6 +1,6 @@
 """What the claude and codex providers share: finding the binary, running it, spotting usage limits.
 
-Ported from career v1 lib/ai_cli.py, including the absolute-path fallbacks that launchd needs
+Includes the absolute-path fallbacks that launchd needs
 (its PATH is only /usr/bin:/bin, so `shutil.which` finds nothing there).
 """
 

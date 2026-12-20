@@ -71,7 +71,7 @@ async def test_search_pages_and_fetches_details() -> None:
     jobs = await LinkedInSource(mock_http(site)).search(QUERY, limit=50)
     assert len(jobs) == 10
     first = jobs[0]
-    # the bot-check detail page is not retried: the job keeps its card's data (as JobSpy does)
+    # the bot-check detail page is not retried: the job keeps its card's data
     assert (first.source_id, first.title, first.company) == (
         "4430896356",
         "C++ Software Engineer",

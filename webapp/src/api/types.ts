@@ -203,11 +203,34 @@ export interface SitesValues {
   blocked_sso: string[]
 }
 
+export interface ProfileValues {
+  personal: {
+    full_name: string
+    email: string
+    phone: string
+    location: string
+    linkedin_url: string
+    github_url: string
+    website_url: string
+  }
+  work_authorization: Record<string, string>
+  availability: Record<string, string>
+  education_level: string
+  skills_boundary: Record<string, string[]>
+  resume_facts: {
+    preserved_companies: string[]
+    preserved_projects: string[]
+    preserved_school: string
+    real_metrics: string[]
+  }
+}
+
 export interface ConfigView {
   files: ConfigFileInfo[]
   settings: SettingsValues | null
   employers: EmployersValues | null
   sites: SitesValues | null
+  profile: ProfileValues | null
   problems: string[]
 }
 
@@ -228,7 +251,7 @@ export interface FieldProblem {
   line: number | null
 }
 
-export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml'
+export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml' | 'profile.yaml'
 
 // ── Adding a job, sign-ins, schedule ─────────────────────────────────────────
 
