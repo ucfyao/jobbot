@@ -14,7 +14,7 @@ from jobbot.facts.validate import sanitize_text, validate_cover_letter, validate
 from jobbot.llm.cache import Cache
 from jobbot.llm.client import LLM
 from jobbot.pipeline.cover import cover, normalize_cover
-from jobbot.pipeline.draft import draft, parse_judgement
+from jobbot.pipeline.draft import draft, parse_judgement, tailor_prompt
 from jobbot.pipeline.score import parse_assessment, score
 from jobbot.render.pdf import build_resume_html, parse_entries, parse_resume
 from jobbot.settings import DraftSettings, GateSettings, Settings
@@ -115,6 +115,26 @@ def test_fabricated_skills_and_dropped_names_are_errors() -> None:
     assert validate_resume(resume(summary="Here is the revised resume."), PROFILE).errors == [
         "LLM self-talk: 'here is the revised'"
     ]
+
+
+def test_skills_added_for_the_job_are_flagged_not_rejected() -> None:
+    data = resume(skills=[SkillRow(category="Cloud", items="python, Kubernetes (EKS), AWS RDS, Billing")])
+    result = validate_resume(data, PROFILE, master=MASTER)
+    # python is in the boundary (any case), billing is in the master; the rest were added for the job
+    assert result.passed
+    assert result.warnings == [
+        "Added for this job (not in your profile or master CVs): Kubernetes, EKS, AWS RDS"
+    ]
+    assert validate_resume(resume(), PROFILE, master=MASTER).warnings == []
+
+
+def test_preserved_projects_must_stay() -> None:
+    facts = PROFILE.resume_facts.model_copy(update={"preserved_projects": ["Demo Project"]})
+    profile = PROFILE.model_copy(update={"resume_facts": facts})
+    assert validate_resume(resume(), profile).errors == ["Project 'Demo Project' missing from projects"]
+    kept = resume(projects=[Entry(header="Demo Project - LLM tutor", bullets=["Shipped retrieval"])])
+    assert validate_resume(kept, profile).errors == []
+    assert "Preserved projects: Demo Project" in tailor_prompt(Material(profile, {"m": MASTER}, ""), [])
 
 
 def test_cover_letter_checks() -> None:
@@ -242,6 +262,19 @@ async def test_draft_retries_with_the_problems_then_passes_the_judge(
     assert text.startswith("Alex Example\nBackend Engineer\nSydney, NSW\nalex@example.com\n\nSUMMARY")
     assert json.loads((folder / "tailor.json").read_text())["status"] == "approved"
     assert "Engineer at Acme Pty Ltd" in Path(str(app.cv_path)).read_text()  # the HTML handed to the printer
+
+
+async def test_the_judges_notes_are_flagged_even_when_it_passes(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    app_id = scored(conn)
+    reply = "VERDICT: PASS\nISSUES: Minor stretch: Kubernetes is learnable from Docker."
+    llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), reply])
+    await draft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", render=pdf_stub)
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.risk_flags == [
+        "judge: Minor stretch: Kubernetes is learnable from Docker."
+    ]
 
 
 async def test_a_draft_the_judge_never_passes_is_kept_with_flags(

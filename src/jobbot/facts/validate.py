@@ -88,6 +88,22 @@ def allowed_skills(profile: CandidateProfile) -> set[str]:
     return {skill.lower().strip() for items in profile.skills_boundary.values() for skill in items}
 
 
+def added_skills(data: TailoredResume, profile: CandidateProfile, master: str = "") -> list[str]:
+    """Skills the CV lists that neither the profile's skills boundary nor the master names: added for the
+    job as learnable stretches. They are allowed, and each is shown to the person in review."""
+    allowed = allowed_skills(profile)
+    source = f" {_plain(master)} "
+    found: list[str] = []
+    for row in data.skills:
+        for item in re.split(r"[,()]", row.items):
+            name = item.strip()
+            if not name or name.lower() in allowed or name in found:
+                continue
+            if f" {_plain(name)} " not in source:
+                found.append(name)
+    return found
+
+
 def _banned(text: str, master: str = "") -> list[str]:
     """Banned words in `text`, except those the person's own master uses ("dedicated servers")."""
     own = master.lower()
@@ -120,11 +136,16 @@ def validate_resume(
     for fake in sorted(FABRICATION_WATCHLIST):
         if len(fake) > 2 and fake not in allowed and fake in skills_text:
             result.errors.append(f"Fabricated skill: '{fake}'")
+    if added := added_skills(data, profile, master):
+        result.warnings.append(f"Added for this job (not in your profile or master CVs): {', '.join(added)}")
 
     facts = profile.resume_facts
     for company in facts.preserved_companies:
         if not any(company.lower() in f"{e.header} {e.subtitle}".lower() for e in data.experience):
             result.errors.append(f"Company '{company}' missing from experience")
+    for project in facts.preserved_projects:
+        if not any(project.lower() in f"{e.header} {e.subtitle}".lower() for e in data.projects):
+            result.errors.append(f"Project '{project}' missing from projects")
     if facts.preserved_school and facts.preserved_school.lower() not in data.education.lower():
         result.errors.append(f"Education '{facts.preserved_school}' missing")
 

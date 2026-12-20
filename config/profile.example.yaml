@@ -20,8 +20,9 @@ availability:
 
 education_level: "Master of Information Technology"
 
-# The only skills a tailored CV may list. A watchlist of unrelated tools (Rust, Django, certifications...)
-# is rejected unless it is here.
+# The skills you really have. A tailored CV may also list a tool the job asks for that you could pick up
+# quickly (Kubernetes if you know Docker): each one is flagged in review. A watchlist of unrelated tools
+# (Rust, Django, certifications...) is rejected unless it is here.
 skills_boundary:
   languages: [TypeScript, Python, SQL]
   frameworks: [Next.js, React, FastAPI, Node.js]
@@ -30,6 +31,6 @@ skills_boundary:
 
 resume_facts:
   preserved_companies: ["Acme Pty Ltd"]       # every tailored CV keeps each of these in its experience
-  preserved_projects: ["Demo Project"]
+  preserved_projects: ["Demo Project"]     # every tailored CV keeps each of these in its projects
   preserved_school: "Example University"
   real_metrics: ["4,000 customers", "40%"]   # numbers that may never change
