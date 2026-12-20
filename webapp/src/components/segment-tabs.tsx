@@ -18,7 +18,7 @@ export function SegmentTabs({ value, onChange, overview, mailPending }: Props) {
         const n = countOf(overview, s.id)
         return (
           <Fragment key={s.id}>
-            {(s.id === 'sent' || s.id === 'all') && <span aria-hidden className="mx-1 h-5 w-px bg-border" />}
+            {(s.id === 'sent' || s.id === 'all') && <span aria-hidden className="mx-1 hidden h-5 w-px bg-border sm:block" />}
             <button
               type="button"
               aria-pressed={value === s.id}

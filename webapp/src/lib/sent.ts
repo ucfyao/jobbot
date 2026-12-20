@@ -43,12 +43,16 @@ export function groupSent(board: InterviewBoard): SentGroup[] {
   })).filter((g) => g.rows.length > 0)
 }
 
+/** Closed is folded away unless opened, or unless it is all there is. */
+export function isFolded(group: SentGroup, groups: SentGroup[], closedOpen: boolean): boolean {
+  return group.id === 'closed' && !closedOpen && groups.length > 1
+}
+
 /** The ids in the order the Sent table shows them, for stepping through with J/K. */
 export function sentOrder(board: InterviewBoard | null, closedOpen: boolean): number[] {
   if (!board) return []
-  return groupSent(board)
-    .filter((g) => g.id !== 'closed' || closedOpen)
-    .flatMap((g) => g.rows.map((r) => r.card.application_id))
+  const groups = groupSent(board)
+  return groups.filter((g) => !isFolded(g, groups, closedOpen)).flatMap((g) => g.rows.map((r) => r.card.application_id))
 }
 
 export function ago(days: number | null): string {

@@ -3,7 +3,7 @@ import type { InterviewBoard, Lane } from '@/api/types'
 import { StatusBadge } from '@/components/badges'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ago, groupSent, targets } from '@/lib/sent'
+import { ago, groupSent, isFolded, targets } from '@/lib/sent'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -41,7 +41,7 @@ export function SentTable({ board, openId, onOpen, onMove, closedOpen, onClosedO
         <span>Last note</span>
       </div>
       {groups.map((group) => {
-        const collapsed = group.id === 'closed' && !closedOpen
+        const collapsed = isFolded(group, groups, closedOpen)
         const heading = (
           <>
             {group.title}
@@ -50,7 +50,7 @@ export function SentTable({ board, openId, onOpen, onMove, closedOpen, onClosedO
         )
         return (
           <section key={group.id} aria-label={group.title} className="border-b last:border-b-0">
-            {group.id === 'closed' ? (
+            {group.id === 'closed' && groups.length > 1 ? (
               <button
                 type="button"
                 aria-expanded={!collapsed}
