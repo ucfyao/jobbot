@@ -1,9 +1,10 @@
 """`jobbot run`: pipeline stages in order, one after another (ApplyPilot pipeline.py, sequential mode).
 
 Stages are put in STAGE_ORDER whatever order they are named in. A stage that fails is recorded and the
-next one runs, as in ApplyPilot. When a stage stops on the daily quota or the subscription limit, the
-remaining stages that call the model are skipped for the day (design §6.4); track still runs. Applying
-is not a stage here: it needs the person (or `jobbot apply`), so it is never scheduled.
+next one runs, as in ApplyPilot. A stage that reaches its own daily cap stops alone: the stages after it
+still use their own caps. When the subscription limit is hit, the quota guard pauses every stage for the
+day, so each one stops before calling the model. Applying is not a stage here: it needs the person (or
+`jobbot apply`), so it is never scheduled.
 """
 
 from __future__ import annotations
@@ -23,7 +24,6 @@ log = logging.getLogger(__name__)
 
 STAGE_ORDER = ("discover", "enrich", "score", "draft", "cover", "track")
 DEFAULT_STAGES = ("discover", "enrich", "score", "draft", "track")
-USES_MODEL = frozenset({"enrich", "score", "draft", "cover"})
 
 
 @dataclass
@@ -32,7 +32,6 @@ class StageResult:
     summary: str = ""
     errors: list[str] = field(default_factory=list)
     stopped: str = ""  # the quota or subscription limit ended it
-    skipped: bool = False
     data: object = None  # the stage's own report
 
 
@@ -44,8 +43,9 @@ class RunReport:
     def lines(self) -> list[str]:
         out = []
         for stage in self.stages:
-            text = "skipped (limit reached)" if stage.skipped else stage.summary
-            out.append(f"{stage.name}: {text}" + (f" — {len(stage.errors)} errors" if stage.errors else ""))
+            out.append(
+                f"{stage.name}: {stage.summary}" + (f" — {len(stage.errors)} errors" if stage.errors else "")
+            )
         return out
 
 
@@ -73,17 +73,15 @@ def resolve(names: Sequence[str] | None) -> list[str]:
 async def run(names: Sequence[str], stages: Mapping[str, StageFn]) -> RunReport:
     report = RunReport()
     for name in names:
-        if report.stopped and name in USES_MODEL:
-            report.stages.append(StageResult(name, skipped=True))
-            continue
         try:
             result = await stages[name]()
         except Exception as error:  # one stage failing must not lose the rest of the run
             log.exception("stage %s failed", name)
             result = StageResult(name, summary="failed", errors=[f"{type(error).__name__}: {error}"])
         report.stages.append(result)
-        if result.stopped and not report.stopped:
-            report.stopped = f"{name}: {result.stopped}"
+        if result.stopped:
+            stop = f"{name}: {result.stopped}"
+            report.stopped = f"{report.stopped}; {stop}" if report.stopped else stop
     return report
 
 

@@ -81,10 +81,11 @@ flowchart LR
 | apply | Checks the posting is open, fills the form, stops at submit | a few calls per form |
 | track | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
 
-Each stage stops at its daily cap (Settings → Pipeline). When a stage reaches its cap or your
-subscription's limit, the model stages after it are skipped, and the rest carries over to the next
-run. After every run jobbot writes a **brief**: what waits for you, what changed, and how many calls
-it used.
+Each stage stops at its own daily cap (Settings → Pipeline), and the stages after it go on with theirs;
+what is left carries over to the next run. When your subscription's limit is reached, every model stage
+pauses until the next day. Jobs you add by hand go first. After them, scoring takes the newest postings
+and tailoring the highest scores. After every run jobbot writes a **brief**: what waits for you, what
+changed, and how many calls it used.
 
 <img src="docs/images/brief.png" width="700" alt="The brief written after a run">
 
@@ -334,9 +335,9 @@ ready in the meantime. Jobs on company sites apply without it.
 <details>
 <summary><b>"stopped early: daily cap of N calls for 'draft' reached"</b></summary>
 
-That is the cap working as intended. The rest carries over to the next run. Raise the cap on Settings
-→ Pipeline if you want more per day. Tailoring takes about 2-3 calls per CV, because of the
-fabrication check and its retries.
+That is the cap working as intended. Only that stage stops; the others go on with their own caps, and
+the rest carries over to the next run. Raise the cap on Settings → Pipeline if you want more per day.
+Tailoring takes about 2-3 calls per CV, because of the fabrication check and its retries.
 </details>
 
 <details>

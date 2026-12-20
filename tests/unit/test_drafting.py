@@ -169,10 +169,10 @@ async def test_score_gates_weak_and_suspicious_jobs(conn: sqlite3.Connection, tm
     weak = add_job(conn, "Sales Lead", "Weak Co")
     shady = add_job(conn, "Engineer", "Shady Co")
     add_job(conn, "No JD", "Empty Co", description="")
-    replies = [
-        "MATCH: 85|strong fit\nMASTER: fullstack\nLEGIT: likely-real|clear stack",
-        "MATCH: 20|sales role\nMASTER: fullstack\nLEGIT: caution|thin",
+    replies = [  # newest first: shady, weak, strong
         "MATCH: 90|fit\nMASTER: java\nLEGIT: suspicious|contradictions",
+        "MATCH: 20|sales role\nMASTER: fullstack\nLEGIT: caution|thin",
+        "MATCH: 85|strong fit\nMASTER: fullstack\nLEGIT: likely-real|clear stack",
     ]
     llm, claude = make_llm(conn, tmp_path, replies)
     report = await score(conn, llm, MATERIAL, GateSettings(match_threshold=70))
