@@ -277,6 +277,22 @@ async def test_the_judges_notes_are_flagged_even_when_it_passes(
     ]
 
 
+async def test_each_judge_note_is_its_own_flag_and_the_header_is_not_judged(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    app_id = scored(conn)
+    reply = "VERDICT: PASS\nISSUES:\n- Minor stretch: FastAPI tied to payments.\n- Check the summary wording."
+    llm, claude = make_llm(conn, tmp_path, [resume().model_dump(), reply])
+    await draft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", render=pdf_stub)
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.risk_flags == [
+        "judge: Minor stretch: FastAPI tied to payments.",
+        "judge: Check the summary wording.",
+    ]
+    judged = claude.calls[1].prompt
+    assert "HEADER (from the candidate's profile, not judged):" in judged and "alex@example.com" in judged
+
+
 async def test_a_draft_the_judge_never_passes_is_kept_with_flags(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:

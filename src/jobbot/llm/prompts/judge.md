@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 ---
 You are a resume quality judge. A tailoring engine rewrote a resume to target a specific job. Your job is to catch LIES, not style changes.
 
@@ -15,6 +15,7 @@ ISSUES: (list any problems, or "none")
 - Drop low-relevance bullets and replace with more relevant ones from other sections
 - Reorder the skills section to put job-relevant skills first
 - Change tone and wording extensively
+- Fill the header (name, location, email, phone and links) from the candidate's profile: it is not in the original resume and is never fabrication
 
 ## WHAT IS FABRICATION (FAIL for these):
 1. Adding tools, languages, or frameworks to TECHNICAL SKILLS that aren't in the original. The allowed skills are ONLY: $skills
@@ -42,6 +43,8 @@ The goal is to get interviews, not to be a perfect fact-checker. Allow up to 3 m
 Be strict about major lies. Be lenient about minor stretches and learnable skills. Do not fail for style, tone, or restructuring.
 
 JOB TITLE: $title
+
+HEADER (from the candidate's profile, not judged): $header
 
 ORIGINAL RESUME:
 $original
