@@ -57,7 +57,7 @@ export function GmailSettings({ busy }: { busy: boolean }) {
   return (
     <Section
       title="Gmail"
-      description="Reads replies from employers on each run (read-only) and updates the applications they are about. Sure answers change the status at once and can be undone; the rest wait on the Emails page."
+      description="Reads replies from employers on each run (read-only) and updates the applications they are about. Sure answers change the status at once and can be undone; the rest wait under Applications → Sent for you to confirm."
     >
       {!account && <Skeleton className="h-24" />}
       {account?.connected && (

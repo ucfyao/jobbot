@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { cn } from '@/lib/utils'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { AdvancedSettings } from './advanced-settings'
 import { CONFIG_FILES, YOUR_FILES } from './file-groups'
 import { IntegrationsSettings } from './integrations-settings'
@@ -74,6 +75,7 @@ export function SettingsPage({ busy, tab: asked, onTab: setTab, file, onFile }: 
             {t.title}
           </button>
         ))}
+        <ThemeToggle className="lg:mt-4" />
       </nav>
 
       <div className={cn('min-w-0 flex-1 space-y-6', tab !== 'profile' && tab !== 'advanced' && 'max-w-3xl')}>

@@ -19,6 +19,7 @@ interface Props {
   onOpen: (id: number) => void
   touched: Set<number> // applications the current or last run worked on
   busyId: number | null // the application the run is working on now
+  empty: string // what to say when there are no rows
 }
 
 function SortHead({ id, sort, onSort, children, className }: { id: Sort; sort: Sort; onSort: (s: Sort) => void; children: string; className?: string }) {
@@ -52,13 +53,13 @@ function Flags({ flags }: { flags: string[] }) {
   )
 }
 
-function Empty() {
-  return <div className="flex h-32 items-center justify-center text-sm text-muted-foreground">No applications match these filters.</div>
+function Empty({ text }: { text: string }) {
+  return <div className="flex h-32 items-center justify-center px-4 text-center text-sm text-muted-foreground">{text}</div>
 }
 
-// Columns drop out as the list's own width shrinks (the sidebar or the detail sheet may take room),
+// Columns drop out as the list's own width shrinks (the detail sheet may take room),
 // and below 42rem the table becomes a list of cards.
-export function JobsTable({ jobs, dim, sort, onSort, selected, onSelect, openId, onOpen, touched, busyId }: Props) {
+export function JobsTable({ jobs, dim, sort, onSort, selected, onSelect, openId, onOpen, touched, busyId, empty }: Props) {
   const rows = jobs ?? []
   const all = rows.length > 0 && rows.every((job) => selected.includes(job.application_id))
   const some = !all && rows.some((job) => selected.includes(job.application_id))
@@ -83,7 +84,7 @@ export function JobsTable({ jobs, dim, sort, onSort, selected, onSelect, openId,
           ))}
         {jobs !== null && rows.length === 0 && (
           <li>
-            <Empty />
+            <Empty text={empty} />
           </li>
         )}
         {rows.map((job) => (
@@ -148,7 +149,7 @@ export function JobsTable({ jobs, dim, sort, onSort, selected, onSelect, openId,
           {jobs !== null && rows.length === 0 && (
             <TableRow className="hover:bg-transparent">
               <TableCell colSpan={8}>
-                <Empty />
+                <Empty text={empty} />
               </TableCell>
             </TableRow>
           )}

@@ -1,8 +1,7 @@
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, SearchIcon, XIcon } from 'lucide-react'
-import type { JobPage, Overview, Sort, Status } from '@/api/types'
+import type { JobPage, Sort, Status } from '@/api/types'
 import { STATUSES } from '@/api/types'
 import { JobsTable } from '@/components/jobs-table'
-import { KpiCards } from '@/components/kpi-cards'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -15,6 +14,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { sentence } from '@/lib/format'
+import { type Segment, segmentInfo } from '@/lib/segments'
 
 const PLATFORMS = ['linkedin', 'seek', 'indeed', 'glassdoor', 'greenhouse', 'lever', 'ashby', 'workday', 'company_site', 'email', 'manual']
 
@@ -29,7 +29,7 @@ export interface Filters {
 }
 
 interface Props {
-  overview: Overview | null
+  segment: Exclude<Segment, 'sent'> // Sent has its own table
   jobs: JobPage | null
   loading: boolean
   filters: Filters
@@ -76,13 +76,13 @@ function MultiFilter({ title, options, value, onChange }: { title: string; optio
   )
 }
 
-export function JobsPage({ overview, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, touched, busyId }: Props) {
+export function JobsPage({ segment, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, touched, busyId }: Props) {
   const total = jobs?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / filters.pageSize))
-  const filtered = filters.status.length > 0 || filters.platform.length > 0 || filters.minScore !== null || filters.search !== ''
+  const all = segment === 'all' // only All has a Status filter: the other segments are a set of statuses
+  const filtered = (all && filters.status.length > 0) || filters.platform.length > 0 || filters.minScore !== null || filters.search !== ''
   return (
     <div className="@container/jobs space-y-4">
-      <KpiCards overview={overview} active={filters.status} onPick={(status) => onFilters({ status })} />
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full @2xl/jobs:w-72">
@@ -94,7 +94,7 @@ export function JobsPage({ overview, jobs, loading, filters, onFilters, selected
             onChange={(e) => onFilters({ search: e.target.value })}
           />
         </div>
-        <MultiFilter title="Status" options={STATUSES} value={filters.status} onChange={(v) => onFilters({ status: v as Status[] })} />
+        {all && <MultiFilter title="Status" options={STATUSES} value={filters.status} onChange={(v) => onFilters({ status: v as Status[] })} />}
         <MultiFilter title="Source" options={PLATFORMS} value={filters.platform} onChange={(platform) => onFilters({ platform })} />
         <Select
           value={filters.minScore === null ? 'any' : String(filters.minScore)}
@@ -111,7 +111,7 @@ export function JobsPage({ overview, jobs, loading, filters, onFilters, selected
           </SelectContent>
         </Select>
         {filtered && (
-          <Button variant="ghost" size="sm" onClick={() => onFilters({ status: [], platform: [], minScore: null, search: '' })}>
+          <Button variant="ghost" size="sm" onClick={() => onFilters({ ...(all ? { status: [] } : {}), platform: [], minScore: null, search: '' })}>
             <XIcon /> Reset
           </Button>
         )}
@@ -139,6 +139,7 @@ export function JobsPage({ overview, jobs, loading, filters, onFilters, selected
         onOpen={onOpen}
         touched={touched}
         busyId={busyId}
+        empty={filtered ? 'No applications match these filters.' : segmentInfo(segment).empty}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
