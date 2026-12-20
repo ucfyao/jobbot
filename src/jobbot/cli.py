@@ -619,23 +619,46 @@ def serve(
         raise typer.Exit(1) from error
 
 
+SMALL_SAMPLE = 5  # a rate over fewer applications than this is not shown
+
+
 @app.command()
 def stats(
-    days: Annotated[int | None, typer.Option(help="Only applications sent in the last N days.")] = None,
+    days: Annotated[int | None, typer.Option(help="Only jobs found in the last N days.")] = None,
+    by: Annotated[
+        str, typer.Option(help="Split by: source, ats, score, master, location, work_mode or query.")
+    ] = "source",
 ) -> None:
-    """Funnel and response rates by platform, ATS and score band."""
-    from jobbot.pipeline.track import stats as read_stats
+    """The funnel from found to offer, with why applications stopped, and a breakdown by one dimension."""
+    from jobbot.pipeline.stats import DIMENSIONS
+    from jobbot.pipeline.stats import stats as read_stats
 
+    if by not in DIMENSIONS:
+        raise typer.BadParameter(f"pick one of {', '.join(DIMENSIONS)}", param_hint="--by")
     settings = _settings()
     conn = connect(settings.data.db)
     result = read_stats(conn, days)
     conn.close()
-    typer.echo("funnel: " + "  ".join(f"{status} {n}" for status, n in result.funnel.items() if n))
-    typer.echo(result.total.line("all sent" + (f" ({days}d)" if days else "")))
-    for dimension, rates in result.by.items():
-        typer.echo(f"\nby {dimension}")
-        for key, rate in sorted(rates.items(), key=lambda item: -item[1].sent):
-            typer.echo("  " + rate.line(str(key)))
+
+    def pct(n: int, of: int) -> str:
+        return f"{round(100 * n / of)}%" if of >= SMALL_SAMPLE else "–"
+
+    typer.echo(f"jobs found in the last {days} days" if days else "jobs found, all time")
+    previous = None
+    for step in result.funnel:
+        share = f"{pct(step.count, previous):>5}" if previous is not None else "     "
+        reasons = ", ".join(
+            f"{r.text} {r.count}" + (" (in progress)" if r.waiting else "") for r in step.reasons
+        )
+        typer.echo(f"  {step.label:<16} {step.count:>5} {share}  {reasons}".rstrip())
+        previous = step.count
+    typer.echo(f"\nby {by}: found, passed the gate, sent, answered, interview")
+    for row in result.by[by]:
+        typer.echo(
+            f"  {row.key[:28]:<28} {row.found:>5} {pct(row.passed, row.found):>5} {row.sent:>5}"
+            f" {pct(row.answered, row.sent):>5} {pct(row.interviews, row.sent):>5}"
+        )
+    typer.echo(f"(a rate over fewer than {SMALL_SAMPLE} shows as –)")
 
 
 config_app = typer.Typer(help="The config folder: profile, answers, settings, masters.", no_args_is_help=True)

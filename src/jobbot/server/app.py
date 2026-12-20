@@ -61,7 +61,6 @@ from jobbot.server.contracts import (
     NoteIn,
     OutcomeChange,
     Overview,
-    Rate,
     RedraftRequest,
     ReviewDecision,
     RunDetail,
@@ -321,20 +320,13 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
     @api.get("/api/stats")
     def stats(days: Annotated[int | None, Query(ge=1)] = None) -> StatsView:
-        from jobbot.pipeline.track import stats as read_stats
+        from dataclasses import asdict
+
+        from jobbot.pipeline.stats import stats as read_stats
 
         with db() as conn:
             result = read_stats(conn, days)
-
-        def rows(rates: dict[str, object]) -> list[Rate]:
-            out = [Rate(key=key, **vars(rate)) for key, rate in rates.items()]
-            return sorted(out, key=lambda rate: -rate.sent)
-
-        return StatsView(
-            funnel={str(s): n for s, n in result.funnel.items() if n},
-            total=Rate(key="all", **vars(result.total)),
-            by={dimension: rows(rates) for dimension, rates in result.by.items()},  # type: ignore[arg-type]
-        )
+        return StatsView.model_validate(asdict(result))
 
     # ── The person's decisions ───────────────────────────────────────────────
 

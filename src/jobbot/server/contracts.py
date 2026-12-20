@@ -230,17 +230,41 @@ class TaskState(BaseModel):
     current: RunEvent | None = None  # the item being worked on
 
 
-class Rate(BaseModel):
+class StatsReason(BaseModel):
+    text: str
+    count: int
+    waiting: bool  # still in progress, not lost
+
+
+class FunnelStep(BaseModel):
+    key: str  # found | passed | drafted | approved | sent | answered | interview | offer
+    label: str
+    count: int
+    reasons: list[StatsReason]  # why applications at the step before stopped there; top 3, then "other"
+
+
+class WeekCount(BaseModel):
+    week: str  # the Monday the ISO week starts
+    found: int
+    drafted: int
+    sent: int
+    answered: int
+
+
+class BreakdownRow(BaseModel):
     key: str
+    found: int
+    passed: int
     sent: int
     answered: int
     interviews: int
 
 
 class StatsView(BaseModel):
-    funnel: dict[str, int]
-    total: Rate
-    by: dict[str, list[Rate]]
+    days: int | None  # the range: jobs found in the last N days; None for all time
+    funnel: list[FunnelStep]
+    weekly: list[WeekCount]  # the last 12 ISO weeks, oldest first; ignores the range
+    by: dict[str, list[BreakdownRow]]  # source | ats | score | master | location | work_mode | query
 
 
 # ── Settings ─────────────────────────────────────────────────────────────────

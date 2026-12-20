@@ -57,7 +57,13 @@ def _drain(source: Source) -> list[str]:
     return drained
 
 
-def store(conn: sqlite3.Connection, raw: RawJob, search: SearchSettings, report: SourceReport) -> None:
+def store(
+    conn: sqlite3.Connection,
+    raw: RawJob,
+    search: SearchSettings,
+    report: SourceReport,
+    query: str | None = None,
+) -> None:
     report.found += 1
     if exclusion_reason(raw.title, raw.company, raw.description, search) or not location_ok(
         raw.location, search.location_filter()
@@ -67,7 +73,7 @@ def store(conn: sqlite3.Connection, raw: RawJob, search: SearchSettings, report:
     if company_known(conn, raw.company):
         report.skipped_company += 1
         return
-    _, created = repo.add_discovered(conn, raw, ats=initial_ats(raw))
+    _, created = repo.add_discovered(conn, raw, ats=initial_ats(raw), query=query)
     if created:
         report.new += 1
     else:
@@ -93,7 +99,7 @@ async def discover(conn: sqlite3.Connection, sources: list[Source], search: Sear
                 warnings = _drain(source)
                 source_report.errors += warnings
             for raw in found:
-                store(conn, raw, search, source_report)
+                store(conn, raw, search, source_report, query.keywords)
             progress.item(
                 "discover",
                 "warn" if warnings else "ok",

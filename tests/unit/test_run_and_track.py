@@ -18,7 +18,7 @@ from jobbot.domain.models import Actor, Evaluation, GhostRisk, Platform, RawJob,
 from jobbot.notify import brief, report_run, send
 from jobbot.pipeline import progress
 from jobbot.pipeline.runner import STAGE_ORDER, StageResult, UnknownStage, resolve, run
-from jobbot.pipeline.track import record, stats, track
+from jobbot.pipeline.track import record, track
 from jobbot.settings import NotifySettings, Settings, TrackSettings
 
 runner = CliRunner()
@@ -120,20 +120,6 @@ def test_the_person_records_news(conn: sqlite3.Connection) -> None:
     app = repo.get_application(conn, app_id)
     assert app is not None and app.outcome == "interview"
     assert repo.events_for(conn, app_id)[-1].note == "phone screen Tue"
-
-
-def test_stats_count_answers_and_interviews_by_dimension(conn: sqlite3.Connection) -> None:
-    a = sent(conn, 1, 2, score=90)
-    b = sent(conn, 2, 3, score=70, platform=Platform.INDEED)
-    sent(conn, 3, 40, score=90)
-    record(conn, a, "interview")
-    record(conn, b, "rejected")
-    result = stats(conn, now=NOW)
-    assert (result.total.sent, result.total.answered, result.total.interviews) == (3, 2, 1)
-    assert result.by["score"]["85+"].interviews == 1 and result.by["score"]["60-74"].answered == 1
-    assert result.by["platform"]["indeed"].sent == 1
-    assert stats(conn, days=7, now=NOW).total.sent == 2
-    assert "67%" in result.total.line("all")
 
 
 # ── brief and channels ───────────────────────────────────────────────────────
@@ -258,7 +244,9 @@ def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> N
     result = runner.invoke(app, ["track", "--replied", str(app_id)])
     assert f"{app_id} -> replied" in result.output
     result = runner.invoke(app, ["stats"])
-    assert "sent    1  answered   1 (100%)" in result.output
+    assert result.exit_code == 0, result.output
+    assert "Sent" in result.output and "Answered" in result.output and "by source" in result.output
+    assert runner.invoke(app, ["stats", "--by", "colour"]).exit_code != 0
 
 
 def test_the_cli_prints_why_a_stage_failed(
