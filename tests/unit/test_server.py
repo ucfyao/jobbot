@@ -271,6 +271,16 @@ def test_a_run_from_the_dashboard_writes_the_brief(client: TestClient) -> None:
     assert "# jobbot" in client.get("/api/brief").json()["text"]
 
 
+def test_the_dashboard_brief_is_the_last_run_and_what_waits_now(client: TestClient, db) -> None:  # noqa: ANN001
+    assert client.get("/api/brief").json()["text"] is None  # nothing has run yet
+    client.post("/api/runs", json={"stages": ["track"]})
+    settle(client)
+    add(db, 1, 90)  # drafted after the run: the file is not written again, the page still shows it
+    text = client.get("/api/brief").json()["text"]
+    assert "## This run\n- track: 0 to follow up, 0 marked ghosted" in text
+    assert "- 1 to review (Applications → To review)" in text and "jobbot review" not in text
+
+
 def test_every_send_waits_for_a_click(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -313,6 +323,8 @@ def test_every_send_waits_for_a_click(
     assert answers == ["continue", True, False]
     assert task["label"] == "apply" and task["lines"][0] == "LinkedIn jobs are waiting"
     assert task["lines"][-1].startswith("submitted 1, filled 1")
+    text = client.get("/api/brief").json()["text"]  # the apply is the latest run now
+    assert "## This run\n- apply: submitted 1, filled 1" in text and "- Acme: sent" in text
 
 
 def test_a_dry_run_never_asks(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
