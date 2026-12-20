@@ -52,7 +52,7 @@ export function EventLine({ event, stages, onOpen }: { event: RunEvent; stages: 
         <span className="min-w-0 text-zinc-300">
           {event.label &&
             (event.application_id !== null ? (
-              <button type="button" className="underline decoration-zinc-600 decoration-dotted underline-offset-2 hover:text-white" onClick={() => onOpen(event.application_id!)}>
+              <button type="button" className="inline text-left underline decoration-zinc-600 decoration-dotted underline-offset-2 hover:text-white" onClick={() => onOpen(event.application_id!)}>
                 {event.label}
               </button>
             ) : (
@@ -63,8 +63,13 @@ export function EventLine({ event, stages, onOpen }: { event: RunEvent; stages: 
         </span>
       </div>
       {errors.map((error, i) => (
-        <div key={i} className="pl-28 whitespace-pre-wrap text-red-400">
-          ! {error}
+        <div key={i} className="flex gap-2 whitespace-pre-wrap">
+          <span className="invisible shrink-0 tabular-nums" aria-hidden>
+            {clock(event.at)}
+          </span>
+          <span className="w-3 shrink-0" />
+          <span className="w-16 shrink-0" />
+          <span className="min-w-0 text-red-400">! {error}</span>
         </div>
       ))}
     </>
