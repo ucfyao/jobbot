@@ -108,12 +108,14 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         nonlocal settings
         if name == "settings.yaml":
             settings = load_settings(folder)
+            connect(settings.data.db).close()  # data.db may now name another file: bring it up to date too
 
     config = ConfigDir(folder, on_saved=saved)
+    connect(settings.data.db).close()  # the schema is brought up to date here, once, not on every request
 
     @contextmanager
     def db() -> Iterator[sqlite3.Connection]:
-        conn = connect(settings.data.db)
+        conn = connect(settings.data.db, migrate=False)
         try:
             yield conn
         finally:
@@ -247,7 +249,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             from jobbot.llm.client import LLM
             from jobbot.pipeline.draft import redraft
 
-            conn = connect(settings.data.db)
+            conn = connect(settings.data.db, migrate=False)
             try:
                 tailored = await redraft(
                     conn,
@@ -452,7 +454,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
             from jobbot.notify import report_run
 
-            conn = connect(settings.data.db)
+            conn = connect(settings.data.db, migrate=False)
             try:
                 report = await apply_ready(
                     settings,
@@ -613,7 +615,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         async def work(task: Task) -> None:
             from jobbot.llm.client import LLM
 
-            conn = connect(settings.data.db)
+            conn = connect(settings.data.db, migrate=False)
             try:
                 summary, errors, stopped = await _read_mail(conn, LLM(settings, conn), settings)
             finally:
@@ -850,7 +852,7 @@ def _stages_work(settings: Settings, names: list[str], *, brief: bool = False): 
         from jobbot.pipeline.runner import brief_after, build_stages, run
 
         settings.data.ensure()
-        conn = connect(settings.data.db)
+        conn = connect(settings.data.db, migrate=False)
         try:
             report = await run(names, build_stages(settings, conn))
             for line, stage in zip(report.lines(), report.stages, strict=True):
