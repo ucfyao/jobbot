@@ -240,11 +240,13 @@ export default function App() {
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdded={(id) => {
-          refreshAll()
           if (id !== null) {
+            // A new job is not scored yet, so the usual filters would hide it from the list.
+            changeFilters({ status: [], platform: [], minScore: null, search: '' })
             setPage('jobs')
             setOpenId(id)
           }
+          refreshAll()
         }}
       />
       <TaskSheet open={taskOpen} onOpenChange={setTaskOpen} task={task.data} onChange={refreshAll} onError={(m) => toast.error(m)} />

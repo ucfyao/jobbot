@@ -1,5 +1,7 @@
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ExternalLinkIcon, FileTextIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { coverUrl, cvUrl } from '@/api/client'
 import type { JobDetail, Outcome, Status } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
@@ -213,9 +215,14 @@ export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onO
                   </Section>
 
                   <Section title="Description">
-                    <div className="text-sm leading-relaxed whitespace-pre-wrap text-foreground/90">
-                      {job.description || 'No description yet (enrich fetches it).'}
-                    </div>
+                    {job.description ? (
+                      // Descriptions are Markdown from the job sites; a pasted one keeps its line breaks.
+                      <article className="prose prose-sm prose-neutral max-w-none text-foreground/90 dark:prose-invert prose-headings:text-sm prose-headings:font-semibold [&_li]:my-0.5 [&_p]:whitespace-pre-line">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{job.description}</ReactMarkdown>
+                      </article>
+                    ) : (
+                      <div className="text-sm text-muted-foreground">No description yet (enrich fetches it).</div>
+                    )}
                   </Section>
                 </div>
               </ScrollArea>
