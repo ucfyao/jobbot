@@ -124,6 +124,23 @@ def test_a_job_jobbot_could_not_read_takes_a_pasted_description(client: TestClie
     assert client.put("/api/jobs/999/description", json={"text": "x"}).status_code == 404
 
 
+def test_notes_are_kept_per_application_newest_first(client: TestClient, db) -> None:  # noqa: ANN001
+    a = add(db, 1, 90)
+    b = add(db, 2, 80)
+    assert client.get(f"/api/jobs/{a}").json()["notes"] == []
+    assert client.post(f"/api/applications/{a}/notes", json={"text": "  "}).status_code == 422
+    assert client.post("/api/applications/999/notes", json={"text": "x"}).status_code == 404
+    first = client.post(f"/api/applications/{a}/notes", json={"text": "Called the recruiter"}).json()
+    client.post(f"/api/applications/{a}/notes", json={"text": "  Technical round on Monday  "})
+    notes = client.get(f"/api/jobs/{a}").json()["notes"]
+    assert [n["text"] for n in notes] == ["Technical round on Monday", "Called the recruiter"]
+    assert client.get(f"/api/jobs/{b}").json()["notes"] == []  # each application has its own
+
+    assert client.delete(f"/api/applications/{b}/notes/{first['id']}").status_code == 404  # not b's note
+    assert client.delete(f"/api/applications/{a}/notes/{first['id']}").status_code == 204
+    assert [n["text"] for n in client.get(f"/api/jobs/{a}").json()["notes"]] == ["Technical round on Monday"]
+
+
 def test_review_moves_drafts_and_writes_cover_letters(
     client: TestClient,
     db,

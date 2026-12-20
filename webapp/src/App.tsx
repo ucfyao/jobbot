@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { getJob, getJobs, getMail, getSetup, getStatus, getTask, recordOutcome, review, saveDescription, startRun } from '@/api/client'
+import { addNote, deleteNote, getJob, getJobs, getMail, getSetup, getStatus, getTask, recordOutcome, review, saveDescription, startRun } from '@/api/client'
 import type { SetupId } from '@/api/types'
 import type { JobDetail, Outcome } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
@@ -177,6 +177,26 @@ export default function App() {
     refreshAll()
   }
 
+  async function saveNote(id: number, text: string): Promise<boolean> {
+    try {
+      await addNote(id, text)
+      refreshAll()
+      return true
+    } catch (e) {
+      toast.error(errorText(e))
+      return false
+    }
+  }
+
+  async function removeNote(id: number, noteId: number) {
+    try {
+      await deleteNote(id, noteId)
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+    refreshAll()
+  }
+
   async function outcome(id: number, value: Outcome, note: string) {
     try {
       await recordOutcome(id, value, note)
@@ -249,6 +269,8 @@ export default function App() {
         onReview={reviewOpen}
         onOutcome={(value, note) => open && outcome(open.application_id, value, note)}
         onDescription={(text) => (open ? describe(open.application_id, text) : Promise.resolve())}
+        onAddNote={(text) => (open ? saveNote(open.application_id, text) : Promise.resolve(false))}
+        onDeleteNote={(noteId) => open && removeNote(open.application_id, noteId)}
       />
       <AddJobDialog
         open={addOpen}

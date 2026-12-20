@@ -21,6 +21,7 @@ from jobbot.domain.models import (
     Evaluation,
     Event,
     Job,
+    Note,
     RawJob,
     Status,
 )
@@ -326,6 +327,27 @@ def undo_event(conn: sqlite3.Connection, event_id: int, *, note: str = "") -> Ap
 def events_for(conn: sqlite3.Connection, app_id: int) -> list[Event]:
     rows = conn.execute("SELECT * FROM events WHERE application_id = ? ORDER BY id", (app_id,))
     return [Event.model_validate({**dict(r), "created_at": _dt(r["created_at"])}) for r in rows]
+
+
+def add_note(conn: sqlite3.Connection, app_id: int, text: str) -> Note:
+    stamp = now()
+    cur = conn.execute(
+        "INSERT INTO notes (application_id, text, created_at) VALUES (?, ?, ?)", (app_id, text, stamp)
+    )
+    return Note.model_validate(
+        {"id": cur.lastrowid, "application_id": app_id, "text": text, "created_at": stamp}
+    )
+
+
+def notes_for(conn: sqlite3.Connection, app_id: int) -> list[Note]:
+    """Newest first."""
+    rows = conn.execute("SELECT * FROM notes WHERE application_id = ? ORDER BY id DESC", (app_id,))
+    return [Note.model_validate({**dict(r), "created_at": _dt(r["created_at"])}) for r in rows]
+
+
+def delete_note(conn: sqlite3.Connection, app_id: int, note_id: int) -> bool:
+    done = conn.execute("DELETE FROM notes WHERE id = ? AND application_id = ?", (note_id, app_id))
+    return done.rowcount == 1
 
 
 # ── Evaluations ──────────────────────────────────────────────────────────────
