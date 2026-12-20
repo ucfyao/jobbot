@@ -105,26 +105,45 @@ uv run patchright install chromium           # the browser that fills forms (ins
 uv run playwright install chromium           # a headless browser for reading pages and printing PDFs
 (cd webapp && npm install && npm run build)  # the dashboard
 uv run jobbot init                           # config/ from the examples, and the database
-uv run jobbot serve                          # opens http://127.0.0.1:8420
+uv run jobbot serve                          # prints the address and opens it: http://127.0.0.1:8420
 ```
 
 `init` gives you a working example setup with "Alex Example" as the candidate. You can click **Run**
-straight away to see the whole flow before you add your own details. With the example settings, a
-first run looks like this:
+straight away to see the whole flow before you add your own details.
+
+A run uses your subscription, and the example settings search three titles in Sydney on LinkedIn,
+Indeed and a few company boards, so a first run finds a lot: often 100 to 200 postings. With the
+example's daily caps it would score up to 80 of them and tailor up to 15 CVs. For a first look, set
+lower caps on Settings → Advanced (or in `config/settings.yaml`):
+
+| Setting | First look | Why |
+|---|---|---|
+| *Calls a day* for Score | 15 | one call per job |
+| *Calls a day* for Draft | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
+| *Calls a day* for Judge | 4 | one call per draft that passes the fact check |
+| *CVs per run, at most* | 1 | |
+
+A first run then looks something like this (your numbers will differ):
 
 ```
-discover: 8 new postings
-enrich: 8 enriched
-score: 8 scored: 3 passed, 5 gated out
+discover: 188 new postings
+enrich: 188 enriched
+score: 15 scored: 2 passed, 13 gated out; 173 still waiting
 draft: 1 drafted, 0 with risk flags
 track: 0 to follow up, 0 marked ghosted
-1 to review
+stopped early: score: daily cap of 15 calls for 'score' reached
+stopped early; 1 to review
 ```
 
+"Stopped early" means a cap was reached, not that something failed. What is left waits for the next
+run: here 173 postings to score.
+
 > [!NOTE]
-> A run uses your subscription. The example's daily caps allow up to 80 scoring and 20 tailoring calls.
-> For a first look, lower them on Settings → Advanced (or under `quota.daily_calls` in
-> `config/settings.yaml`), and set *CVs per run, at most* to 1.
+> **Nothing to review after the first run?** A job needs a score of at least 70 (*Lowest score to draft*)
+> to be tailored, and with a low cap only the newest few postings are scored. They may all fall below 70
+> for the example candidate. The caps count calls per day, so to try again today raise the score cap
+> (say to 30) and click **Run** with only the *score* and *draft* stages; each run scores the next
+> postings in line. Or lower the threshold for the trial, or let tomorrow's run go on.
 
 Then make it yours by following the setup checklist on the first page, or the [setup guide](#setup-guide) below.
 
@@ -285,7 +304,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 | Command | What it does |
 |---|---|
 | `init` | Create `config/` from the examples, and the database |
-| `serve [--no-open]` | Open the dashboard on http://127.0.0.1:8420 |
+| `serve [--no-open]` | Start the dashboard and print its address, http://127.0.0.1:8420 (`server.port` to change it) |
 | `status` | Count applications per status |
 | `run [stages…]` | Run stages in order. The default is `discover enrich score draft track`; `all` adds `cover`. It stops before starting if the config has errors, and writes the brief at the end |
 | `discover` · `enrich` · `score` · `draft` · `cover` | Run one stage |
