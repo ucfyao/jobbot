@@ -3,7 +3,8 @@
 The base is the master CV scoring chose. Each attempt is a fresh call; the problems of earlier attempts
 are added to the prompt. The model returns JSON, the code assembles the text (the header from the
 profile), the validator checks it, then a second call (the judge) looks for fabrication. The last
-attempt is kept even when it did not pass, with its problems in `risk_flags`, for review.
+attempt is kept even when it did not pass, with its problems in `risk_flags`, for review. Skills added
+for the job (learnable stretches the prompt allows) and the judge's notes go to `risk_flags` too.
 """
 
 from __future__ import annotations
@@ -54,7 +55,8 @@ class Tailored:
     @property
     def risk_flags(self) -> list[str]:
         flags = [*self.errors, *self.warnings]
-        if self.status == "approved_with_judge_warning":
+        # The judge's notes show even when it passed the CV: the stretches it allowed are for you to check.
+        if self.judge and self.judge.strip().rstrip(".").lower() not in ("", "none"):
             flags.append(f"judge: {self.judge}")
         return flags
 
@@ -82,6 +84,7 @@ def tailor_prompt(material: Material, avoid: list[str]) -> str:
         banned=", ".join(BANNED_WORDS),
         metrics=", ".join(facts.real_metrics) or "N/A",
         companies=", ".join(facts.preserved_companies) or "N/A",
+        projects=", ".join(facts.preserved_projects) or "N/A",
         school=facts.preserved_school or "N/A",
         education_level=material.profile.education_level,
         avoid=notes if avoid else "",

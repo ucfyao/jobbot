@@ -25,8 +25,11 @@ work and leaves the decisions to you:
 
 - **It runs on your subscription, with no API keys.** Every model call goes through the `claude` (or
   `codex`) CLI you already pay for, within daily limits you set per stage.
-- **It invents no facts.** Each tailored CV is checked against your master CVs and profile. A skill,
-  number or employer that is not yours fails the check, and the draft is retried or flagged.
+- **It invents no experience.** Each tailored CV is checked against your master CVs and profile. A
+  number, employer, school or project that is not yours fails the check, and the draft is retried or
+  flagged. To get you more interviews, it may add a tool the job asks for that you could pick up
+  quickly (Kubernetes if you know Docker) to the skills list, never to past work, and it flags each
+  one for you in review.
 - **You send.** Applying is a dry run by default: the form is filled and stops at the submit button.
   With sending turned on, each application still waits for your click on the dashboard.
 - **It is local and private.** Your config, browser sessions, database and CVs stay on your computer,
@@ -298,8 +301,9 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
   A dry run never sends.
 - **The model never sends.** The form agent fills the page through a guarded set of browser tools.
   Clicking submit is jobbot's own code, after approval.
-- **No fabrication.** Tailored CVs are validated against your facts, and a separate judge checks for
-  invented skills, numbers or employers. Problems show as risk flags in review.
+- **No invented experience.** Tailored CVs are validated against your facts, and a separate judge
+  checks for invented work, numbers or employers. Problems, skills added for the job and the judge's
+  notes show as risk flags in review: remove any you could not discuss in an interview.
 - **Everything is local.** Config, sessions, CVs and the database live in `config/` and `data/`, and
   both are git-ignored apart from the examples. Model calls go to your own Claude or Codex CLI; Gmail
   uses your own OAuth client.
