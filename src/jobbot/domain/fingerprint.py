@@ -18,7 +18,9 @@ def _squash(text: str) -> str:
 
 
 def normalize_company(company: str) -> str:
-    name = _squash(company)
+    """Drop bracketed notes and legal or regional suffixes: "Amazon Web Services (AWS)" -> "amazon web
+    services"."""
+    name = _squash(_BRACKETS.sub(" ", company))
     name = _COMPANY_SUFFIXES.sub(" ", name)
     return " ".join(name.split())
 
@@ -32,13 +34,13 @@ def normalize_title(title: str) -> str:
 
 _REGION_WORDS = re.compile(
     r"\b(new south wales|victoria|queensland|western australia|south australia|tasmania|"
-    r"australian capital territory|northern territory|nsw|vic|qld|wa|sa|tas|act|nt|australia|"
+    r"australian capital territory|northern territory|nsw|vic|qld|wa|sa|tas|act|nt|australia|aus|au|"
     r"cbd|metro|area|greater|region|hybrid|remote|on site|onsite)\b",
 )
 
 
 def normalize_location(location: str) -> str:
-    """The city only: "Sydney, NSW, Australia", "Sydney NSW" and "Greater Sydney Area" -> "sydney"."""
+    """The city only: "Sydney, NSW, Australia", "AU - Sydney" and "Greater Sydney Area" -> "sydney"."""
     first = _squash(location.split(",", 1)[0])
     city = " ".join(_REGION_WORDS.sub(" ", first).split())
     return city or first

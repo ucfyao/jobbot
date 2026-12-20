@@ -483,8 +483,11 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         with db() as conn:
             job, created = repo.add_discovered(conn, raw, ats=initial_ats(raw))
             app = repo.application_for_job(conn, job.id)
+            note = "" if created else repo.known_job_note(conn, job)
         application_id = app.id if app else None
-        return Added(application_id=application_id, created=created, title=job.title, company=job.company)
+        return Added(
+            application_id=application_id, created=created, title=job.title, company=job.company, note=note
+        )
 
     # ── Sign-ins ─────────────────────────────────────────────────────────────
 
