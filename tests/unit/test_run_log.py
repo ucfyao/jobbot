@@ -106,3 +106,44 @@ def test_a_run_keeps_at_most_so_many_events(conn: sqlite3.Connection, monkeypatc
     texts = [e.text for e in log.events]
     assert texts == ["job 0", "job 1", "job 2", "more events than the log keeps: the rest are not shown"]
     assert {s.stage: s.done for s in log.stages} == {}  # no start event: no stage to count against
+
+
+def test_a_failed_stage_makes_the_run_an_error_but_keeps_its_summary(conn: sqlite3.Connection) -> None:
+    log = RunLog.start(conn, "run", "run", "cli", now=NOW)
+    with progress.reporting(log):
+        progress.stage_end("enrich", "crashed", errors=["boom"], failed=True)
+    log.finish(now=NOW)
+    [run] = run_log.list_runs(conn, now=NOW)
+    assert (run["outcome"], run["summary"], run["error"]) == ("error", "done: crashed", None)
+
+
+def test_a_capped_runs_summary_is_not_the_cap_warning(conn: sqlite3.Connection, monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.setattr(run_log, "MAX_EVENTS", 2)
+    log = RunLog.start(conn, "run", "run", "cli", now=NOW)
+    with progress.reporting(log):
+        progress.stage_start("enrich")
+        for n in range(4):
+            progress.item("enrich", "ok", f"job {n}")
+        progress.stage_end("enrich", "4 enriched")
+    log.finish(now=NOW)
+    assert [s.state for s in log.stages] == ["done"]
+    [run] = run_log.list_runs(conn, now=NOW)
+    assert run["summary"] == "done: 4 enriched"
+    assert run["stages"][0]["state"] == "done"  # saved though the log was full
+
+
+def test_current_is_cleared_by_its_own_stage_only(conn: sqlite3.Connection) -> None:
+    log = RunLog.start(conn, "run", "run", "cli", now=NOW)
+    with progress.reporting(log):
+        progress.stage_start("score")
+        progress.item("score", "busy", "scoring", application_id=1)
+        progress.item("draft", "ok", "drafted", application_id=1)
+        assert log.current is not None
+        progress.stage_end("score", "done")
+    assert log.current is None
+
+
+def test_an_interrupted_run_past_retention_is_deleted(conn: sqlite3.Connection) -> None:
+    RunLog.start(conn, "run", "stuck", "cli", now=NOW - timedelta(days=100))
+    RunLog.start(conn, "run", "new", "cli", now=NOW)
+    assert [r["label"] for r in run_log.list_runs(conn, now=NOW)] == ["new"]

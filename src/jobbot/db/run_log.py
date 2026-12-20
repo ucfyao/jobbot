@@ -2,8 +2,10 @@
 """Every run kept: one row in `runs`, its lines in `run_log` (design 2026-12-21 §3).
 
 A `RunLog` is a progress reporter. It keeps the run's events in memory, for the dashboard's live view,
-and writes each to the database as it comes, on a connection of its own, so a crash leaves what
-happened so far. The item being worked on (`busy`) is kept as `current` only.
+and writes each to the database as it comes, so a crash leaves what happened so far. It writes on the
+connection it is given: callers should give it a connection of its own (not the pipeline's), so a
+pipeline rollback cannot drop log rows. The item being worked on (`busy`) is kept as `current` only.
+Datetimes passed in should be timezone-aware; a naive one is read as UTC.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ STALE = timedelta(hours=6)  # an unfinished run older than this was interrupted
 
 
 def _iso(at: datetime) -> str:
-    return at.isoformat(timespec="seconds")
+    return at.astimezone(UTC).isoformat(timespec="seconds")
 
 
 @dataclass
@@ -52,6 +54,9 @@ class RunLog:
         self._stages: dict[str, StageProgress] = {}
         self._clock: dict[str, float] = {}
         self._stopped = False
+        self._failed = False
+        self._last_end: str | None = None  # text of the last stage end, for the default summary
+        self._cap: Event | None = None  # the "log is full" warning, never a summary
         self._full = False
         self._lock = threading.Lock()
 
@@ -61,7 +66,7 @@ class RunLog:
     ) -> RunLog:
         now = now or datetime.now(UTC)
         conn.execute(
-            "DELETE FROM runs WHERE finished_at IS NOT NULL AND finished_at < ?",
+            "DELETE FROM runs WHERE COALESCE(finished_at, started_at) < ?",
             (_iso(now - timedelta(days=KEEP_DAYS)),),
         )
         cursor = conn.execute(
@@ -88,13 +93,20 @@ class RunLog:
             if event.result == "busy":
                 self.current = event
                 return
-            if event.kind == "item" and self.current and self.current.application_id == event.application_id:
+            if (
+                event.kind == "item"
+                and self.current
+                and self.current.stage == event.stage
+                and self.current.application_id == event.application_id
+            ):
                 self.current = None
             if len(self.events) >= MAX_EVENTS:
+                if event.kind == "end":
+                    self._save_stages()
                 if self._full:
                     return
                 self._full = True
-                event = Event(
+                event = self._cap = Event(
                     event.stage, "item", "warn", "more events than the log keeps: the rest are not shown"
                 )
             self.events.append(event)
@@ -120,6 +132,8 @@ class RunLog:
             stage.errors = list(event.errors)
             stage.seconds = round(time.monotonic() - self._clock.get(event.stage, time.monotonic()), 1)
             self._stopped = self._stopped or bool(event.stopped)
+            self._failed = self._failed or event.result == "error"
+            self._last_end = event.text
             if self.current and self.current.stage == event.stage:
                 self.current = None
 
@@ -156,13 +170,10 @@ class RunLog:
     ) -> None:
         with self._lock:
             self.current = None
-            outcome = "error" if error else "stopped" if self._stopped else "ok"
-            last = next((e for e in reversed(self.events) if e.kind != "start"), None)
-            text = (
-                summary
-                or self.summary
-                or (f"done: {last.text}" if last and last.kind == "end" else last.text if last else "")
-            )
+            outcome = "error" if error or self._failed else "stopped" if self._stopped else "ok"
+            last = next((e for e in reversed(self.events) if e.kind != "start" and e is not self._cap), None)
+            fallback = f"done: {self._last_end}" if self._last_end is not None else last.text if last else ""
+            text = summary or self.summary or fallback
             self._save_stages()
             try:
                 self.conn.execute(
@@ -179,6 +190,8 @@ class RunLog:
 def _summary(row: sqlite3.Row, running: int | None, now: datetime) -> dict[str, Any]:
     outcome = row["outcome"]
     if outcome is None:
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=UTC)
         fresh = datetime.fromisoformat(row["started_at"]) > now - STALE
         outcome = "running" if row["id"] == running or fresh else "interrupted"
     return {
