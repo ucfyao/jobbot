@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from jobbot.pipeline import progress
 from jobbot.settings import Settings
 
 if TYPE_CHECKING:
@@ -73,11 +74,15 @@ def resolve(names: Sequence[str] | None) -> list[str]:
 async def run(names: Sequence[str], stages: Mapping[str, StageFn]) -> RunReport:
     report = RunReport()
     for name in names:
+        progress.stage_start(name)
         try:
             result = await stages[name]()
         except Exception as error:  # one stage failing must not lose the rest of the run
             log.exception("stage %s failed", name)
             result = StageResult(name, summary="failed", errors=[f"{type(error).__name__}: {error}"])
+        progress.stage_end(
+            name, result.summary, errors=result.errors, stopped=result.stopped, failed=result.summary == "failed"
+        )
         report.stages.append(result)
         if result.stopped:
             stop = f"{name}: {result.stopped}"

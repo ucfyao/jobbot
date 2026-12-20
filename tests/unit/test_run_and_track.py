@@ -16,6 +16,7 @@ from jobbot.db.connect import connect
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, Evaluation, GhostRisk, Platform, RawJob, Status
 from jobbot.notify import brief, last_run, report_run, send
+from jobbot.pipeline import progress
 from jobbot.pipeline.runner import STAGE_ORDER, StageResult, UnknownStage, resolve, run
 from jobbot.pipeline.track import record, stats, track
 from jobbot.settings import NotifySettings, Settings, TrackSettings
@@ -271,3 +272,27 @@ def test_skills_are_linked(config_dir: Path, tmp_path: Path) -> None:
     assert linked == ["jobbot", "jobbot-add", "jobbot-facts", "jobbot-plugin"]
     assert all((tmp_path / "skills" / name / "SKILL.md").is_file() for name in linked)
     assert "kept" in runner.invoke(app, ["install-skills", "--target", str(tmp_path / "skills")]).output
+
+
+async def test_the_runner_marks_each_stage_even_a_failing_one() -> None:
+    async def ok() -> StageResult:
+        return StageResult("discover", "3 new")
+
+    async def boom() -> StageResult:
+        raise RuntimeError("no network")
+
+    async def capped() -> StageResult:
+        return StageResult("score", "1 scored", stopped="quota")
+
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await run(["discover", "enrich", "score"], {"discover": ok, "enrich": boom, "score": capped})
+    assert [(e.stage, e.kind, e.result, e.text) for e in seen] == [
+        ("discover", "start", "info", ""),
+        ("discover", "end", "ok", "3 new"),
+        ("enrich", "start", "info", ""),
+        ("enrich", "end", "error", "failed"),
+        ("score", "start", "info", ""),
+        ("score", "end", "warn", "1 scored"),
+    ]
+    assert seen[3].errors == ("RuntimeError: no network",) and seen[5].stopped == "quota"
