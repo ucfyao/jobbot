@@ -78,7 +78,7 @@ def test_stages_run_in_pipeline_order() -> None:
         resolve(["apply"])
 
 
-async def test_a_limit_skips_the_model_stages_left_and_a_failure_does_not_stop_the_run() -> None:
+async def test_a_stage_at_its_cap_stops_alone_and_a_failure_does_not_stop_the_run() -> None:
     ran: list[str] = []
 
     def stage(name: str, **result: object):  # noqa: ANN202
@@ -91,12 +91,15 @@ async def test_a_limit_skips_the_model_stages_left_and_a_failure_does_not_stop_t
         return go
 
     stages = {name: stage(name) for name in STAGE_ORDER}
-    stages["score"] = stage("score", stopped="usage limit reached")
+    stages["score"] = stage("score", stopped="daily cap of 10 calls for 'score' reached")
+    stages["cover"] = stage("cover", stopped="daily cap of 3 calls for 'cover' reached")
     report = await run(list(STAGE_ORDER), stages)
-    assert ran == ["discover", "enrich", "score", "track"]  # draft and cover skipped, track still runs
-    assert report.stopped == "score: usage limit reached"
+    assert ran == list(STAGE_ORDER)  # draft still runs on its own cap
+    assert report.stopped == (
+        "score: daily cap of 10 calls for 'score' reached; cover: daily cap of 3 calls for 'cover' reached"
+    )
     lines = report.lines()
-    assert lines[1] == "enrich: failed — 1 errors" and lines[3] == "draft: skipped (limit reached)"
+    assert lines[1] == "enrich: failed — 1 errors" and lines[3] == "draft: ok"
 
 
 # ── track ────────────────────────────────────────────────────────────────────

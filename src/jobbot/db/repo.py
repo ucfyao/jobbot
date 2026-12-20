@@ -197,11 +197,22 @@ _PENDING_SQL: dict[Stage, str] = {
 }
 
 
+# Jobs the person added by hand come first: they asked for them. Scoring then takes the newest postings
+# (more likely still open), drafting the highest scores; the other stages work oldest first.
+_MANUAL_FIRST = "EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id = j.id AND s.source = 'manual') DESC"
+_LATEST_SCORE = "(SELECT e.score FROM evaluations e WHERE e.job_id = j.id ORDER BY e.id DESC LIMIT 1)"
+_ORDER_SQL: dict[Stage, str] = {
+    Stage.SCORE: f"{_MANUAL_FIRST}, a.created_at DESC, a.id DESC",
+    Stage.DRAFT: f"{_MANUAL_FIRST}, {_LATEST_SCORE} DESC, a.updated_at, a.id",
+}
+
+
 def pending(conn: sqlite3.Connection, stage: Stage, limit: int = 100) -> list[Application]:
-    """The applications a stage should work on next, oldest first."""
+    """The applications a stage should work on next, in the stage's order (`_ORDER_SQL`)."""
+    order = _ORDER_SQL.get(stage, "a.updated_at, a.id")
     rows = conn.execute(
         f"""SELECT a.* FROM applications a JOIN jobs j ON j.id = a.job_id
-            WHERE {_PENDING_SQL[stage]} ORDER BY a.updated_at LIMIT ?""",
+            WHERE {_PENDING_SQL[stage]} ORDER BY {order} LIMIT ?""",
         (limit,),
     )
     return [_application(r) for r in rows]

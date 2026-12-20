@@ -87,6 +87,50 @@ def test_pending_follows_the_pipeline(conn: sqlite3.Connection, raw_job: RawJob,
     assert current is not None and current.risk_flags == ["no Kafka"]
 
 
+def _discovered(conn: sqlite3.Connection, raw_job: RawJob, n: int, source: str = "linkedin") -> int:
+    job, _ = repo.add_discovered(
+        conn, raw_job.model_copy(update={"source": source, "source_id": str(n), "company": f"Co {n}"})
+    )
+    repo.mark_enriched(conn, job.id)
+    app = repo.application_for_job(conn, job.id)
+    assert app is not None
+    conn.execute(
+        "UPDATE applications SET created_at = ?, updated_at = ? WHERE id = ?",
+        (f"2026-12-{n:02}",) * 2 + (app.id,),
+    )
+    return app.id
+
+
+def test_scoring_takes_hand_added_jobs_then_the_newest(conn: sqlite3.Connection, raw_job: RawJob) -> None:
+    manual = _discovered(conn, raw_job, 1, source="manual")
+    old, new = _discovered(conn, raw_job, 2), _discovered(conn, raw_job, 3)
+    assert [a.id for a in repo.pending(conn, repo.Stage.SCORE)] == [manual, new, old]
+
+
+def test_drafting_takes_hand_added_jobs_then_the_highest_score(
+    conn: sqlite3.Connection, raw_job: RawJob
+) -> None:
+    ids = {}
+    for n, source, score in [
+        (1, "linkedin", 72),
+        (2, "linkedin", 90),
+        (3, "manual", 71),
+        (4, "linkedin", 80),
+    ]:
+        app_id = _discovered(conn, raw_job, n, source=source)
+        app = repo.get_application(conn, app_id)
+        assert app is not None
+        repo.add_evaluation(
+            conn,
+            Evaluation(
+                job_id=app.job_id, score=score, ghost_risk=GhostRisk.LOW, provider="fake", prompt_version="1"
+            ),
+        )
+        repo.transition(conn, app_id, Status.SCORED, actor=Actor.SYSTEM)
+        ids[n] = app_id
+    assert [a.id for a in repo.pending(conn, repo.Stage.DRAFT)] == [ids[3], ids[2], ids[4], ids[1]]
+
+
 def test_closed_jobs_are_not_scored(conn: sqlite3.Connection, raw_job: RawJob) -> None:
     job, _ = repo.add_discovered(conn, raw_job)
     repo.mark_enriched(conn, job.id, closed=True)
