@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
@@ -19,6 +22,7 @@ from jobbot.settings import ConfigError, Employers, Settings, load_employers, lo
 
 if TYPE_CHECKING:
     from jobbot.apply.base import Filled
+    from jobbot.db.run_log import RunLog
     from jobbot.facts.profile import Material
     from jobbot.pipeline.discover import DiscoverReport
     from jobbot.pipeline.enrich import EnrichReport
@@ -323,6 +327,38 @@ def _ask_manual(question: str) -> str:
     )
 
 
+_TONES = {"ok": typer.colors.GREEN, "warn": typer.colors.YELLOW, "error": typer.colors.RED}
+
+
+@contextmanager
+def _recorded(db: Path, kind: str, label: str) -> Iterator[RunLog]:
+    """Keep this command as a run in the history and print its events as they come.
+
+    The log writes on a connection of its own: a rollback on the pipeline's would drop its rows."""
+    from jobbot.db.run_log import RunLog
+    from jobbot.pipeline import progress
+
+    trigger = "schedule" if os.environ.get("JOBBOT_TRIGGER") == "schedule" else "cli"
+    conn = connect(db, migrate=False)
+    try:
+        log = RunLog.start(conn, kind, label, trigger)
+
+        def show(event: progress.Event) -> None:
+            if text := progress.line(event):
+                typer.secho(text, fg=_TONES.get(event.result))
+
+        try:
+            with progress.reporting(log, show):
+                yield log
+        except BaseException as error:
+            log.finish(error=f"{type(error).__name__}: {error}")
+            raise
+        else:
+            log.finish()
+    finally:
+        conn.close()
+
+
 @app.command("apply")
 def apply_cmd(
     dry_run: Annotated[bool, typer.Option("--dry-run/--live", help="Fill forms without sending.")] = True,
@@ -341,24 +377,24 @@ def apply_cmd(
     async def manual(question: str) -> Literal["continue", "later", "skip"]:
         return await asyncio.to_thread(_ask_manual, question)  # type: ignore[return-value]
 
-    report = asyncio.run(
-        apply_ready(
-            settings,
-            conn,
-            material,
-            approve=approve,
-            manual=manual,
-            dry_run=dry_run,
-            limit=limit,
-            warn=lambda text: typer.secho(text, fg=typer.colors.YELLOW),
+    with _recorded(settings.data.db, "apply", "apply (dry run)" if dry_run else "apply") as log:
+        report = asyncio.run(
+            apply_ready(
+                settings,
+                conn,
+                material,
+                approve=approve,
+                manual=manual,
+                dry_run=dry_run,
+                limit=limit,
+                warn=lambda text: typer.secho(text, fg=typer.colors.YELLOW),
+            )
         )
-    )
-    from jobbot.notify import report_run
+        from jobbot.notify import report_run
 
-    _, problems = report_run(conn, settings, report.brief_lines(dry_run), stopped=report.stopped)
+        _, problems = report_run(conn, settings, report.brief_lines(dry_run), stopped=report.stopped)
+        log.summary = report.summary(dry_run)
     conn.close()
-    for line in report.lines:
-        typer.echo(f"  {line}")
     for problem in problems:
         typer.secho(f"  ! {problem}", fg=typer.colors.YELLOW)
     typer.echo(
@@ -400,12 +436,10 @@ def run(
         raise typer.Exit(1)
     settings.data.ensure()
     conn = connect(settings.data.db)
-    report = asyncio.run(run_stages(names, build_stages(settings, conn)))
-    for line, stage in zip(report.lines(), report.stages, strict=True):
-        typer.echo(line)
-        for error in stage.errors:
-            typer.secho(f"  ! {error}", fg=typer.colors.RED)
-    summary, problems = brief_after(conn, settings, report)
+    with _recorded(settings.data.db, "run", "run " + " ".join(names)) as log:
+        report = asyncio.run(run_stages(names, build_stages(settings, conn)))
+        summary, problems = brief_after(conn, settings, report)
+        log.summary = summary
     conn.close()
     for problem in problems:
         typer.secho(f"  ! {problem}", fg=typer.colors.YELLOW)

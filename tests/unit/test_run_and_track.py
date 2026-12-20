@@ -209,6 +209,7 @@ def test_the_launchd_job_avoids_v1s_traps(tmp_path: Path, monkeypatch: pytest.Mo
     assert env["PATH"].startswith("/Users/me/.local/bin") and env["JOBBOT_DATA_DIR"] == str(
         (tmp_path / "data").resolve()
     )
+    assert env["JOBBOT_TRIGGER"] == "schedule" and "JOBBOT_TRIGGER=schedule" in schedule.cron_line(job)
     assert "site-packages" in env["PYTHONPATH"]
     assert spec["StandardOutPath"].endswith("Library/Logs/jobbot/run.log")
     assert spec["StartCalendarInterval"] == {"Hour": 8, "Minute": 30}
@@ -243,8 +244,13 @@ def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> N
     assert runner.invoke(app, ["run", "bogus"]).exit_code == 1
     result = runner.invoke(app, ["run", "track"])
     assert result.exit_code == 0, result.output
-    assert "track: 0 to follow up, 0 marked ghosted" in result.output and "nothing waiting" in result.output
+    assert "track     done: 0 to follow up, 0 marked ghosted" in result.output
+    assert "nothing waiting" in result.output
     assert "# jobbot" in (tmp_path / "data" / "brief.md").read_text()
+    conn = connect(tmp_path / "data" / "jobbot.db")
+    [kept] = conn.execute("SELECT trigger, outcome, summary FROM runs").fetchall()
+    assert tuple(kept) == ("cli", "ok", "nothing waiting")
+    conn.close()
     conn = connect(tmp_path / "data" / "jobbot.db")
     app_id = sent(conn, 1, 1)
     conn.commit()
