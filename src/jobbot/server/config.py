@@ -77,6 +77,14 @@ FORM_SECTIONS = {
     "settings.yaml": {"search", "platforms", "gate", "draft", "providers", "quota", "track", "mail"},
     "employers.yaml": {"greenhouse", "lever", "ashby", "workday", "career_pages"},
     "sites.yaml": {"blocked", "manual_only"},
+    "profile.yaml": {
+        "personal",
+        "work_authorization",
+        "availability",
+        "education_level",
+        "skills_boundary",
+        "resume_facts",
+    },
 }
 
 
@@ -249,11 +257,16 @@ def _merge(raw: Any, loaded: Any, new: Any) -> Any:
         full = loaded if isinstance(loaded, list) and len(loaded) == len(raw) else list(raw)
         unused = list(range(len(raw)))
         items = []
-        for item in new:
+        for at, item in enumerate(new):
             i = next((i for i in unused if full[i] == item), None)
             if i is not None:
                 unused.remove(i)
-            items.append(raw[i] if i is not None else item)
+                items.append(raw[i])
+            elif at in unused and isinstance(raw[at], CommentedMap) and isinstance(item, dict):
+                unused.remove(at)  # an edited row: laid over the row it was, so only the edited field changes
+                items.append(_merge(raw[at], full[at], item))
+            else:
+                items.append(item)
         seq = CommentedSeq(items)
         if raw.fa.flow_style():
             seq.fa.set_flow_style()

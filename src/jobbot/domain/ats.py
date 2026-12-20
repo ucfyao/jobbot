@@ -51,7 +51,7 @@ def initial_ats(raw: RawJob) -> Ats:
     if raw.platform in _PLATFORM_ATS:
         return _PLATFORM_ATS[raw.platform]
     if raw.platform == Platform.LINKEDIN and raw.extra.get("easy_apply"):
-        return Ats.EASY_APPLY  # v1: the guest page's apply button says so
+        return Ats.EASY_APPLY  # the guest page's apply button says so
     if raw.apply_url:
         return detect_ats(raw.apply_url)
     return Ats.UNKNOWN

@@ -1,8 +1,8 @@
 """discover: run every source for every query, drop what is excluded, store the rest.
 
-Every posting goes through ApplyPilot's filters (excluded titles, companies and description terms; the
-location accept/reject patterns). Companies already decided on (applied, dropped, gated out) are skipped,
-as v1 did. Deduplication is by fingerprint (company + title + city): the same job found on LinkedIn and
+Every posting goes through the filters (excluded titles, companies and description terms; the
+location accept/reject patterns). Companies already decided on (applied, dropped, gated out) are skipped.
+Deduplication is by fingerprint (company + title + city): the same job found on LinkedIn and
 Greenhouse is one job with two sources. A failing source is reported and the others keep going.
 """
 
@@ -59,7 +59,7 @@ def _drain(source: Source) -> list[str]:
 def store(conn: sqlite3.Connection, raw: RawJob, search: SearchSettings, report: SourceReport) -> None:
     report.found += 1
     if exclusion_reason(raw.title, raw.company, raw.description, search) or not location_ok(
-        raw.location, search.location
+        raw.location, search.location_filter()
     ):
         report.excluded += 1
         return

@@ -1,6 +1,6 @@
-"""`jobbot schedule`: run `jobbot run` every day, through launchd on macOS (v1's plist, made generic).
+"""`jobbot schedule`: run `jobbot run` every day, through launchd on macOS.
 
-Two macOS traps from v1, both handled here:
+Two macOS traps, both handled here:
 - launchd's PATH is /usr/bin:/bin, so claude, codex and node are not found: the PATH of the shell that
   installs the schedule is written into the job.
 - TCC guards ~/Desktop, ~/Documents and ~/Downloads, and launchd cannot start a program kept there.

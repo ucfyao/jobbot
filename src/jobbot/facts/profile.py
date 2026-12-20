@@ -1,9 +1,9 @@
 """The candidate's own material, all under the config directory:
 
-- profile.yaml: contact details, work rights, the skills boundary and what a CV must keep (ApplyPilot profile)
-- masters/*.md: one or more master CVs; scoring picks one per job as the base for tailoring (v1)
-- preferences.md: free text on what jobs are wanted, given to scoring (v1)
-- cover_template.md: optional style guide for cover letters (v1)
+- profile.yaml: contact details, work rights, the skills boundary and what a CV must keep
+- masters/*.md: one or more master CVs; scoring picks one per job as the base for tailoring
+- preferences.md: free text on what jobs are wanted, given to scoring
+- cover_template.md: optional style guide for cover letters
 
 jobbot never decides which master is right. When masters disagree with each other or with the
 profile (a company one master has and another lacks), `master_warnings` says so, for the user to fix.
@@ -74,7 +74,7 @@ def master_warnings(material: Material) -> list[str]:
 
 
 def candidate_context(profile: CandidateProfile) -> str:
-    """ApplyPilot `_build_candidate_context`: the structured facts a posting's requirements may hinge on
+    """The structured facts a posting's requirements may hinge on
     (work rights, location, availability), which a CV alone does not carry."""
     lines = []
     if profile.personal.location:

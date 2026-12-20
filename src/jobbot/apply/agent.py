@@ -1,6 +1,6 @@
 """The agent applier: a model fills any other form through jobbot-browser; code sends it (design §6.3).
 
-Flow, after AIHawk apply.py `run_on_page` and ApplyPilot apply/launcher.py:
+Flow:
 1. open the persistent agent browser (browser/chrome.py) at the form's link (a site plugin may lead it to
    the form's own path);
 2. run the claude/codex CLI with jobbot-browser as its only tools, the fill rules plus the site plugins as
@@ -9,7 +9,7 @@ Flow, after AIHawk apply.py `run_on_page` and ApplyPilot apply/launcher.py:
 4. otherwise hand the filled form to `approve` and, on yes, press the send control in code. A page that
    confirms the send ends it. One that shows another step or refuses fields goes back to the agent, which
    fills it and names the next control or says the page confirms the send (at most AFTER_SEND_ROUNDS
-   more calls), as AIHawk does for forms in steps such as iCIMS. The person approves once per application.
+   more calls), for forms in steps such as iCIMS. The person approves once per application.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ async def page_state(page: Any) -> tuple[str, str]:
 
 
 async def settled(page: Any, before: tuple[str, str]) -> tuple[str, str]:
-    """Wait until the page differs from `before` and reads the same twice, or SETTLE_S seconds (AIHawk)."""
+    """Wait until the page differs from `before` and reads the same twice, or SETTLE_S seconds."""
     last = before
     for _ in range(SETTLE_S):
         await asyncio.sleep(1)

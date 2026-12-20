@@ -1,4 +1,4 @@
-import { Loader2Icon, PlusIcon, XIcon } from 'lucide-react'
+import { Loader2Icon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, saveConfigSection } from '@/api/client'
@@ -34,8 +34,11 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
   const valuesKey = JSON.stringify(values ? keys.map((k) => values[k]) : null)
   useEffect(() => setDraft(pick(values)), [valuesKey])
 
+  const inside = (loc: string, path: string) => loc === path || loc.startsWith(`${path}.`)
+
   function set<P extends K>(key: P, value: T[P]) {
     setDraft((current) => (current ? { ...current, [key]: value } : current))
+    setProblems((current) => current.filter((p) => !inside(p.loc, key))) // an edited section is checked again on save
   }
 
   async function save() {
@@ -49,7 +52,7 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
         warnings.push(...result.warnings)
       }
       toast.success(`Saved ${file}`)
-      for (const warning of warnings) toast.warning(warning)
+      for (const warning of new Set(warnings)) toast.warning(warning) // each saved section reports the same ones
       onSaved()
     } catch (error) {
       if (error instanceof ApiError && error.problems.length > 0) {
@@ -73,7 +76,9 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
     },
     /** Messages for fields at `path` (e.g. "search.queries") or inside it. */
     problemsAt: (path: string) =>
-      problems.filter((p) => p.loc === path || p.loc.startsWith(`${path}.`)).map((p) => ({ message: `${p.message}${p.loc !== path ? ` (${p.loc.slice(path.length + 1)})` : ''}` })),
+      problems.filter((p) => inside(p.loc, path)).map((p) => ({ message: `${p.message}${p.loc !== path ? ` (${p.loc.slice(path.length + 1)})` : ''}` })),
+    /** Whether a field at `path` or inside it has a problem: marks its input in red. */
+    invalid: (path: string) => problems.some((p) => inside(p.loc, path)),
     problems,
   }
 }
@@ -96,8 +101,22 @@ export function Problems({ errors }: { errors: { message: string }[] }) {
   return errors.length > 0 ? <FieldError errors={errors} /> : null
 }
 
-/** A list of short strings as chips: Enter or comma adds, × removes. */
-export function TagInput({ value, onChange, placeholder, id }: { value: string[]; onChange: (v: string[]) => void; placeholder?: string; id?: string }) {
+/** A list of short strings as chips in one box: Enter, comma or leaving the box adds; × or Backspace removes. */
+export function TagInput({
+  value,
+  onChange,
+  placeholder,
+  id,
+  invalid,
+  'aria-label': label,
+}: {
+  value: string[]
+  onChange: (v: string[]) => void
+  placeholder?: string
+  id?: string
+  invalid?: boolean
+  'aria-label'?: string
+}) {
   const [text, setText] = useState('')
   const add = () => {
     const items = text
@@ -108,53 +127,69 @@ export function TagInput({ value, onChange, placeholder, id }: { value: string[]
     setText('')
   }
   return (
-    <div className="space-y-2">
-      {value.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {value.map((item) => (
-            <Badge key={item} variant="secondary" className="gap-1 pr-1 font-normal">
-              {item}
-              <button
-                type="button"
-                className="cursor-pointer rounded-sm p-0.5 hover:bg-foreground/10"
-                aria-label={`Remove ${item}`}
-                onClick={() => onChange(value.filter((v) => v !== item))}
-              >
-                <XIcon className="size-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
-      )}
-      <div className="flex gap-2">
-        <Input
-          id={id}
-          value={text}
-          placeholder={placeholder ?? 'Type and press Enter'}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ',') {
-              e.preventDefault()
-              add()
-            }
-          }}
-          onBlur={add}
-        />
-        <Button type="button" variant="outline" size="icon" aria-label="Add" onClick={add} disabled={!text.trim()}>
-          <PlusIcon />
-        </Button>
-      </div>
+    <div
+      aria-invalid={invalid || undefined}
+      className="flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-transparent px-1.5 py-1 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:bg-input/30"
+    >
+      {value.map((item) => (
+        <Badge key={item} variant="secondary" className="gap-1 pr-1 font-normal">
+          {item}
+          <button
+            type="button"
+            className="cursor-pointer rounded-sm p-0.5 hover:bg-foreground/10"
+            aria-label={`Remove ${item}`}
+            onClick={() => onChange(value.filter((v) => v !== item))}
+          >
+            <XIcon className="size-3" />
+          </button>
+        </Badge>
+      ))}
+      <input
+        id={id}
+        aria-label={label}
+        value={text}
+        placeholder={value.length ? 'Add more' : (placeholder ?? 'Type and press Enter')}
+        className="h-6 min-w-32 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ',') {
+            e.preventDefault()
+            add()
+          } else if (e.key === 'Backspace' && !text && value.length) onChange(value.slice(0, -1))
+        }}
+        onBlur={add}
+      />
     </div>
   )
 }
 
-export function NumberInput({ value, onChange, min, max, id, className }: { value: number; onChange: (v: number) => void; min?: number; max?: number; id?: string; className?: string }) {
+export function NumberInput({
+  value,
+  onChange,
+  min,
+  max,
+  id,
+  className,
+  invalid,
+  'aria-label': label,
+}: {
+  value: number
+  onChange: (v: number) => void
+  min?: number
+  max?: number
+  id?: string
+  className?: string
+  invalid?: boolean
+  'aria-label'?: string
+}) {
   return (
     <Input
       id={id}
+      aria-label={label}
+      aria-invalid={invalid || undefined}
       type="number"
       inputMode="numeric"
-      className={className ?? 'w-28'}
+      className={className ?? 'max-w-32'}
       value={Number.isNaN(value) ? '' : value}
       min={min}
       max={max}
@@ -204,6 +239,48 @@ export function SaveBar({ forms }: { forms: Savable[] }) {
           {saving && <Loader2Icon className="animate-spin" />} Save
         </Button>
       </div>
+    </div>
+  )
+}
+
+/** Rows of short text fields, one per column, with Add and Remove. */
+export function Rows<T extends Record<string, string>>({
+  rows,
+  columns,
+  blank,
+  onChange,
+  invalid,
+}: {
+  rows: T[]
+  columns: [keyof T & string, string][]
+  blank: T
+  onChange: (rows: T[]) => void
+  invalid: (row: number, key: string) => boolean
+}) {
+  return (
+    <div className="space-y-2">
+      {rows.map((row, i) => (
+        <div key={i} className="flex gap-2">
+          <div className="grid flex-1 gap-2" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
+            {columns.map(([key, label]) => (
+              <Input
+                key={key}
+                aria-label={label}
+                aria-invalid={invalid(i, key) || undefined}
+                placeholder={label}
+                value={row[key]}
+                onChange={(ev) => onChange(rows.map((r, j) => (j === i ? { ...r, [key]: ev.target.value } : r)))}
+              />
+            ))}
+          </div>
+          <Button variant="ghost" size="icon" aria-label="Remove" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+            <Trash2Icon />
+          </Button>
+        </div>
+      ))}
+      <Button variant="outline" size="sm" onClick={() => onChange([...rows, { ...blank }])}>
+        <PlusIcon /> Add
+      </Button>
     </div>
   )
 }

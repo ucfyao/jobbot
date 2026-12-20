@@ -1,11 +1,11 @@
-"""Any careers page (employers.yaml career_pages), from ApplyPilot discovery/smartextract.py.
+"""Any careers page (employers.yaml career_pages).
 
 The page is rendered in a browser, then read two ways, cheapest first:
 1. JSON-LD `JobPosting` entries, which many career sites embed for search engines (no model call);
 2. otherwise the cleaned HTML goes to the model once, which lists the postings it sees.
 
 Only title, link and location are taken here; enrich fetches each posting's full description.
-ApplyPilot's API-interception and CSS-selector strategies are left out: these two cover most pages.
+These two ways cover most pages.
 """
 
 from __future__ import annotations
@@ -183,7 +183,7 @@ class SmartExtractSource:
         return self._read[page.url]
 
     async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
-        """The page's postings whose titles hold the query's keywords as whole words (AIHawk's rule), in the
+        """The page's postings whose titles hold the query's keywords as whole words, in the
         wanted locations: both before the limit."""
         found: list[RawJob] = []
         for page in self.pages:

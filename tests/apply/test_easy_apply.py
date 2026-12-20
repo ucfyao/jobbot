@@ -1,4 +1,4 @@
-"""Easy Apply in a real (headless) browser against v1's fixtures and a full three-step flow page."""
+"""Easy Apply in a real (headless) browser against saved fixtures and a full three-step flow page."""
 
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ async def never(filled: Filled) -> bool:
     raise AssertionError("approve must not be called in dry-run")
 
 
-# ── v1's own browser tests, on v1's fixtures ─────────────────────────────────
+# ── browser tests on saved fixtures ──────────────────────────────────────────
 
 
 async def test_modal_field_detection_runs_in_browser(page: Any, tmp_path: Path) -> None:

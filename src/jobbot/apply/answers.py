@@ -1,8 +1,8 @@
-"""Answers to application questions (v1 application_answers.py + linkedin_apply.ask_ai).
+"""Answers to application questions.
 
 In order:
-1. answers.yaml: fixed answers matched by keywords (what v1 kept in profile.yaml).
-2. v1's rules on the profile: phone (local digits), notice period, location, work rights, sponsorship.
+1. answers.yaml: fixed answers matched by keywords.
+2. Rules on the profile: phone (local digits), notice period, location, work rights, sponsorship.
 3. Sensitive or policy questions (gender, salary, clearance...) without a fixed answer: the person.
 4. A cover letter box: the letter written for this application, unless it still has [TODO]s.
 5. A motivation box ("why this role"): a short draft by the model, grounded in the profile and the JD.
@@ -83,7 +83,7 @@ def _yes_no(options: list[str], value: bool) -> str | None:
 
 
 def is_motivation_field(question: str, field_type: str) -> bool:
-    """v1 `is_grounded_motivation_field`."""
+    """Whether the question asks why the person wants the job, to be answered from real experience."""
     lowered = question.lower()
     return field_type == "textarea" and any(word in lowered for word in ("motivation", "interested", "why"))
 
@@ -105,13 +105,13 @@ def from_book(question: str, options: list[str], book: AnswerBook) -> Answer | N
 def from_profile(
     question: str, field_type: str, options: list[str], profile: CandidateProfile
 ) -> Answer | None:
-    """v1 `answer_from_profile`, on jobbot's profile."""
+    """An answer the profile settles by rule, if any."""
     lowered = question.lower()
     personal = profile.personal
     if ("phone" in lowered or "mobile" in lowered) and personal.phone and not options:
         digits = re.sub(r"\D", "", personal.phone)
         if personal.phone.strip().startswith("+61") and digits.startswith("61"):
-            digits = digits[2:]  # v1: LinkedIn asks for the country code separately
+            digits = digits[2:]  # LinkedIn asks for the country code separately
         return Answer(digits, "rule", "profile.phone")
     if "email" in lowered and personal.email and not options:
         return Answer(personal.email, "rule", "profile.email")

@@ -17,10 +17,10 @@ SYDNEY = LocationFilters(accept_patterns=["Sydney", "NSW", "Australia"], reject_
     ("location", "ok"),
     [
         ("Sydney, NSW", True),
-        ("Melbourne, Australia", True),  # accepted by "Australia", as ApplyPilot's substring rule does
+        ("Melbourne, Australia", True),  # accepted by "Australia" as a substring
         ("Melbourne only, Australia", False),
         ("Singapore", False),
-        ("US - Remote", True),  # remote always passes in ApplyPilot
+        ("US - Remote", True),  # remote always passes
         ("", True),
     ],
 )
@@ -90,3 +90,25 @@ async def test_http_retries_a_page_that_is_not_json() -> None:
     http = mock_http(lambda _: page, retries=1)
     with pytest.raises(SourceError, match=r"not JSON \(text/html\) after 2 tries"):
         await http.get_json("https://x.test")
+
+
+def test_the_location_filter_comes_from_the_searches_unless_it_is_set() -> None:
+    from jobbot.settings import SearchQuery
+
+    queries = [
+        SearchQuery(keywords="Engineer", location="Sydney, New South Wales, Australia"),
+        SearchQuery(keywords="Developer", location="Melbourne"),
+    ]
+    derived = SearchSettings(queries=queries).location_filter()
+    assert derived.accept_patterns == ["Sydney", "New South Wales", "Australia", "Melbourne"]
+    assert location_ok("Parramatta, New South Wales", derived)
+    assert not location_ok("London, UK", derived)
+    assert location_ok("Remote", derived)  # remote still passes
+
+    rejecting = SearchSettings(queries=queries, location=LocationFilters(reject_patterns=["Melbourne"]))
+    assert not location_ok("Melbourne VIC", rejecting.location_filter())  # a reject list still applies
+
+    set_by_hand = SearchSettings(queries=queries, location=LocationFilters(accept_patterns=["Brisbane"]))
+    assert set_by_hand.location_filter().accept_patterns == ["Brisbane"]
+
+    assert SearchSettings().location_filter().accept_patterns == []  # no searches: every place passes

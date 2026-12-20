@@ -30,6 +30,7 @@ def build_sources(
     """The enabled sources, and notes on enabled ones that cannot run."""
     on = settings.platforms
     age = settings.search.max_age_days
+    locations = settings.search.location_filter()
     sources: list[Source] = []
     notes: list[str] = []
 
@@ -42,21 +43,19 @@ def build_sources(
         sources.append(JobSpySource(name="indeed", sites=["indeed"], max_age_days=age))
     if wanted("ats_boards", on.ats_boards):
         if employers.greenhouse or employers.lever or employers.ashby:
-            sources.append(AtsBoardsSource(http, employers, locations=settings.search.location))
+            sources.append(AtsBoardsSource(http, employers, locations=locations))
         else:
             notes.append("ats_boards: no greenhouse/lever/ashby boards in employers.yaml")
     if wanted("workday", on.workday):
         if employers.workday:
-            sources.append(WorkdaySource(http, employers.workday, locations=settings.search.location))
+            sources.append(WorkdaySource(http, employers.workday, locations=locations))
         else:
             notes.append("workday: no Workday sites in employers.yaml")
     if wanted("smartextract", on.smartextract):
         if employers.career_pages:
-            sources.append(
-                SmartExtractSource(employers.career_pages, llm, locations=settings.search.location)
-            )
+            sources.append(SmartExtractSource(employers.career_pages, llm, locations=locations))
         else:
             notes.append("smartextract: no career_pages in employers.yaml")
     if wanted("seek", on.seek):
-        notes.append("seek: not available (blocked by Cloudflare; JobSpy's SEEK scraper needs a proxy)")
+        notes.append("seek: not available (blocked by Cloudflare without a proxy)")
     return sources, notes

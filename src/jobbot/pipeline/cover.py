@@ -1,9 +1,9 @@
-"""Cover: a cover letter for each application that has become ready (v1 cover.py).
+"""Cover: a cover letter for each application that has become ready.
 
 Only ready applications get one: most drafts are never sent, so writing letters at draft time would be
-wasted calls (v1's reason for moving it). Experience comes from the master CV; the tailored CV only
+wasted calls. Experience comes from the master CV; the tailored CV only
 decides what to emphasise, and tools it added for the job are at most "familiar with". The letter is
-normalized to greeting + body + sign-off, checked by ApplyPilot's cover letter validator, and printed
+normalized to greeting + body + sign-off, checked by the cover letter validator, and printed
 to cover.pdf. Validator problems go to the application's risk flags; the letter is kept for review.
 """
 
@@ -39,7 +39,7 @@ class CoverReport:
 
 
 def normalize_cover(cover: str, name: str) -> str:
-    """v1 `normalize_cover_format`: keep the greeting and body, then the standard sign-off."""
+    """Keep the greeting and body, then the standard sign-off."""
     lines = cover.strip().splitlines()
     greeting = next((i for i, line in enumerate(lines) if line.startswith(("Dear ", "Hi "))), 0)
     body = lines[greeting:]

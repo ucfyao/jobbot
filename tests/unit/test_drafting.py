@@ -84,7 +84,7 @@ def add_job(
     return app.id
 
 
-# ── validator (ApplyPilot) ───────────────────────────────────────────────────
+# ── validator ────────────────────────────────────────────────────────────────
 
 
 def test_banned_words_warn_in_normal_mode_and_fail_in_strict() -> None:
@@ -168,7 +168,7 @@ def test_example_config_loads(config_dir: Path) -> None:
     assert list(material.masters) == ["fullstack"] and master_warnings(material) == []
 
 
-# ── score (v1 three-in-one) ──────────────────────────────────────────────────
+# ── score (three-in-one) ─────────────────────────────────────────────────────
 
 
 def test_assessment_lines_are_parsed_leniently() -> None:
@@ -208,7 +208,7 @@ async def test_score_gates_weak_and_suspicious_jobs(conn: sqlite3.Connection, tm
     assert repo.company_decision(conn, "Weak Co") == "gated_out"
 
 
-# ── draft (ApplyPilot tailor loop) ───────────────────────────────────────────
+# ── draft (tailor loop) ──────────────────────────────────────────────────────
 
 
 async def pdf_stub(html: str, out: Path) -> Path:
@@ -297,7 +297,7 @@ async def test_lenient_mode_skips_the_judge(conn: sqlite3.Connection, tmp_path: 
     assert report.drafted == 1 and len(claude.calls) == 1
 
 
-# ── cover (v1) ───────────────────────────────────────────────────────────────
+# ── cover ────────────────────────────────────────────────────────────────────
 
 
 def test_cover_is_cut_to_greeting_body_and_sign_off() -> None:
@@ -330,7 +330,7 @@ async def test_ready_applications_get_a_cover_letter(conn: sqlite3.Connection, t
     assert (await cover(conn, llm, MATERIAL, DraftSettings(), render=pdf_stub)).written == 0  # once
 
 
-# ── render (ApplyPilot pdf.py) ───────────────────────────────────────────────
+# ── render (pdf.py) ──────────────────────────────────────────────────────────
 
 
 def test_assembled_text_parses_back_into_sections() -> None:

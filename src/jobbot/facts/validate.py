@@ -1,7 +1,6 @@
 """Checks on what the model wrote: banned words, fabricated skills, kept names, structure.
 
-From ApplyPilot scoring/validator.py: the word lists are its own, and the checks are profile-driven
-(the skills boundary and the names a CV must keep come from profile.yaml).
+The checks are profile-driven (the skills boundary and the names a CV must keep come from profile.yaml).
 
 Modes: strict (banned words are errors), normal (banned words are warnings), lenient (ignored).
 Fabrication, kept names and model self-talk are always errors.
@@ -123,7 +122,7 @@ def _plain(text: str) -> str:
 def validate_resume(
     data: TailoredResume, profile: CandidateProfile, mode: str = "normal", master: str = ""
 ) -> Validation:
-    """ApplyPilot `validate_json_fields`, plus: certifications and publications must come from the master."""
+    """Every field checked; certifications and publications must come from the master."""
     result = Validation()
     for name in ("title", "summary", "skills", "experience", "education"):
         if not getattr(data, name):
@@ -166,7 +165,7 @@ def validate_resume(
 
 
 def validate_cover_letter(text: str, mode: str = "normal", master: str = "") -> Validation:
-    """ApplyPilot `validate_cover_letter`; words the master itself uses are not flagged."""
+    """A cover letter's checks; words the master itself uses are not flagged."""
     result = Validation()
     lower = text.lower()
     if "—" in text or "–" in text:

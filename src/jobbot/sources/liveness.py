@@ -1,8 +1,8 @@
-"""Whether a posting is still open, from one plain request (adapted from AIHawk liveness.py).
+"""Whether a posting is still open, from one plain request.
 
-As in AIHawk it is asked right before applying (step 6), so a closed job never opens a browser.
+It is asked right before applying (step 6), so a closed job never opens a browser.
 
-AIHawk measured about one posting in six as closed since publication. Each vendor below gives a clear
+About one posting in six closes after it is published. Each vendor below gives a clear
 sign, checked on real closed and open postings:
 
 - Lever: the posting answers 404.

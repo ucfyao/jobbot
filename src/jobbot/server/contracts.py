@@ -154,6 +154,7 @@ class ConfigView(BaseModel):
     settings: dict | None
     employers: dict | None
     sites: dict | None
+    profile: dict | None
     problems: list[str]  # files that do not load, and masters that disagree with the profile
 
 
@@ -169,7 +170,7 @@ class ConfigSave(BaseModel):
 
 
 class SectionSave(BaseModel):
-    name: Literal["settings.yaml", "employers.yaml", "sites.yaml"]
+    name: Literal["settings.yaml", "employers.yaml", "sites.yaml", "profile.yaml"]
     key: str
     value: Any
 

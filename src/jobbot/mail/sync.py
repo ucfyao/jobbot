@@ -1,6 +1,6 @@
 """Gmail sync: find recruiting emails, have the model route each to an application, act on it.
 
-After job-ops' post-application ingestion: a Gmail search narrows the inbox to likely recruiting mail,
+A Gmail search narrows the inbox to likely recruiting mail,
 each new email is classified once (stored in mail_messages, so it is never read twice), a sure match
 moves its application, and anything less is left for the person to confirm on the dashboard.
 """
@@ -44,7 +44,7 @@ OPEN = (
 )
 BODY_LIMIT = 6000
 
-# job-ops' Gmail query, with the ATS and job sites common in Australia added.
+# The Gmail query, with the ATS and job sites common in Australia.
 SUBJECT_TERMS = [
     "application", "thank you for applying", "thanks for applying", "application received",
     "application submitted", "your application", "interview", "assessment", "coding challenge",

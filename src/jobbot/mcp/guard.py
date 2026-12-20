@@ -21,7 +21,7 @@ SUBMIT_WORDS = re.compile(
     r"|\benvoyer (?:ma |la )?candidature\b|\bsoumettre\b|\bsenden\b",
     re.IGNORECASE,
 )
-# A sign-in through another account (AIHawk SYSTEM: never "Sign in with" / "Apply with" anything).
+# A sign-in through another account: never "Sign in with" / "Apply with" anything.
 SSO_WORDS = re.compile(
     r"\b(?:sign ?in|log ?in|sign ?up|register|continue|apply|connect)\s+(?:with|using|via|through)\s+"
     r"(?:google|linkedin|apple|microsoft|indeed|facebook|github|seek|yahoo|dropbox)\b",

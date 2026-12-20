@@ -1,4 +1,4 @@
-"""A browser the agent can drive: one persistent profile, reachable over CDP (ApplyPilot apply/chrome.py).
+"""A browser the agent can drive: one persistent profile, reachable over CDP.
 
 The form agent runs in the claude/codex CLI, which starts our jobbot-browser MCP server as its own process;
 that server reaches this browser through the Chrome DevTools port. jobbot keeps its own handle on the

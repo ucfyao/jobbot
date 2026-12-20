@@ -1,10 +1,10 @@
-"""LinkedIn through its logged-out guest endpoints (from v1 linkedin_search.py): no session, no browser.
+"""LinkedIn through its logged-out guest endpoints: no session, no browser.
 
 - list:   /jobs-guest/jobs/api/seeMoreJobPostings/search  (filters work, ~10 cards a page, paged by `start=`)
 - detail: /jobs-guest/jobs/api/jobPosting/<id>             (title, company, location, full JD, apply mode)
 
-As in v1: 429/5xx are retried; a search page with no cards (the end, or a bot-check page) ends the
-query, with a warning when it is the first page (as JobSpy does); a detail request that fails skips
+429/5xx are retried; a search page with no cards (the end, or a bot-check page) ends the
+query, with a warning when it is the first page; a detail request that fails skips
 the job, and a detail page with no posting on it keeps the job with its card's data. Companies
 already decided on are skipped before their detail request. The guest page says whether a job is Easy
 Apply but never shows an external apply link: that is read from the job's page when applying.

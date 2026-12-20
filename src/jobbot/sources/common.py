@@ -26,7 +26,7 @@ Sleep = Callable[[float], Awaitable[None]]
 
 
 class Http:
-    """httpx with retries: 429/5xx and network errors are retried with backoff (as v1 and ApplyPilot do)."""
+    """httpx with retries: 429/5xx and network errors are retried with backoff."""
 
     def __init__(
         self,
@@ -118,14 +118,14 @@ def unescape_html(fragment: str | None) -> str:
 
 
 def whole_words(words: list[str]) -> re.Pattern[str]:
-    """AIHawk database `_whole_words`: any of the words, whole, in any case. No \\b, so `c++` keeps its
+    """Any of the words, whole, in any case. No \\b, so `c++` keeps its
     symbols and `java` does not match `javascript`."""
     alternatives = "|".join(re.escape(word) for word in words)
     return re.compile(r"(?<![^\W_])(?:" + alternatives + r")(?![^\W_])", re.IGNORECASE)
 
 
 def title_matches(title: str, wordings: list[str]) -> bool:
-    """AIHawk's title rule: the title holds one of the wordings as whole words (no wordings: everything)."""
+    """The title holds one of the wordings as whole words (no wordings: everything)."""
     wordings = [wording for wording in wordings if wording.strip()]
     return not wordings or whole_words(wordings).search(title) is not None
 
@@ -134,9 +134,9 @@ _REMOTE = ("remote", "anywhere", "work from home", "wfh", "distributed")
 
 
 def location_ok(location: str | None, filters: LocationFilters) -> bool:
-    """ApplyPilot discovery `_location_ok`: empty or remote passes; then reject patterns; then accept.
+    """Empty or remote passes; then reject patterns; then accept.
 
-    One difference: with no accept patterns configured every location passes (ApplyPilot rejects all).
+    With no accept patterns configured, every location passes.
     """
     if not location:
         return True
@@ -151,7 +151,7 @@ def location_ok(location: str | None, filters: LocationFilters) -> bool:
 
 
 def exclusion_reason(title: str, company: str, description: str, search: SearchSettings) -> str | None:
-    """ApplyPilot config `job_exclusion_reason`: the first configured term found, as a substring."""
+    """The first configured term found, as a substring."""
     for term in search.exclude_titles:
         if term.casefold() in title.casefold():
             return f"excluded title: {term}"

@@ -182,7 +182,7 @@ class ApplyRun(BaseModel):
     created_at: datetime | None = None
 
 
-# ── Candidate profile (ApplyPilot profile.json, as YAML) ─────────────────────
+# ── Candidate profile ────────────────────────────────────────────────────────
 
 
 class Personal(BaseModel):
@@ -196,7 +196,7 @@ class Personal(BaseModel):
 
 
 class ResumeFacts(BaseModel):
-    """What a tailored CV must keep as it is (ApplyPilot `resume_facts`)."""
+    """What a tailored CV must keep as it is."""
 
     preserved_companies: list[str] = Field(default_factory=list)
     preserved_projects: list[str] = Field(default_factory=list)
@@ -210,6 +210,6 @@ class CandidateProfile(BaseModel):
     work_authorization: dict[str, str] = Field(default_factory=dict)
     availability: dict[str, str] = Field(default_factory=dict)
     education_level: str = ""
-    # The only skills a tailored CV may list, by category (ApplyPilot `skills_boundary`).
+    # The only skills a tailored CV may list, by category.
     skills_boundary: dict[str, list[str]] = Field(default_factory=dict)
     resume_facts: ResumeFacts = Field(default_factory=ResumeFacts)

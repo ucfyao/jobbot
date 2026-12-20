@@ -1,9 +1,9 @@
-"""LinkedIn Easy Apply page functions, from v1 (linkedin_apply.py and lib/linkedin_form.py) as they are.
+"""LinkedIn Easy Apply page functions.
 
 They work on a Playwright/patchright page and read the modal through page.evaluate, which copes with
-both the old modal and the newer SDUI apply flow. Tested against v1's HTML fixtures in a real browser.
-One fix (marked "jobbot fix"): a radio group is labelled by its fieldset legend, where v1 took the
-option's own label, so every yes/no question fell to the person.
+both the old modal and the newer SDUI apply flow. Tested against saved HTML fixtures in a real browser.
+A radio group is labelled by its fieldset legend, not the option's own label, so yes/no questions can be
+answered instead of falling to the person.
 """
 
 from __future__ import annotations
@@ -254,7 +254,7 @@ async def detect_modal_fields(page: Any) -> list[dict]:
               if (seenRadioNames.has(inp.name)) continue;
               seenRadioNames.add(inp.name);
             }
-            // jobbot fix: a radio group's question is its fieldset legend, not the option's own label ("Yes")
+            // a radio group's question is its fieldset legend, not the option's own label ("Yes")
             const legend = inp.type === 'radio' ? inp.closest('fieldset')?.querySelector('legend') : null;
             const label = legend ? cleanLabel(legend.innerText) : findLabel(inp);
             if (!label) continue;

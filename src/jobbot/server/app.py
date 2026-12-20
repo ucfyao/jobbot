@@ -1,5 +1,5 @@
-"""The local dashboard: a FastAPI backend serving the database to the React app in webapp/ (after
-ApplyPilot's server/app.py). It listens on 127.0.0.1 only and has no auth; the page polls.
+"""The local dashboard: a FastAPI backend serving the database to the React app in webapp/.
+It listens on 127.0.0.1 only and has no auth; the page polls.
 
 What it can change is what the person decides: review drafts, record news, start a run, and start
 an apply whose every send waits for a click in the browser (dry run unless asked otherwise).
@@ -614,6 +614,7 @@ def _config_view(config: ConfigDir) -> ConfigView:
         settings=values("settings.yaml"),
         employers=values("employers.yaml"),
         sites=values("sites.yaml"),
+        profile=values("profile.yaml"),
         problems=[*review.errors, *review.warnings],
     )
 

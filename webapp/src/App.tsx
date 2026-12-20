@@ -48,7 +48,7 @@ export default function App() {
   const overview = useRefreshable(getStatus)
   const setup = useRefreshable(getSetup)
   const mail = useRefreshable(getMail)
-  const [settingsTab, setSettingsTab] = useLocalStorageState<SettingsTab>('jobbot-settings-tab', 'search')
+  const [settingsTab, setSettingsTab] = useLocalStorageState<SettingsTab>('jobbot-settings-tab', 'profile')
   const [settingsFile, setSettingsFile] = useState('profile.yaml')
   const task = useRefreshable(getTask)
   const jobs = useRefreshable(
@@ -136,12 +136,18 @@ export default function App() {
   }
 
   function goSetup(id: SetupId) {
-    if (id === 'profile') openSettings('files', 'profile.yaml')
-    else if (id === 'masters') openSettings('files', 'masters/')
+    if (id === 'profile') openSettings('profile')
+    else if (id === 'masters') openSettings('profile', 'masters/')
     else if (id === 'searches') openSettings('search')
     else if (id === 'first_run') setTaskOpen(true)
-    else if (id === 'gmail') openSettings('accounts')
-    else openSettings('accounts')
+    else openSettings('integrations') // sign-ins, Gmail and the daily run
+  }
+
+  // A file that does not load opens in the page that lists it: your CVs and preferences in Profile, the rest in Advanced.
+  function openBrokenFile(errors: string[]) {
+    const name = errors[0]?.split(':')[0] ?? ''
+    if (name === 'preferences.md' || name.startsWith('masters/')) openSettings('profile', name)
+    else openSettings('advanced', name || 'settings.yaml')
   }
 
   async function decide(ids: number[], decision: 'ready' | 'skip') {
@@ -195,7 +201,7 @@ export default function App() {
         <SiteHeader title={TITLES[page]} task={task.data} onOpenTask={() => setTaskOpen(true)} onAddJob={() => setAddOpen(true)} />
         {/* With an application open on a wide screen, the list keeps the room left of the sheet. */}
         <div className={cn('min-h-0 flex-1 overflow-y-auto p-4 transition-[padding] lg:p-6', open && page === 'jobs' && 'xl:pr-[44rem]')}>
-          {page !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openSettings('files')} />}
+          {page !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openBrokenFile(setup.data?.errors ?? [])} />}
           {page === 'jobs' && <SetupChecklist setup={setup.data} onGo={goSetup} />}
           {page === 'jobs' && (
             <JobsPage
@@ -216,7 +222,7 @@ export default function App() {
             <SettingsPage busy={Boolean(task.data?.running)} tab={settingsTab} onTab={setSettingsTab} file={settingsFile} onFile={setSettingsFile} />
           )}
           {page === 'mail' && (
-            <MailPage mail={mail.data} onChange={refreshAll} busy={Boolean(task.data?.running)} onSetup={() => openSettings('accounts')} />
+            <MailPage mail={mail.data} onChange={refreshAll} busy={Boolean(task.data?.running)} onSetup={() => openSettings('integrations')} />
           )}
           {page === 'brief' && <BriefPage version={task.data?.finished_at ?? ''} />}
         </div>

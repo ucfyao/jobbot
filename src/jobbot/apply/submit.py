@@ -1,4 +1,4 @@
-"""Sending an Easy Apply form and seeing that it went (v1 linkedin_apply.py), plus a screenshot helper.
+"""Sending an Easy Apply form and seeing that it went, plus a screenshot helper.
 
 The model never sends: code presses the send control only after the person (or the auto-submit rule)
 approved the filled form.

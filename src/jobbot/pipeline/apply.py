@@ -1,6 +1,6 @@
 """Apply: each ready application, through the applier its route names.
 
-Before opening a form, the posting is checked (AIHawk liveness, right before applying): a closed one is
+Before opening a form, the posting is checked (liveness, right before applying): a closed one is
 skipped. Routing is apply/router.py. The applier fills the form and stops at the send button; it sends
 only when `approve` says so, which is the person, or the auto-submit rule in settings (a score at least
 `auto_min_score` and, by default, no risk flags). In dry-run nothing is ever sent.

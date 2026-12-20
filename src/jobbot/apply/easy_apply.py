@@ -1,4 +1,4 @@
-"""LinkedIn Easy Apply (v1 linkedin_apply.apply_one_job, as a jobbot Applier).
+"""LinkedIn Easy Apply, as a jobbot Applier.
 
 Open the job signed in; no Easy Apply button means the job applies on the employer's site, whose link is
 read from the page's Apply button and returned for routing. Otherwise walk the modal: upload the
@@ -6,7 +6,7 @@ tailored CV, answer unfilled fields (apply/answers.py), press Next/Review, until
 Then: in dry-run stop; else hand the filled form to `approve` and send only on True.
 
 A field only the person can answer: in dry-run the form stops there; otherwise `manual` asks the person
-to fill it in the open window and continue (up to 3 times, as in v1), or keep it for later, or skip.
+to fill it in the open window and continue (up to 3 times), or keep it for later, or skip.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ class EasyApplyApplier:
         self.answerer = answerer
         self.manual = manual
         self.shots = shots
-        self.pause = pause  # seconds; v1 waits between steps for the modal to settle
+        self.pause = pause  # seconds to wait between steps for the modal to settle
         self.run = EasyApplyRun()
 
     def can_handle(self, job: Job) -> bool:

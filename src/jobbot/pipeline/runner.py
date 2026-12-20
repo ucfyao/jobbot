@@ -1,7 +1,7 @@
-"""`jobbot run`: pipeline stages in order, one after another (ApplyPilot pipeline.py, sequential mode).
+"""`jobbot run`: pipeline stages in order, one after another.
 
 Stages are put in STAGE_ORDER whatever order they are named in. A stage that fails is recorded and the
-next one runs, as in ApplyPilot. A stage that reaches its own daily cap stops alone: the stages after it
+next one runs. A stage that reaches its own daily cap stops alone: the stages after it
 still use their own caps. When the subscription limit is hit, the quota guard pauses every stage for the
 day, so each one stops before calling the model. Applying is not a stage here: it needs the person (or
 `jobbot apply`), so it is never scheduled.

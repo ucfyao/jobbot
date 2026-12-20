@@ -1,8 +1,8 @@
-"""A signed-in browser for one platform (v1 linkedin_apply.open_browser / linkedin_login).
+"""A signed-in browser for one platform.
 
-patchright (a stealth fork of Playwright) with v1's launch arguments; LinkedIn bounces plain Playwright
+patchright (a stealth fork of Playwright) with stealth launch arguments; LinkedIn bounces plain Playwright
 at sign-in. Each platform keeps its session as a storage-state file under data/profiles/<platform>.json,
-written by `jobbot login <platform>` and reused by the appliers. The window is visible, as in v1: the
+written by `jobbot login <platform>` and reused by the appliers. The window is visible: the
 person watches the form being filled and takes over when asked.
 """
 

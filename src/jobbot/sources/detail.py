@@ -1,6 +1,6 @@
-"""Read one posting page: its description and apply link (ApplyPilot enrichment/detail.py).
+"""Read one posting page: its description and apply link.
 
-The page is opened in a browser, then read in ApplyPilot's three tiers, stopping at the first that works:
+The page is opened in a browser, then read in three tiers, stopping at the first that works:
 1. JSON-LD `JobPosting` (description of 50+ characters; apply link from directApply / applicationContact /
    url, else from the page's apply button);
 2. description and apply-button CSS selectors (description of 100+ characters);
@@ -29,7 +29,7 @@ from jobbot.sources.smartextract import clean_html
 if TYPE_CHECKING:
     from jobbot.llm.client import LLM
 
-# ApplyPilot promotes a listing's description only above this length; shorter means "read the page".
+# A listing's description counts as full only above this length; shorter means "read the page".
 FULL = 200
 
 APPLY_SELECTORS = [
@@ -103,7 +103,7 @@ def _find_posting(node: object) -> dict | None:
 
 
 def from_json_ld(soup: BeautifulSoup) -> PageDetail | None:
-    """Tier 1 (ApplyPilot `extract_from_json_ld`)."""
+    """Tier 1: JSON-LD."""
     for script in soup.find_all("script", type="application/ld+json"):
         try:
             posting = _find_posting(json.loads(script.get_text() or "null"))
@@ -124,7 +124,7 @@ def from_json_ld(soup: BeautifulSoup) -> PageDetail | None:
 
 
 def apply_link(soup: BeautifulSoup, page_url: str) -> str | None:
-    """ApplyPilot `extract_apply_url_deterministic`: known apply selectors, then any short "apply" link."""
+    """Known apply selectors, then any short "apply" link."""
     for selector in APPLY_SELECTORS:
         node = soup.select_one(selector)
         if node is None:
@@ -145,7 +145,7 @@ def apply_link(soup: BeautifulSoup, page_url: str) -> str | None:
 
 
 def description_by_selector(soup: BeautifulSoup) -> str:
-    """ApplyPilot `extract_description_deterministic`: the first selector holding 100+ characters."""
+    """The first selector holding 100+ characters."""
     for selector in DESCRIPTION_SELECTORS:
         node = soup.select_one(selector)
         if node:

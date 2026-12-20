@@ -16,6 +16,7 @@ config/*.yaml
 config/*.md
 !config/*.example.md
 config/masters/
+config/**/*.bak
 
 # Runtime data
 data/
@@ -33,3 +34,4 @@ webapp/dist/
 
 # OS
 .DS_Store
+.gstack/

@@ -1,6 +1,6 @@
 """Provider over the codex CLI (ChatGPT subscription login).
 
-`codex exec` has no system prompt flag, so the system text is wrapped into the prompt (as in career v1).
+`codex exec` has no system prompt flag, so the system text is wrapped into the prompt.
 It runs ephemeral, in a read-only sandbox, outside any git repo. For agent runs the MCP servers come from
 `-c mcp_servers.<name>.*` overrides; codex cannot restrict its own tools to an allow-list, so the
 jobbot-browser guard is the boundary that matters.

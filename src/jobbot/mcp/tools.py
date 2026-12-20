@@ -1,6 +1,6 @@
 """The browser tools of jobbot-browser, the only tools the form agent has (design §6.3).
 
-Each takes a CSS selector, as AIHawk's browser tools do, so its site plugins work as written; Playwright's
+Each takes a CSS selector, so the site plugins work as written; Playwright's
 CSS reaches into open shadow roots, and `frame` names the iframes an element is in, outermost first, as
 browser_snapshot reports them. There is no tool to run a script: one could press the send control past
 the guard. Every call is checked by the guard (site, sign-in, send control, uploads, steps) and the watch
