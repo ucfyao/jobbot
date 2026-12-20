@@ -32,7 +32,7 @@ def test_the_view_lists_files_and_the_values_in_effect(client: TestClient) -> No
 def test_a_form_section_is_saved_in_place_and_applies_at_once(client: TestClient, config_dir: Path) -> None:
     quota = client.get("/api/config").json()["settings"]["quota"]
     quota["daily_calls"]["score"] = 5
-    saved = client.put("/api/config/section", json={"name": "settings.yaml", "key": "quota", "value": quota})
+    saved = client.put("/api/config/sections", json={"name": "settings.yaml", "sections": {"quota": quota}})
     assert saved.status_code == 200, saved.text
     text = (config_dir / "settings.yaml").read_text()
     assert "score: 5" in text
@@ -41,16 +41,39 @@ def test_a_form_section_is_saved_in_place_and_applies_at_once(client: TestClient
     assert client.get("/api/status").json()["caps"]["score"] == 5  # the running server uses it
 
 
+def test_sections_saved_together_are_one_write(client: TestClient, config_dir: Path) -> None:
+    path = config_dir / "settings.yaml"
+    before = path.read_text()
+    view = client.get("/api/config").json()["settings"]
+    view["quota"]["daily_calls"]["score"] = 5
+    view["gate"]["match_threshold"] = 60
+    body = {"name": "settings.yaml", "sections": {"quota": view["quota"], "gate": view["gate"]}}
+    assert client.put("/api/config/sections", json=body).status_code == 200
+    settings = load_settings(config_dir)
+    assert settings.quota.daily_calls["score"] == 5 and settings.gate.match_threshold == 60
+    assert (config_dir / "settings.yaml.bak").read_text() == before  # the file as it was before this save
+
+    # One bad section and nothing is written.
+    saved = path.read_text()
+    view["quota"]["daily_calls"]["score"] = 7
+    view["gate"]["match_threshold"] = 150
+    body = {"name": "settings.yaml", "sections": {"quota": view["quota"], "gate": view["gate"]}}
+    refused = client.put("/api/config/sections", json=body)
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["errors"][0]["loc"] == "gate.match_threshold"
+    assert path.read_text() == saved
+
+
 def test_the_profile_is_a_form_too(client: TestClient, config_dir: Path) -> None:
     profile = client.get("/api/config").json()["profile"]
     assert profile["personal"]["full_name"] == "Alex Example"
     profile["personal"]["full_name"] = "Sam Lee"
     saved = client.put(
-        "/api/config/section", json={"name": "profile.yaml", "key": "personal", "value": profile["personal"]}
+        "/api/config/sections", json={"name": "profile.yaml", "sections": {"personal": profile["personal"]}}
     )
     assert saved.status_code == 200, saved.text
-    level = {"name": "profile.yaml", "key": "education_level", "value": "Bachelor of Science"}
-    assert client.put("/api/config/section", json=level).status_code == 200
+    level = {"name": "profile.yaml", "sections": {"education_level": "Bachelor of Science"}}
+    assert client.put("/api/config/sections", json=level).status_code == 200
     text = (config_dir / "profile.yaml").read_text()
     assert 'full_name: "Sam Lee"' in text and "Bachelor of Science" in text
     assert "# Who you are and what a tailored CV must keep." in text  # comments stay
@@ -60,8 +83,8 @@ def test_the_profile_is_a_form_too(client: TestClient, config_dir: Path) -> None
 def test_editing_one_item_of_a_list_changes_only_its_field(client: TestClient, config_dir: Path) -> None:
     search = client.get("/api/config").json()["settings"]["search"]
     search["queries"][-1]["keywords"] = "ML Engineer"
-    section = {"name": "settings.yaml", "key": "search", "value": search}
-    saved = client.put("/api/config/section", json=section)
+    section = {"name": "settings.yaml", "sections": {"search": search}}
+    saved = client.put("/api/config/sections", json=section)
     assert saved.status_code == 200, saved.text
     text = (config_dir / "settings.yaml").read_text()
     assert "ML Engineer" in text
@@ -74,7 +97,7 @@ def test_an_invalid_value_is_refused_with_its_field(client: TestClient, config_d
     before = (config_dir / "settings.yaml").read_text()
     gate = client.get("/api/config").json()["settings"]["gate"]
     gate["match_threshold"] = 150
-    refused = client.put("/api/config/section", json={"name": "settings.yaml", "key": "gate", "value": gate})
+    refused = client.put("/api/config/sections", json={"name": "settings.yaml", "sections": {"gate": gate}})
     assert refused.status_code == 422
     assert refused.json()["detail"]["errors"][0]["loc"] == "gate.match_threshold"
     assert (config_dir / "settings.yaml").read_text() == before
@@ -94,8 +117,9 @@ def test_files_are_checked_before_they_are_written(client: TestClient, config_di
 def test_only_config_files_and_form_sections_can_be_changed(client: TestClient) -> None:
     assert client.get("/api/config/file", params={"name": "../data/jobbot.db"}).status_code == 404
     assert client.put("/api/config/file", json={"name": "masters/../x.md", "text": ""}).status_code == 404
-    send = {"name": "settings.yaml", "key": "submit", "value": {"auto_submit": True}}
-    assert client.put("/api/config/section", json=send).status_code == 404  # auto-send stays out of the forms
+    send = {"name": "settings.yaml", "sections": {"submit": {"auto_submit": True}}}
+    # auto-send stays out of the forms
+    assert client.put("/api/config/sections", json=send).status_code == 404
 
 
 def test_saving_unchanged_forms_leaves_the_files_as_they_are(client: TestClient, config_dir: Path) -> None:
@@ -103,11 +127,11 @@ def test_saving_unchanged_forms_leaves_the_files_as_they_are(client: TestClient,
     names = ("settings.yaml", "employers.yaml", "sites.yaml")
     before = {name: (config_dir / name).read_text() for name in names}
     for key in ("search", "platforms", "gate", "draft", "providers", "quota", "track"):
-        body = {"name": "settings.yaml", "key": key, "value": view["settings"][key]}
-        assert client.put("/api/config/section", json=body).status_code == 200
+        body = {"name": "settings.yaml", "sections": {key: view["settings"][key]}}
+        assert client.put("/api/config/sections", json=body).status_code == 200
     for key in ("greenhouse", "lever", "ashby", "workday", "career_pages"):
-        body = {"name": "employers.yaml", "key": key, "value": view["employers"][key]}
-        assert client.put("/api/config/section", json=body).status_code == 200
+        body = {"name": "employers.yaml", "sections": {key: view["employers"][key]}}
+        assert client.put("/api/config/sections", json=body).status_code == 200
     assert {name: (config_dir / name).read_text() for name in before} == before
 
 
@@ -118,8 +142,8 @@ def test_a_partial_dict_is_never_written_where_it_would_replace_the_defaults(
     path.write_text("gate:\n  match_threshold: 70\n")  # no quota section: the default caps apply
     quota = client.get("/api/config").json()["settings"]["quota"]
     quota["daily_calls"]["score"] = 40
-    body = {"name": "settings.yaml", "key": "quota", "value": quota}
-    assert client.put("/api/config/section", json=body).status_code == 200
+    body = {"name": "settings.yaml", "sections": {"quota": quota}}
+    assert client.put("/api/config/sections", json=body).status_code == 200
     caps = load_settings(config_dir).quota.daily_calls
     assert caps["score"] == 40 and caps["draft"] == 20
 

@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ConfigErrors } from '@/components/setup-checklist'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
@@ -22,13 +23,17 @@ interface Props {
   task: TaskState | null
   onChange: () => void
   onError: (message: string) => void
+  /** Config that would make a run fail: shown here, and Run and Apply wait until it is fixed. */
+  configErrors: string[]
+  onFixConfig: () => void
 }
 
-export function TaskSheet({ open, onOpenChange, task, onChange, onError }: Props) {
+export function TaskSheet({ open, onOpenChange, task, onChange, onError, configErrors, onFixConfig }: Props) {
   const [stages, setStages] = useState<string[]>(DEFAULT_STAGES)
   const [live, setLive] = useState(false)
   const [limit, setLimit] = useState(5)
   const busy = task?.running ?? false
+  const blocked = configErrors.length > 0
 
   async function act(action: () => Promise<unknown>) {
     try {
@@ -48,6 +53,7 @@ export function TaskSheet({ open, onOpenChange, task, onChange, onError }: Props
         </SheetHeader>
         <ScrollArea className="min-h-0 flex-1">
           <div className="space-y-4 p-6">
+            <ConfigErrors errors={configErrors} onFix={onFixConfig} />
             {task?.decisions.map((decision) => (
               <DecisionCard key={decision.id} decision={decision} onAnswer={(value) => act(() => answer(decision.id, value))} />
             ))}
@@ -70,7 +76,7 @@ export function TaskSheet({ open, onOpenChange, task, onChange, onError }: Props
                 ))}
               </CardContent>
               <CardFooter className="px-4">
-                <Button size="sm" disabled={busy || stages.length === 0} onClick={() => act(() => startRun(stages))}>
+                <Button size="sm" disabled={busy || blocked || stages.length === 0} onClick={() => act(() => startRun(stages))}>
                   <PlayIcon /> Run stages
                 </Button>
               </CardFooter>
@@ -102,7 +108,7 @@ export function TaskSheet({ open, onOpenChange, task, onChange, onError }: Props
                 </Label>
               </CardContent>
               <CardFooter className="px-4">
-                <Button size="sm" variant={live ? 'default' : 'outline'} disabled={busy} onClick={() => act(() => startApply(!live, limit))}>
+                <Button size="sm" variant={live ? 'default' : 'outline'} disabled={busy || blocked} onClick={() => act(() => startApply(!live, limit))}>
                   {live ? <SendIcon /> : <PlayIcon />}
                   {live ? 'Apply' : 'Dry run'}
                 </Button>

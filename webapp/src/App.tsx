@@ -98,6 +98,11 @@ export default function App() {
     return () => clearInterval(id)
   }, [running, task.refresh, refreshAll])
 
+  // The Run panel says up front when the config would stop a run, so check it again on opening.
+  useEffect(() => {
+    if (taskOpen) setup.refresh()
+  }, [taskOpen, setup.refresh])
+
   const [wasRunning, setWasRunning] = useState(false)
   useEffect(() => {
     if (wasRunning && !running) {
@@ -332,7 +337,18 @@ export default function App() {
           refreshAll()
         }}
       />
-      <TaskSheet open={taskOpen} onOpenChange={setTaskOpen} task={task.data} onChange={refreshAll} onError={(m) => toast.error(m)} />
+      <TaskSheet
+        open={taskOpen}
+        onOpenChange={setTaskOpen}
+        task={task.data}
+        onChange={refreshAll}
+        onError={(m) => toast.error(m)}
+        configErrors={setup.data?.errors ?? []}
+        onFixConfig={() => {
+          setTaskOpen(false)
+          openBrokenFile(setup.data?.errors ?? [])
+        }}
+      />
     </SidebarProvider>
   )
 }
