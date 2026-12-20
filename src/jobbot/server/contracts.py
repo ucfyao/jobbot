@@ -61,10 +61,12 @@ class JobDetail(JobSummary):
     has_cv: bool = False
     has_cover: bool = False
     cover_text: str | None = None
+    cv_text: str | None = None  # the text the CV PDF is printed from, to edit
     outcome: str | None = None
     stage: str | None = None  # the interview round
     events: list[Event] = Field(default_factory=list)
     notes: list[Note] = Field(default_factory=list)  # newest first
+    masters: list[str] = Field(default_factory=list)  # master CVs a redraft can start from
 
 
 class Overview(BaseModel):
@@ -72,6 +74,15 @@ class Overview(BaseModel):
     calls_today: dict[str, int]
     caps: dict[str, int]
     limit_hit: bool
+
+
+class CvSave(BaseModel):
+    text: str
+
+
+class RedraftRequest(BaseModel):
+    master: str | None = None  # default: the master the CV came from
+    requests: str = ""  # what to change, in the person's words
 
 
 class NoteIn(BaseModel):

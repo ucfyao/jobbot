@@ -43,6 +43,7 @@ from jobbot.server.contracts import (
     ConfigSaved,
     ConfigText,
     ConfigView,
+    CvSave,
     Decision,
     DecisionAnswer,
     DescriptionSave,
@@ -60,6 +61,7 @@ from jobbot.server.contracts import (
     OutcomeChange,
     Overview,
     Rate,
+    RedraftRequest,
     ReviewDecision,
     RunRequest,
     ScheduleRequest,
@@ -170,6 +172,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             events = repo.events_for(conn, application_id)
             notes = repo.notes_for(conn, application_id)
         cover = Path(row["cover_path"]).with_suffix(".txt") if row["cover_path"] else None
+        cv = Path(row["cv_path"]).with_name("cv.txt") if row["cv_path"] else None
         return JobDetail(
             **_summary(row).model_dump(),
             description=row["description"],
@@ -180,11 +183,77 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             has_cv=bool(row["cv_path"] and Path(row["cv_path"]).is_file()),
             has_cover=bool(row["cover_path"] and Path(row["cover_path"]).is_file()),
             cover_text=cover.read_text(encoding="utf-8") if cover and cover.is_file() else None,
+            cv_text=cv.read_text(encoding="utf-8") if cv and cv.is_file() else None,
+            masters=sorted(p.stem for p in (config.folder / "masters").glob("*.md")),
             outcome=row["outcome"],
             stage=row["stage"],
             events=events,
             notes=notes,
         )
+
+    @api.put("/api/applications/{application_id}/cv")
+    async def save_cv(application_id: int, body: CvSave) -> Moved:
+        from jobbot.pipeline.draft import NotEditable, edit_cv
+
+        if not body.text.strip():
+            raise HTTPException(422, "the CV is empty")
+        with db() as conn:
+            try:
+                await edit_cv(conn, application_id, body.text)
+            except KeyError as error:
+                raise HTTPException(404, f"no application {application_id}") from error
+            except NotEditable as error:
+                raise HTTPException(409, str(error)) from error
+            app = repo.get_application(conn, application_id)
+        assert app is not None
+        return Moved(application_id=application_id, status=app.status)
+
+    @api.post("/api/applications/{application_id}/redraft")
+    def start_redraft(application_id: int, body: RedraftRequest) -> TaskState:
+        from jobbot.facts.profile import load_material
+        from jobbot.pipeline.draft import NotEditable, editable
+
+        with db() as conn:
+            try:
+                editable(conn, application_id, redraft=True)
+            except KeyError as error:
+                raise HTTPException(404, f"no application {application_id}") from error
+            except NotEditable as error:
+                raise HTTPException(409, str(error)) from error
+            row = conn.execute(f"{_LIST_SQL} WHERE a.id = ?", (application_id,)).fetchone()
+        _ready(config)
+        try:
+            material = load_material()
+        except ConfigError as error:
+            raise HTTPException(422, str(error)) from error
+        if body.master and body.master not in material.masters:
+            raise HTTPException(422, f"no master CV called {body.master!r}")
+
+        async def work(task: Task) -> None:
+            from jobbot.llm.client import LLM
+            from jobbot.pipeline.draft import redraft
+
+            conn = connect(settings.data.db)
+            try:
+                tailored = await redraft(
+                    conn,
+                    LLM(settings, conn),
+                    material,
+                    settings.draft,
+                    settings.data.output,
+                    application_id,
+                    body.master,
+                    body.requests,
+                )
+            finally:
+                conn.close()
+            flags = tailored.risk_flags
+            task.say(
+                f"new CV ({tailored.status}), " + (f"{len(flags)} to check" if flags else "nothing flagged")
+            )
+            task.say("back in To review" if row["status"] == "ready" else "still in To review")
+
+        return _start(tasks, "run", f"redraft {row['company']}", work)
 
     @api.post("/api/applications/{application_id}/notes")
     def add_note(application_id: int, body: NoteIn) -> Note:

@@ -186,6 +186,40 @@ def test_the_interview_board_moves_applications_between_lanes(client: TestClient
     assert move(a, "offer").status_code == 200 and lanes()["offer"] == [a]
 
 
+def test_a_cv_is_edited_only_while_it_waits_to_be_sent(
+    client: TestClient,
+    db,  # noqa: ANN001
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def printed(html: str, out: Path) -> Path:
+        out.write_text(html)
+        return out
+
+    monkeypatch.setattr("jobbot.pipeline.draft.render_pdf", printed)
+    app_id = add(db, 1, 90)
+    folder = tmp_path / "out" / "1"
+    folder.mkdir(parents=True)
+    (folder / "cv.txt").write_text("Alex Example\n\nSUMMARY\nOld words.")
+    repo.update_application(db, app_id, cv_path=folder / "cv.pdf")
+    detail = client.get(f"/api/jobs/{app_id}").json()
+    assert detail["cv_text"] == "Alex Example\n\nSUMMARY\nOld words." and detail["masters"] == ["fullstack"]
+
+    saved = client.put(f"/api/applications/{app_id}/cv", json={"text": "Alex Example\n\nSUMMARY\nNew words."})
+    assert saved.status_code == 200
+    assert client.get(f"/api/jobs/{app_id}").json()["cv_text"] == "Alex Example\n\nSUMMARY\nNew words."
+    assert "New words." in (folder / "cv.pdf").read_text()
+    assert client.put(f"/api/applications/{app_id}/cv", json={"text": " "}).status_code == 422
+    assert client.put("/api/applications/999/cv", json={"text": "x"}).status_code == 404
+
+    redraft = lambda app, **body: client.post(f"/api/applications/{app}/redraft", json=body)  # noqa: E731
+    assert redraft(app_id, master="nope", requests="").status_code == 422
+    assert redraft(999, requests="").status_code == 404
+    waiting = add(db, 2, 80, drafted=False)  # scored, no CV yet
+    assert client.put(f"/api/applications/{waiting}/cv", json={"text": "x"}).status_code == 409
+    assert redraft(waiting, requests="").status_code == 409
+
+
 def test_review_moves_drafts_and_writes_cover_letters(
     client: TestClient,
     db,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, review, saveDescription, startRun } from '@/api/client'
+import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, review, saveCv, saveDescription, startRun } from '@/api/client'
 import type { SetupId } from '@/api/types'
 import type { JobDetail, Lane, Outcome } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
@@ -130,6 +130,29 @@ export default function App() {
   function goPage(next: Page) {
     if (next !== page) setOpenId(null) // the open application belongs to the page it was opened from
     setPage(next)
+  }
+
+  async function editCv(id: number, text: string): Promise<boolean> {
+    try {
+      await saveCv(id, text)
+      toast.success('CV saved', { description: 'The PDF was printed again from your text.' })
+      refreshAll()
+      return true
+    } catch (e) {
+      toast.error(errorText(e))
+      return false
+    }
+  }
+
+  async function regenerate(id: number, master: string, requests: string): Promise<boolean> {
+    try {
+      await redraft(id, master, requests)
+      task.refresh() // its progress shows in the header; the result comes as a toast
+      return true
+    } catch (e) {
+      toast.error(errorText(e))
+      return false
+    }
   }
 
   async function move(id: number, lane: Lane) {
@@ -292,6 +315,9 @@ export default function App() {
         onDescription={(text) => (open ? describe(open.application_id, text) : Promise.resolve())}
         onAddNote={(text) => (open ? saveNote(open.application_id, text) : Promise.resolve(false))}
         onDeleteNote={(noteId) => open && removeNote(open.application_id, noteId)}
+        onSaveCv={(text) => (open ? editCv(open.application_id, text) : Promise.resolve(false))}
+        onRedraft={(master, requests) => (open ? regenerate(open.application_id, master, requests) : Promise.resolve(false))}
+        busy={running}
       />
       <AddJobDialog
         open={addOpen}

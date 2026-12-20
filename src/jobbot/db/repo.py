@@ -290,18 +290,23 @@ def transition(
     return updated
 
 
+def log_event(conn: sqlite3.Connection, app_id: int, note: str, *, actor: Actor) -> None:
+    """Record something that happened to an application without changing its status (a CV edited by
+    hand, a new interview round), so it shows in the history."""
+    conn.execute(
+        """INSERT INTO events (application_id, from_status, to_status, actor, note, created_at)
+           SELECT id, status, status, ?, ?, ? FROM applications WHERE id = ?""",
+        (actor, note, now(), app_id),
+    )
+
+
 def set_stage(conn: sqlite3.Connection, app_id: int, stage: str, *, note: str | None) -> None:
     """Set the interview round. With a note, record it as an event: a move between rounds is not a
     status change, so `transition` writes nothing for it."""
     with transaction(conn):
-        stamp = now()
-        conn.execute("UPDATE applications SET stage = ?, updated_at = ? WHERE id = ?", (stage, stamp, app_id))
+        conn.execute("UPDATE applications SET stage = ?, updated_at = ? WHERE id = ?", (stage, now(), app_id))
         if note is not None:
-            conn.execute(
-                """INSERT INTO events (application_id, from_status, to_status, actor, note, created_at)
-                   VALUES (?, 'interview', 'interview', ?, ?, ?)""",
-                (app_id, Actor.HUMAN, note, stamp),
-            )
+            log_event(conn, app_id, note, actor=Actor.HUMAN)
 
 
 def undo_event(conn: sqlite3.Connection, event_id: int, *, note: str = "") -> Application:

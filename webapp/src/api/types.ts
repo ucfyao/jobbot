@@ -108,10 +108,12 @@ export interface JobDetail extends JobSummary {
   has_cv: boolean
   has_cover: boolean
   cover_text: string | null
+  cv_text: string | null // what the CV PDF is printed from
   outcome: string | null
   stage: string | null // the interview round
   events: Event[]
   notes: Note[] // newest first
+  masters: string[] // master CVs a redraft can start from
 }
 
 export interface Overview {
