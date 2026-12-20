@@ -20,6 +20,9 @@ import { formatTime, label, sentence } from '@/lib/format'
 // News the person can record from each status (domain/state.py allows these moves).
 const ROUNDS: Record<string, string> = { screening: 'Screening', assessment: 'Assessment', interviews: 'Interviews', final: 'Final round' }
 
+// Sent: in front of an employer, so the checks before sending no longer apply.
+const SENT: Status[] = ['submitted', 'replied', 'interview', 'rejected', 'offer', 'ghosted']
+
 const OUTCOMES: Partial<Record<Status, Outcome[]>> = {
   needs_manual: ['submitted'],
   submitted: ['replied', 'interview', 'rejected', 'offer'],
@@ -183,7 +186,7 @@ export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onO
             <TabsContent value="overview" className="min-h-0 flex-1">
               <ScrollArea className="h-full">
                 <div className="space-y-6 p-6">
-                  {job.risk_flags.length > 0 && (
+                  {job.risk_flags.length > 0 && !SENT.includes(job.status) && (
                     <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
                       <TriangleAlertIcon />
                       <AlertTitle>Check before sending</AlertTitle>

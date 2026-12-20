@@ -56,7 +56,7 @@ def _listed(url: str, domains: list[str]) -> bool:
 
 def route(job: Job, sites: Sites) -> Route:
     target = job.apply_url or job.url
-    if _listed(target, sites.blocked + sites.manual_only):
+    if not target or _listed(target, sites.blocked + sites.manual_only):  # no link: nothing to open
         return Route.MANUAL
     if job.ats == Ats.EMAIL or address(job):
         return Route.EMAIL

@@ -9,9 +9,9 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class Platform(StrEnum):
@@ -194,7 +194,7 @@ class ApplyRun(BaseModel):
 
 
 class Personal(BaseModel):
-    full_name: str
+    full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     email: str = ""
     phone: str = ""
     location: str = ""

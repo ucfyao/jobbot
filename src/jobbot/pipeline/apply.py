@@ -107,7 +107,8 @@ async def apply(
         if job is None or app.cv_path is None:
             continue
         label = f"{app.id} {job.company} — {job.title}"
-        if await check(job.apply_url or job.url) == Liveness.CLOSED:
+        target = job.apply_url or job.url
+        if target and await check(target) == Liveness.CLOSED:
             repo.mark_closed(conn, job.id)
             _move(conn, app.id, Status.SKIPPED, note="the posting is closed")
             report.closed += 1
@@ -119,10 +120,15 @@ async def apply(
             report.lines.append(f"{label}: kept ready (no LinkedIn session: run `jobbot login linkedin`)")
             continue
         if applier is None:
-            why = "sites.yaml: manual only" if which == Route.MANUAL else f"{job.ats} form: no applier for it"
+            if not target:
+                why = "no link to apply to"
+            elif which == Route.MANUAL:
+                why = "sites.yaml: manual only"
+            else:
+                why = f"{job.ats} form: no applier for it"
             _move(conn, app.id, Status.NEEDS_MANUAL, note=why)
             report.needs_manual += 1
-            report.lines.append(f"{label}: needs you ({why}) {job.apply_url or job.url}")
+            report.lines.append(f"{label}: needs you ({why}) {target}".rstrip())
             continue
 
         evaluation = repo.latest_evaluation(conn, job.id)

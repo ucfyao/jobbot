@@ -70,9 +70,10 @@ class Tailored:
 
 
 def judge_notes(issues: str) -> list[str]:
-    """The judge's issues, one per note: it often answers with a list."""
+    """The judge's issues, one per note: it often answers with a list, after a lead-in line ending in ":"
+    that is not a note itself."""
     notes = [re.sub(r"^(?:[-*\u2022]|\d+[.)])\s+", "", line.strip()) for line in issues.splitlines()]
-    return [note for note in notes if note]
+    return [note for note in notes if note and not note.endswith(":")]
 
 
 @dataclass
