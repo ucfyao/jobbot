@@ -7,6 +7,7 @@ import httpx
 from jobbot.db import repo
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Ats, Platform, RawJob, Status
+from jobbot.pipeline import progress
 from jobbot.pipeline.enrich import enrich
 from tests.sources.conftest import mock_http
 
@@ -107,3 +108,16 @@ def test_a_known_job_keeps_what_the_first_source_gave(conn: sqlite3.Connection) 
     job = repo.get_job(conn, job_id)
     assert job is not None and job.apply_url is None and job.description == "short"
     assert len(repo.job_sources(conn, job_id)) == 2
+
+
+async def test_enrich_reports_each_job(conn: sqlite3.Connection) -> None:
+    store(conn, raw(Platform.INDEED, title="Full"))
+    store(conn, raw(Platform.LINKEDIN, title="Empty", description=""))
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await enrich(conn, mock_http(no_network))
+    assert seen[0].total == 2
+    items = [(e.result, e.label, e.text) for e in seen[1:]]
+    assert ("ok", "Acme · Full", "read") in items
+    assert ("warn", "Acme · Empty", "no description: paste it on the job to score it") in items
+    assert all(e.application_id for e in seen[1:])

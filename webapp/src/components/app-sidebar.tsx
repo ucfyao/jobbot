@@ -1,4 +1,4 @@
-import { BarChart3Icon, BriefcaseBusinessIcon, FileTextIcon, MailIcon, MoonIcon, SettingsIcon, SquareKanbanIcon, SunIcon } from 'lucide-react'
+import { BarChart3Icon, BriefcaseBusinessIcon, MailIcon, MoonIcon, SettingsIcon, SquareKanbanIcon, SunIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import type * as React from 'react'
 import type { Overview } from '@/api/types'
@@ -8,7 +8,6 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
@@ -16,14 +15,13 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
 
-export type Page = 'jobs' | 'board' | 'mail' | 'stats' | 'brief' | 'settings'
+export type Page = 'jobs' | 'board' | 'mail' | 'stats' | 'settings'
 
 const PAGES: { id: Page; title: string; icon: React.ReactNode }[] = [
   { id: 'jobs', title: 'Applications', icon: <BriefcaseBusinessIcon /> },
   { id: 'board', title: 'Interviews', icon: <SquareKanbanIcon /> },
   { id: 'mail', title: 'Emails', icon: <MailIcon /> },
   { id: 'stats', title: 'Stats', icon: <BarChart3Icon /> },
-  { id: 'brief', title: 'Brief', icon: <FileTextIcon /> },
   { id: 'settings', title: 'Settings', icon: <SettingsIcon /> },
 ]
 
@@ -40,7 +38,6 @@ export function AppSidebar({ page, onPage, overview, mailPending, ...props }: Pr
   const waiting = overview
     ? (['drafted', 'ready', 'needs_manual', 'blocked'] as const).reduce((n, s) => n + (overview.by_status[s] ?? 0), 0)
     : 0
-  const calls = overview ? Object.entries(overview.calls_today) : []
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>
@@ -77,35 +74,6 @@ export function AppSidebar({ page, onPage, overview, mailPending, ...props }: Pr
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
-        {overview && (
-          <SidebarGroup className="mt-auto">
-            <SidebarGroupLabel>Model calls today</SidebarGroupLabel>
-            <SidebarGroupContent className="space-y-1.5 px-2 text-xs">
-              {calls.length === 0 && <p className="text-muted-foreground">None yet</p>}
-              {calls.map(([stage, n]) => {
-                const cap = overview.caps[stage]
-                const pct = cap ? Math.min(100, (100 * n) / cap) : 0
-                return (
-                  <div key={stage}>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>{stage}</span>
-                      <span className="tabular-nums">
-                        {n}/{cap ?? '–'}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className={pct >= 90 ? 'h-full bg-destructive' : 'h-full bg-primary/60'}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                )
-              })}
-              {overview.limit_hit && <p className="font-medium text-destructive">Subscription limit hit</p>}
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>

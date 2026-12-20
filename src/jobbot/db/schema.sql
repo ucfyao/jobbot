@@ -146,3 +146,33 @@ CREATE TABLE IF NOT EXISTS mail_messages (
     created_at     TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_mail_state ON mail_messages(state);
+
+-- Every run, from the dashboard, the CLI or the daily schedule (db/run_log.py). outcome stays NULL
+-- while it runs; one left NULL for long was interrupted.
+CREATE TABLE IF NOT EXISTS runs (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT    NOT NULL,            -- run | apply | mail | login
+    label       TEXT    NOT NULL,
+    trigger     TEXT    NOT NULL,            -- dashboard | cli | schedule
+    started_at  TEXT    NOT NULL,
+    finished_at TEXT,
+    outcome     TEXT,                        -- ok | error | stopped
+    summary     TEXT    NOT NULL DEFAULT '',
+    stages_json TEXT    NOT NULL DEFAULT '[]',
+    error       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_runs_finished ON runs(finished_at);
+
+-- What each run did, line by line: kind start | item | end, result ok | skip | warn | error | info.
+CREATE TABLE IF NOT EXISTS run_log (
+    id             INTEGER PRIMARY KEY,
+    run_id         INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    at             TEXT    NOT NULL,
+    stage          TEXT    NOT NULL,
+    kind           TEXT    NOT NULL,
+    result         TEXT    NOT NULL,
+    application_id INTEGER REFERENCES applications(id) ON DELETE SET NULL,
+    label          TEXT    NOT NULL DEFAULT '',
+    text           TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_run_log_run ON run_log(run_id);

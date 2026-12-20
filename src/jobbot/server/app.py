@@ -27,7 +27,7 @@ from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.domain.models import Actor, ApplyRun, Note, Platform, Status
 from jobbot.domain.state import InvalidTransition
-from jobbot.notify import brief_path
+from jobbot.pipeline import progress
 from jobbot.server.config import ConfigDir, Invalid
 from jobbot.server.contracts import (
     Account,
@@ -38,7 +38,6 @@ from jobbot.server.contracts import (
     Board,
     BoardCard,
     BoardLane,
-    Brief,
     ConfigFileInfo,
     ConfigSave,
     ConfigSaved,
@@ -65,7 +64,9 @@ from jobbot.server.contracts import (
     Rate,
     RedraftRequest,
     ReviewDecision,
+    RunDetail,
     RunRequest,
+    RunSummary,
     ScheduleRequest,
     ScheduleView,
     SectionSave,
@@ -99,7 +100,7 @@ def default_static() -> Path | None:
 
 def create_app(settings: Settings, static: Path | None = None, config_dir: Path | None = None) -> FastAPI:
     api = FastAPI(title="jobbot")
-    tasks = Tasks()
+    tasks = Tasks(lambda: settings.data.db)
     api.state.tasks = tasks
     folder = config_dir or paths.config_dir()
 
@@ -335,22 +336,6 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             by={dimension: rows(rates) for dimension, rates in result.by.items()},  # type: ignore[arg-type]
         )
 
-    @api.get("/api/brief")
-    def latest_brief() -> Brief:
-        """The last run's brief with what waits counted now, in the dashboard's words. Before any run
-        is kept (an older data folder), the brief file as it was written."""
-        from jobbot.notify import brief, last_run
-
-        run = last_run(settings)
-        if run is None:
-            path = brief_path(settings)
-            return Brief(text=path.read_text(encoding="utf-8") if path.is_file() else None)
-        with db() as conn:
-            text, _ = brief(
-                conn, settings, run.lines, run.follow_ups, run.stopped, ran_at=run.at, where="dashboard"
-            )
-        return Brief(text=text)
-
     # ── The person's decisions ───────────────────────────────────────────────
 
     @api.post("/api/review")
@@ -418,6 +403,28 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
     def task() -> TaskState | None:
         return tasks.current.snapshot() if tasks.current else None
 
+    @api.get("/api/runs")
+    def runs(before: int | None = None, limit: Annotated[int, Query(ge=1, le=200)] = 50) -> list[RunSummary]:
+        from jobbot.db.run_log import list_runs
+
+        with db() as conn:
+            rows = list_runs(conn, before=before, limit=limit, running=_running_id())
+        return [RunSummary.model_validate(row) for row in rows]
+
+    @api.get("/api/runs/{run_id}")
+    def run_detail(run_id: int) -> RunDetail:
+        from jobbot.db.run_log import get_run
+
+        with db() as conn:
+            row = get_run(conn, run_id, running=_running_id())
+        if row is None:
+            raise HTTPException(404, f"no run {run_id}")
+        return RunDetail.model_validate(row)
+
+    def _running_id() -> int | None:
+        task = tasks.current
+        return task.log.run_id if task and task.log and task.state.running else None
+
     @api.post("/api/runs")
     def start_run(body: RunRequest) -> TaskState:
         from jobbot.pipeline.runner import UnknownStage, resolve
@@ -466,16 +473,15 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                     limit=body.limit,
                     warn=task.say,
                 )
-                for line in report.lines:
-                    task.say(line)
-                task.say(report.summary(body.dry_run))
+                if task.log is not None:
+                    task.log.summary = report.summary(body.dry_run)
                 if report.stopped:
-                    task.say(f"stopped early: {report.stopped}")
+                    task.say(f"stopped early: {report.stopped}", "warn")
                 _, problems = report_run(
                     conn, settings, report.brief_lines(body.dry_run), stopped=report.stopped
                 )
                 for problem in problems:
-                    task.say(f"  ! {problem}")
+                    task.say(problem, "warn")
             finally:
                 conn.close()
 
@@ -616,15 +622,19 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             from jobbot.llm.client import LLM
 
             conn = connect(settings.data.db, migrate=False)
+            progress.stage_start("mail")
             try:
                 summary, errors, stopped = await _read_mail(conn, LLM(settings, conn), settings)
             finally:
                 conn.close()
-            task.say(summary.rstrip("; ") or "Gmail is not connected")
-            for error in errors:
-                task.say(f"✗ {error}")
-            if stopped:
-                task.say(f"stopped: {stopped}")
+            failed = bool(errors) and not summary  # nothing read because of an error: the whole read failed
+            progress.stage_end(
+                "mail",
+                summary.rstrip("; ") or ("could not read Gmail" if failed else "Gmail is not connected"),
+                errors=errors,
+                stopped=stopped,
+                failed=failed,
+            )
 
         return _start(tasks, "mail", "read Gmail", work)
 
@@ -855,17 +865,14 @@ def _stages_work(settings: Settings, names: list[str], *, brief: bool = False): 
         conn = connect(settings.data.db, migrate=False)
         try:
             report = await run(names, build_stages(settings, conn))
-            for line, stage in zip(report.lines(), report.stages, strict=True):
-                task.say(line)
-                for error in stage.errors:
-                    task.say(f"  ! {error}")
             if brief:
                 summary, problems = brief_after(conn, settings, report)
                 for problem in problems:
-                    task.say(f"  ! {problem}")
-                task.say(summary)
+                    task.say(problem, "warn")
+                if task.log is not None:
+                    task.log.summary = summary
             elif report.stopped:
-                task.say(f"stopped early: {report.stopped}")
+                task.say(f"stopped early: {report.stopped}", "warn")
         finally:
             conn.close()
 

@@ -53,7 +53,7 @@ work and leaves the decisions to you:
 <table>
 <tr>
 <td width="50%"><img src="docs/images/applications.png" alt="The applications list with status cards"></td>
-<td width="50%"><img src="docs/images/run.png" alt="The Run panel: pipeline stages and applying"></td>
+<td width="50%"><img src="docs/images/run.png" alt="The run log: each stage and job as it happens, and the history of runs"></td>
 </tr>
 <tr>
 <td><img src="docs/images/settings.png" alt="Settings: searches as a form"></td>
@@ -88,10 +88,10 @@ Each stage stops at its own daily cap (Settings → Advanced), and the stages af
 what is left carries over to the next run, and the run's summary says how many still wait. When your
 subscription's limit is reached, every model stage pauses until the next day. Jobs you add by hand go
 first. After them, enriching and scoring take the newest postings and tailoring the highest scores. After every run, and after every apply, jobbot writes a **brief**: what
-waits for you, what changed, and how many calls it used. The Brief page shows the latest one with what
-waits counted when you open it, so it stays current after you review or apply in the dashboard.
-
-<img src="docs/images/brief.png" width="700" alt="The brief written after a run">
+waits for you, what changed, and how many calls it used. It goes where `notify` says: a file, a macOS
+notification, any command. In the dashboard, the run log docked at the bottom shows each run as it
+happens, stage by stage and job by job, and keeps every run for 90 days, the scheduled and CLI ones
+included. `jobbot run` and `jobbot apply` print the same lines in the terminal.
 
 ## Quick start
 
@@ -233,6 +233,7 @@ uv run jobbot schedule install --at 08:00      # status, remove
 
 Every day it runs discover → enrich → score → draft → track, then writes the brief. **It never
 applies.** On macOS it is a launch agent. Off macOS the command prints a crontab line to add instead.
+After upgrading jobbot, run `jobbot schedule install` again so the launch agent marks its runs as scheduled in the history.
 
 > [!IMPORTANT]
 > macOS protects Desktop, Documents and Downloads from background jobs. If jobbot lives in one of
@@ -241,7 +242,7 @@ applies.** On macOS it is a launch agent. Off macOS the command prints a crontab
 
 ## Daily use
 
-1. **Open the dashboard** (`uv run jobbot serve`) and read the brief.
+1. **Open the dashboard** (`uv run jobbot serve`). The run log at the bottom shows what the last run did.
 2. **Review** under Applications → *To review*. Each draft opens beside the list, with the tailored
    CV, the job, the score reasons and any risk flags. Press **R** for ready, **S** for skip, and
    **J**/**K** to move. Ready applications get a cover letter.

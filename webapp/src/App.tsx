@@ -6,26 +6,26 @@ import type { JobDetail, Lane, Outcome } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
 import { AppSidebar, type Page } from '@/components/app-sidebar'
 import { BoardPage } from '@/components/board-page'
-import { BriefPage } from '@/components/brief-page'
 import { JobSheet } from '@/components/job-sheet'
 import { type Filters, JobsPage } from '@/components/jobs-page'
 import { SiteHeader } from '@/components/site-header'
 import { type SettingsTab, SettingsPage } from '@/components/settings/settings-page'
 import { MailPage } from '@/components/mail-page'
+import { RunConsole } from '@/components/run/run-console'
 import { ConfigErrors, SetupChecklist } from '@/components/setup-checklist'
 import { StatsPage } from '@/components/stats-page'
-import { TaskSheet } from '@/components/task-sheet'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const TITLES: Record<Page, string> = { jobs: 'Applications', board: 'Interviews', mail: 'Emails', stats: 'Stats', brief: 'Latest brief', settings: 'Settings' }
+const TITLES: Record<Page, string> = { jobs: 'Applications', board: 'Interviews', mail: 'Emails', stats: 'Stats', settings: 'Settings' }
 const DEFAULT_FILTERS: Filters = { status: ['drafted'], platform: [], minScore: null, search: '', sort: 'score', page: 1, pageSize: 50 }
 
 export default function App() {
-  const [page, setPage] = useLocalStorageState<Page>('jobbot-page', 'jobs')
+  const [storedPage, setPage] = useLocalStorageState<Page>('jobbot-page', 'jobs')
+  const page: Page = storedPage in TITLES ? storedPage : 'jobs' // 'brief' and other pages that are gone
   const [saved, setSaved] = useLocalStorageState<Filters>('jobbot-filters', DEFAULT_FILTERS)
   const filters = { ...DEFAULT_FILTERS, ...saved }
   const [q, setQ] = useState(filters.search)
@@ -33,7 +33,7 @@ export default function App() {
   const [openId, setOpenId] = useState<number | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [open, setOpen] = useState<JobDetail | null>(null)
-  const [taskOpen, setTaskOpen] = useState(false)
+  const [consoleOpen, setConsoleOpen] = useState(false)
 
   function changeFilters(change: Partial<Filters>) {
     // Any change but paging starts again from page 1 with nothing selected.
@@ -80,7 +80,9 @@ export default function App() {
     loadOpen()
   }, [loadOpen])
 
+  const [refreshKey, setRefreshKey] = useState(0)
   const refreshAll = useCallback(() => {
+    setRefreshKey((k) => k + 1)
     overview.refresh()
     setup.refresh()
     mail.refresh()
@@ -90,13 +92,25 @@ export default function App() {
     loadOpen()
   }, [overview.refresh, setup.refresh, mail.refresh, board.refresh, jobs.refresh, task.refresh, loadOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Poll: fast while a task runs (its log and questions), slow otherwise.
+  // While a task runs: its log often, the lists a little less (rows change as it goes). Otherwise slowly.
   const running = task.data?.running ?? false
   const waiting = task.data?.decisions.length ?? 0
   useEffect(() => {
-    const id = setInterval(running ? task.refresh : refreshAll, running ? 1500 : 10000)
-    return () => clearInterval(id)
-  }, [running, task.refresh, refreshAll])
+    if (!running) {
+      const id = setInterval(refreshAll, 10000)
+      return () => clearInterval(id)
+    }
+    const fast = setInterval(task.refresh, 1500)
+    const lists = setInterval(() => {
+      overview.refresh()
+      jobs.refresh()
+      board.refresh()
+    }, 2000)
+    return () => {
+      clearInterval(fast)
+      clearInterval(lists)
+    }
+  }, [running, task.refresh, refreshAll]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [wasRunning, setWasRunning] = useState(false)
   useEffect(() => {
@@ -104,19 +118,22 @@ export default function App() {
       refreshAll()
       const done = task.data
       if (done?.error) toast.error(`${done.label} failed`, { description: done.error })
-      else if (done) toast.success(`${done.label} finished`, { description: done.lines.at(-1) })
+      else if (done) toast.success(`${done.label} finished`, { description: done.summary || done.events.filter((e) => e.kind !== 'start').at(-1)?.text })
     }
     setWasRunning(running)
   }, [running]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (waiting) setTaskOpen(true)
+    if (waiting) setConsoleOpen(true)
   }, [waiting])
 
   useEffect(() => {
     if (overview.error) toast.error('Cannot reach jobbot serve', { id: 'connection', description: overview.error.message })
     else toast.dismiss('connection')
   }, [overview.error])
+
+  const touched = new Set((task.data?.events ?? []).flatMap((e) => (e.application_id !== null ? [e.application_id] : [])))
+  const busyId = task.data?.running ? (task.data.current?.application_id ?? null) : null
 
   // The open application's place in the current list page, to step through it. None on the board.
   const items = jobs.data?.items ?? []
@@ -182,7 +199,7 @@ export default function App() {
     if (id === 'profile') openSettings('profile')
     else if (id === 'masters') openSettings('profile', 'masters/')
     else if (id === 'searches') openSettings('search')
-    else if (id === 'first_run') setTaskOpen(true)
+    else if (id === 'first_run') setConsoleOpen(true)
     else openSettings('integrations') // sign-ins, Gmail and the daily run
   }
 
@@ -274,7 +291,19 @@ export default function App() {
       <AppSidebar page={page} onPage={goPage} overview={overview.data} mailPending={mail.data?.pending.length ?? 0} />
       {/* Flat layout: only the content scrolls; the sidebar and header stay put. */}
       <SidebarInset className="h-svh overflow-hidden">
-        <SiteHeader title={TITLES[page]} task={task.data} onOpenTask={() => setTaskOpen(true)} onAddJob={() => setAddOpen(true)} />
+        <SiteHeader
+          title={TITLES[page]}
+          task={task.data}
+          overview={overview.data}
+          mailConnected={mail.data?.account.connected ?? false}
+          onShowConsole={() => setConsoleOpen(true)}
+          onStarted={() => {
+            setConsoleOpen(true)
+            task.refresh()
+          }}
+          onAddJob={() => setAddOpen(true)}
+          onError={(m) => toast.error(m)}
+        />
         {/* With an application open on a wide screen, the list keeps the room left of the sheet. */}
         <div className={cn('min-h-0 flex-1 overflow-y-auto p-4 transition-[padding] lg:p-6', open && sheetPage && 'xl:pr-[44rem]')}>
           {page !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openBrokenFile(setup.data?.errors ?? [])} />}
@@ -291,6 +320,8 @@ export default function App() {
               openId={openId}
               onOpen={setOpenId}
               onReview={decide}
+              touched={touched}
+              busyId={busyId}
             />
           )}
           {page === 'board' && <BoardPage board={board.data} openId={openId} onOpen={setOpenId} onMove={move} />}
@@ -301,8 +332,19 @@ export default function App() {
           {page === 'mail' && (
             <MailPage mail={mail.data} onChange={refreshAll} busy={Boolean(task.data?.running)} onSetup={() => openSettings('integrations')} />
           )}
-          {page === 'brief' && <BriefPage version={task.data?.finished_at ?? ''} />}
         </div>
+        <RunConsole
+          task={task.data}
+          open={consoleOpen}
+          onOpenChange={setConsoleOpen}
+          onOpenJob={(id) => {
+            if (page !== 'jobs' && page !== 'board') setPage('jobs')
+            setOpenId(id)
+          }}
+          onChange={refreshAll}
+          onError={(m) => toast.error(m)}
+          refreshKey={refreshKey}
+        />
       </SidebarInset>
       <JobSheet
         job={sheetPage ? open : null}
@@ -332,7 +374,6 @@ export default function App() {
           refreshAll()
         }}
       />
-      <TaskSheet open={taskOpen} onOpenChange={setTaskOpen} task={task.data} onChange={refreshAll} onError={(m) => toast.error(m)} />
     </SidebarProvider>
   )
 }

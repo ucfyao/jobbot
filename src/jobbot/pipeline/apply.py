@@ -27,6 +27,7 @@ from jobbot.domain.ats import detect_ats
 from jobbot.domain.models import Actor, Application, ApplyRun, BlockReason, Job, Status
 from jobbot.llm.provider import UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
+from jobbot.pipeline import progress
 from jobbot.settings import SubmitSettings
 from jobbot.sources.liveness import Liveness
 
@@ -110,6 +111,23 @@ def settle(conn: sqlite3.Connection, app: Application, outcome: ApplyOutcome, re
     return f"{kind.value}: {note}" if note else kind.value
 
 
+_OUTCOME_RESULT: dict[OutcomeKind, progress.Result] = {
+    OutcomeKind.SUBMITTED: "ok",
+    OutcomeKind.UNCONFIRMED: "warn",  # sent, no confirmation: needs the person
+    OutcomeKind.DRY_RUN: "ok",
+    OutcomeKind.DECLINED: "ok",
+    OutcomeKind.SKIPPED: "skip",
+    OutcomeKind.BLOCKED: "error",
+    OutcomeKind.FAILED: "error",
+}
+
+
+def _said(report: ApplyReport, result: progress.Result, app_id: int, label: str, who: str, text: str) -> None:
+    """One line of the report (`label`: "12 Acme — Engineer"), also as a progress event (`who`)."""
+    report.lines.append(f"{label}: {text}")
+    progress.item("apply", result, text, application_id=app_id, label=who)
+
+
 async def apply(
     conn: sqlite3.Connection,
     appliers: Appliers,
@@ -121,23 +139,56 @@ async def apply(
     dry_run: bool = True,
     limit: int = 20,
 ) -> ApplyReport:
+    # apply runs outside runner.run, so it ends its own stage, also when something raises
+    try:
+        report = await _apply(
+            conn, appliers, approve, sites=sites, check=check, submit=submit, dry_run=dry_run, limit=limit
+        )
+    except Exception as error:
+        progress.stage_end("apply", "failed", errors=[f"{type(error).__name__}: {error}"], failed=True)
+        raise
+    progress.stage_end("apply", report.summary(dry_run), stopped=report.stopped)
+    return report
+
+
+async def _apply(
+    conn: sqlite3.Connection,
+    appliers: Appliers,
+    approve: Approve,
+    *,
+    sites: Sites,
+    check: Check,
+    submit: SubmitSettings,
+    dry_run: bool,
+    limit: int,
+) -> ApplyReport:
     report = ApplyReport()
-    for app in repo.pending(conn, repo.Stage.APPLY, limit):
+    apps = repo.pending(conn, repo.Stage.APPLY, limit)
+    progress.expect("apply", len(apps))
+    for app in apps:
         job = repo.get_job(conn, app.job_id)
         if job is None or app.cv_path is None:
             continue
         label = f"{app.id} {job.company} — {job.title}"
+        who = progress.job_label(job.company, job.title)
         target = job.apply_url or job.url
         if target and await check(target) == Liveness.CLOSED:
             repo.mark_closed(conn, job.id)
             _move(conn, app.id, Status.SKIPPED, note="the posting is closed")
             report.closed += 1
-            report.lines.append(f"{label}: closed")
+            _said(report, "skip", app.id, label, who, "closed")
             continue
         which = route(job, sites)
         applier = appliers(which, job, app) if which != Route.MANUAL else None
         if applier is None and which == Route.EASY_APPLY:
-            report.lines.append(f"{label}: kept ready (no LinkedIn session: run `jobbot login linkedin`)")
+            _said(
+                report,
+                "warn",
+                app.id,
+                label,
+                who,
+                "kept ready (no LinkedIn session: run `jobbot login linkedin`)",
+            )
             continue
         if applier is None:
             if not target:
@@ -148,7 +199,7 @@ async def apply(
                 why = f"{job.ats} form: no applier for it"
             _move(conn, app.id, Status.NEEDS_MANUAL, note=why)
             report.needs_manual += 1
-            report.lines.append(f"{label}: needs you ({why}) {target}".rstrip())
+            _said(report, "warn", app.id, label, who, f"needs you ({why}) {target}".rstrip())
             continue
 
         evaluation = repo.latest_evaluation(conn, job.id)
@@ -162,13 +213,14 @@ async def apply(
         ctx = ApplyContext(
             application=app, job=job, cv_path=Path(app.cv_path), cover_path=app.cover_path, dry_run=dry_run
         )
+        progress.item("apply", "busy", "filling the form", application_id=app.id, label=who)
         _move(conn, app.id, Status.FILLING)
         try:
             outcome = await applier.apply(ctx, decide)
         except (QuotaExceeded, UsageLimitError) as error:
             _move(conn, app.id, Status.READY, note="quota reached")
             report.stopped = str(error)
-            report.lines.append(f"{label}: kept ready ({error})")
+            _said(report, "warn", app.id, label, who, f"kept ready ({error})")
             break
         except Exception as error:  # a browser crash must not lose the application's place
             log.exception("applier %s failed", applier.name)
@@ -190,5 +242,12 @@ async def apply(
         )
         for given in getattr(run, "answers", []):
             repo.log_answer(conn, app.id, given.question, given.answer, given.source, run_id)
-        report.lines.append(f"{label}: {settle(conn, app, outcome, report)}")
+        _said(
+            report,
+            _OUTCOME_RESULT.get(outcome.kind, "error"),
+            app.id,
+            label,
+            who,
+            settle(conn, app, outcome, report),
+        )
     return report

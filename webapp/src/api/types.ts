@@ -159,15 +159,60 @@ export interface Decision {
 
 export type Answer = 'send' | 'decline' | 'continue' | 'later' | 'skip'
 
+export type EventResult = 'ok' | 'skip' | 'warn' | 'error' | 'busy' | 'info'
+
+export interface RunEvent {
+  at: string
+  stage: string
+  kind: 'start' | 'item' | 'end'
+  result: EventResult
+  text: string
+  application_id: number | null
+  label: string
+}
+
+export interface StageProgress {
+  stage: string
+  state: 'running' | 'done' | 'failed'
+  done: number
+  total: number | null
+  summary: string
+  errors: string[]
+  seconds: number
+}
+
+export type RunOutcome = 'ok' | 'error' | 'stopped' | 'running' | 'interrupted'
+
+export interface RunSummary {
+  id: number
+  kind: string
+  label: string
+  trigger: 'dashboard' | 'cli' | 'schedule'
+  started_at: string
+  finished_at: string | null
+  outcome: RunOutcome
+  summary: string
+  error: string | null
+  stages: StageProgress[]
+}
+
+export interface RunDetail extends RunSummary {
+  events: RunEvent[]
+}
+
 export interface TaskState {
   kind: 'run' | 'apply' | 'login' | 'mail'
   label: string
   running: boolean
-  lines: string[]
   error: string | null
   decisions: Decision[]
   started_at: string
   finished_at: string | null
+  run_id: number | null
+  summary: string
+  stages: StageProgress[]
+  events: RunEvent[]
+  current: RunEvent | null
 }
 
 export interface Rate {

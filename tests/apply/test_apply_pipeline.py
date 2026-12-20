@@ -4,6 +4,8 @@ import email
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from jobbot.apply.answers import AnswerBook, Answerer, AnswerRule, from_profile, pick_option
 from jobbot.apply.base import ApplyContext, ApplyOutcome, Blocked, Filled, OutcomeKind
 from jobbot.apply.easy_apply import EasyApplyRun, Given
@@ -22,6 +24,7 @@ from jobbot.domain.models import (
     RawJob,
     Status,
 )
+from jobbot.pipeline import progress
 from jobbot.pipeline.apply import apply, auto_approves
 from jobbot.settings import SubmitSettings
 from jobbot.sources.liveness import Liveness
@@ -381,3 +384,42 @@ async def test_email_jobs_get_a_draft_with_attachments(conn: sqlite3.Connection,
     assert draft["To"] == "jobs@acme.com" and "Backend Engineer" in draft["Subject"]
     names = [part.get_filename() for part in draft.walk() if part.get_filename()]
     assert names == ["cv.pdf", "cover.pdf"]
+
+
+async def test_apply_reports_each_application(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    sent_id = ready(conn, tmp_path, job(conn))
+    manual_id = ready(conn, tmp_path, job(conn, Platform.MANUAL, url="", company="Other Co"))
+    fake = FakeApplier(
+        ApplyOutcome(kind=OutcomeKind.DRY_RUN, filled=Filled(submit_selector="#s", summary="ok"))
+    )
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    assert seen[0].kind == "start" and seen[0].total == 2
+    done = {e.application_id: e.result for e in seen if e.kind == "item" and e.result != "busy"}
+    assert done == {sent_id: "ok", manual_id: "warn"}
+    assert seen[-1].kind == "end" and seen[-1].text.startswith("submitted 0, filled 1")
+
+
+async def test_an_unconfirmed_send_is_a_warning_because_it_needs_the_person(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    ready(conn, tmp_path, job(conn))
+    fake = FakeApplier(ApplyOutcome(kind=OutcomeKind.UNCONFIRMED))
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    assert [e.result for e in seen if e.kind == "item" and e.result != "busy"] == ["warn"]
+
+
+async def test_apply_ends_its_stage_when_something_raises(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    ready(conn, tmp_path, job(conn))
+
+    async def broken(url: str) -> Liveness:
+        raise RuntimeError("no network")
+
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append), pytest.raises(RuntimeError):
+        await apply(conn, lambda *_: None, no, sites=Sites(), check=broken, submit=SubmitSettings())
+    assert (seen[-1].stage, seen[-1].kind, seen[-1].result) == ("apply", "end", "error")
+    assert seen[-1].errors == ("RuntimeError: no network",)

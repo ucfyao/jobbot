@@ -1,4 +1,4 @@
-import { ArrowDownIcon, TriangleAlertIcon } from 'lucide-react'
+import { ArrowDownIcon, Loader2Icon, TriangleAlertIcon } from 'lucide-react'
 import type { JobSummary, Sort } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -17,6 +17,8 @@ interface Props {
   onSelect: (ids: number[]) => void
   openId: number | null
   onOpen: (id: number) => void
+  touched: Set<number> // applications the current or last run worked on
+  busyId: number | null // the application the run is working on now
 }
 
 function SortHead({ id, sort, onSort, children, className }: { id: Sort; sort: Sort; onSort: (s: Sort) => void; children: string; className?: string }) {
@@ -56,7 +58,7 @@ function Empty() {
 
 // Columns drop out as the list's own width shrinks (the sidebar or the detail sheet may take room),
 // and below 42rem the table becomes a list of cards.
-export function JobsTable({ jobs, dim, sort, onSort, selected, onSelect, openId, onOpen }: Props) {
+export function JobsTable({ jobs, dim, sort, onSort, selected, onSelect, openId, onOpen, touched, busyId }: Props) {
   const rows = jobs ?? []
   const all = rows.length > 0 && rows.every((job) => selected.includes(job.application_id))
   const some = !all && rows.some((job) => selected.includes(job.application_id))
@@ -91,7 +93,7 @@ export function JobsTable({ jobs, dim, sort, onSort, selected, onSelect, openId,
             onClick={() => onOpen(job.application_id)}
           >
             {pick(job.application_id)}
-            <ScoreBadge score={job.score} />
+            {busyId === job.application_id ? <Loader2Icon className="size-4 animate-spin text-sky-500" /> : <ScoreBadge score={job.score} />}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span className="truncate font-medium">{job.company}</span>
@@ -154,19 +156,22 @@ export function JobsTable({ jobs, dim, sort, onSort, selected, onSelect, openId,
             <TableRow
               key={job.application_id}
               data-state={selected.includes(job.application_id) ? 'selected' : undefined}
-              className={cn('cursor-pointer', openId === job.application_id && 'bg-muted hover:bg-muted')}
+              className={cn('cursor-pointer', touched.has(job.application_id) && openId !== job.application_id && 'bg-emerald-500/5', openId === job.application_id && 'bg-muted hover:bg-muted')}
               onClick={() => onOpen(job.application_id)}
             >
               <TableCell>
                 <div className="flex items-center justify-center">{pick(job.application_id)}</div>
               </TableCell>
               <TableCell>
-                <ScoreBadge score={job.score} />
+                {busyId === job.application_id ? <Loader2Icon className="size-4 animate-spin text-sky-500" /> : <ScoreBadge score={job.score} />}
               </TableCell>
               <TableCell>
                 <div className="flex min-w-0 items-center gap-2">
                   <div className="min-w-0">
-                    <div className="truncate font-medium">{job.company}</div>
+                    <div className="flex items-center gap-1.5 truncate font-medium">
+                      {job.company}
+                      {touched.has(job.application_id) && <span className="rounded-full bg-emerald-500/10 px-1.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">this run</span>}
+                    </div>
                     <div className="truncate text-sm text-muted-foreground">{job.title}</div>
                   </div>
                   <Flags flags={job.risk_flags} />
