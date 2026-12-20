@@ -478,7 +478,9 @@ def test_tools_added_for_the_job_are_found() -> None:
     assert learnable_tools(cv, "Used AWS EC2, Docker and Python at Acme") == ["Lambda"]
 
 
-async def test_score_reports_each_result_and_why_it_was_gated(conn: sqlite3.Connection, tmp_path: Path) -> None:
+async def test_score_reports_each_result_and_why_it_was_gated(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
     add_job(conn, "Backend Engineer", "Good Co")
     add_job(conn, "Sales Lead", "Weak Co")
     add_job(conn, "Engineer", "Shady Co")
@@ -513,4 +515,6 @@ async def test_draft_and_cover_report_each_application(conn: sqlite3.Connection,
         await cover(conn, llm, MATERIAL, DraftSettings(), render=pdf_stub)
     [written] = [e for e in seen if e.kind == "item" and e.result != "busy"]
     assert (written.stage, written.application_id) == ("cover", app_id)
-    assert written.result in ("ok", "warn") and written.text.startswith("written")  # warn: the check flagged it
+    assert written.result in ("ok", "warn") and written.text.startswith(
+        "written"
+    )  # warn: the check flagged it

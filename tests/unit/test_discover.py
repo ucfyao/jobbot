@@ -127,7 +127,9 @@ def test_discover_reports_sources_that_cannot_run(config_dir: Path) -> None:
 
 
 async def test_discover_reports_each_source_and_query(conn: sqlite3.Connection) -> None:
-    flaky = FakeSource("linkedin", {"engineer": SourceError("bot-check page"), "developer": [job("Developer")]})
+    flaky = FakeSource(
+        "linkedin", {"engineer": SourceError("bot-check page"), "developer": [job("Developer")]}
+    )
     seen: list[progress.Event] = []
     with progress.reporting(seen.append):
         await discover(conn, [flaky], SEARCH)  # type: ignore[list-item]

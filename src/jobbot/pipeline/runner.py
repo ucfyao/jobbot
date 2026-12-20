@@ -81,7 +81,11 @@ async def run(names: Sequence[str], stages: Mapping[str, StageFn]) -> RunReport:
             log.exception("stage %s failed", name)
             result = StageResult(name, summary="failed", errors=[f"{type(error).__name__}: {error}"])
         progress.stage_end(
-            name, result.summary, errors=result.errors, stopped=result.stopped, failed=result.summary == "failed"
+            name,
+            result.summary,
+            errors=result.errors,
+            stopped=result.stopped,
+            failed=result.summary == "failed",
         )
         report.stages.append(result)
         if result.stopped:

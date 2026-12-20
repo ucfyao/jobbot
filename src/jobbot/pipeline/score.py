@@ -147,7 +147,9 @@ async def score(
                 if assessment.score < gate.match_threshold
                 else "high ghost risk"
             )
-            progress.item(STAGE, "skip", f"{assessment.score}: gated, {why}", application_id=app.id, label=label)
+            progress.item(
+                STAGE, "skip", f"{assessment.score}: gated, {why}", application_id=app.id, label=label
+            )
         else:
             report.scored += 1
             progress.item(STAGE, "ok", f"{assessment.score} → draft", application_id=app.id, label=label)
