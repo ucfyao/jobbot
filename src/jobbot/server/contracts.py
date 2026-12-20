@@ -54,6 +54,7 @@ class JobPage(BaseModel):
 
 class JobDetail(JobSummary):
     description: str
+    enriched: bool = False  # enrich has tried to read the posting
     salary: str | None = None
     reasons: list[str] = Field(default_factory=list)
     master: str = ""
@@ -69,6 +70,10 @@ class Overview(BaseModel):
     calls_today: dict[str, int]
     caps: dict[str, int]
     limit_hit: bool
+
+
+class DescriptionSave(BaseModel):
+    text: str
 
 
 class ReviewDecision(BaseModel):

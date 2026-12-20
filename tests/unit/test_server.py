@@ -96,6 +96,34 @@ def test_jobs_are_listed_filtered_and_shown(client: TestClient, db) -> None:  # 
     assert status["by_status"] == {"drafted": 2, "scored": 1} and status["caps"]["score"] == 80
 
 
+def test_a_job_jobbot_could_not_read_takes_a_pasted_description(client: TestClient, db) -> None:  # noqa: ANN001
+    raw = RawJob(
+        source="manual",
+        source_id="x",
+        platform=Platform.MANUAL,
+        url="https://example.com/x",
+        title="Dev",
+        company="Co",
+    )
+    job, _ = repo.add_discovered(db, raw, ats=initial_ats(raw))
+    app = repo.application_for_job(db, job.id)
+    assert app is not None
+    assert client.get(f"/api/jobs/{app.id}").json()["enriched"] is False
+    repo.mark_enriched(db, job.id)  # the page could not be read
+    assert client.get(f"/api/jobs/{app.id}").json()["enriched"] is True
+
+    assert client.put(f"/api/jobs/{app.id}/description", json={"text": "  "}).status_code == 422
+    saved = client.put(f"/api/jobs/{app.id}/description", json={"text": "Build APIs in Python."})
+    assert saved.status_code == 200, saved.text
+    detail = client.get(f"/api/jobs/{app.id}").json()
+    assert (
+        detail["description"] == "Build APIs in Python." and detail["status"] == "discovered"
+    )  # scored next run
+    again = client.put(f"/api/jobs/{app.id}/description", json={"text": "Something else."})
+    assert again.status_code == 409  # a description is not overwritten
+    assert client.put("/api/jobs/999/description", json={"text": "x"}).status_code == 404
+
+
 def test_review_moves_drafts_and_writes_cover_letters(
     client: TestClient,
     db,

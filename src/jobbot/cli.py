@@ -211,7 +211,9 @@ def score(limit: Annotated[int, typer.Option(help="At most this many jobs.")] = 
     conn = connect(settings.data.db)
     report = asyncio.run(run_score(conn, LLM(settings, conn), material, settings.gate, limit=limit))
     conn.close()
-    typer.echo(f"scored {report.scored}  gated out {report.gated_out}")
+    typer.echo(
+        f"scored {report.scored + report.gated_out}  passed {report.scored}  gated out {report.gated_out}"
+    )
     _problems(report.errors, report.stopped)
 
 

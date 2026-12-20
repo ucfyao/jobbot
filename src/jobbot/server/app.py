@@ -42,6 +42,7 @@ from jobbot.server.contracts import (
     ConfigView,
     Decision,
     DecisionAnswer,
+    DescriptionSave,
     JobDetail,
     JobPage,
     JobSummary,
@@ -166,6 +167,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         return JobDetail(
             **_summary(row).model_dump(),
             description=row["description"],
+            enriched=bool(row["enriched_at"]),
             salary=row["salary"],
             reasons=_json(row["reasons_json"]),
             master=row["master"] or "",
@@ -175,6 +177,20 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             outcome=row["outcome"],
             events=events,
         )
+
+    @api.put("/api/jobs/{application_id}/description")
+    def save_description(application_id: int, body: DescriptionSave) -> Moved:
+        """The description of a job jobbot could not read; scoring picks it up on the next run."""
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(422, "paste the job description")
+        with db() as conn:
+            app = repo.get_application(conn, application_id)
+            if app is None:
+                raise HTTPException(404, f"no application {application_id}")
+            if not repo.set_description(conn, app.job_id, text):
+                raise HTTPException(409, "this job already has a description")
+        return Moved(application_id=application_id, status=app.status)
 
     def _document(application_id: int, which: Literal["cv_path", "cover_path"]) -> FileResponse:
         with db() as conn:

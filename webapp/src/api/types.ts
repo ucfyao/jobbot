@@ -78,6 +78,7 @@ export interface Event {
 
 export interface JobDetail extends JobSummary {
   description: string
+  enriched: boolean // jobbot has tried to read the posting
   salary: string | null
   reasons: string[]
   master: string

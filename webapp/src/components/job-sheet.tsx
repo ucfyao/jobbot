@@ -12,6 +12,7 @@ import { Kbd } from '@/components/ui/kbd'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatTime, label, sentence } from '@/lib/format'
 
@@ -52,9 +53,10 @@ interface Props {
   onClose: () => void
   onReview: (decision: 'ready' | 'skip') => void
   onOutcome: (outcome: Outcome, note: string) => void
+  onDescription: (text: string) => Promise<void>
 }
 
-export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onOutcome }: Props) {
+export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onOutcome, onDescription }: Props) {
   const [note, setNote] = useState('')
   const [tab, setTab] = useState('overview')
   const outcomes = job ? (OUTCOMES[job.status] ?? []) : []
@@ -193,7 +195,11 @@ export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onO
                           <li key={reason}>{reason}</li>
                         ))}
                       </ul>
-                      {job.master && <p className="text-xs text-muted-foreground">Tailored from master “{job.master}”</p>}
+                      {job.master && (
+                        <p className="text-xs text-muted-foreground">
+                          {job.has_cv ? 'Tailored from' : 'Scored against'} master “{job.master}”
+                        </p>
+                      )}
                     </Section>
                   )}
 
@@ -220,8 +226,10 @@ export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onO
                       <article className="prose prose-sm prose-neutral max-w-none text-foreground/90 dark:prose-invert prose-headings:text-sm prose-headings:font-semibold [&_li]:my-0.5 [&_p]:whitespace-pre-line">
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>{job.description}</ReactMarkdown>
                       </article>
+                    ) : job.enriched ? (
+                      <PasteDescription key={job.application_id} onSave={onDescription} />
                     ) : (
-                      <div className="text-sm text-muted-foreground">No description yet (enrich fetches it).</div>
+                      <div className="text-sm text-muted-foreground">No description yet: the next run reads it from the posting.</div>
                     )}
                   </Section>
                 </div>
@@ -263,5 +271,25 @@ export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onO
         )}
       </SheetContent>
     </Sheet>
+  )
+}
+
+/** For a job jobbot could not read: scoring needs a description, so the person pastes it. */
+function PasteDescription({ onSave }: { onSave: (text: string) => Promise<void> }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function save() {
+    setBusy(true)
+    await onSave(text.trim())
+    setBusy(false)
+  }
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-muted-foreground">jobbot could not read this posting, so it is not scored. Paste the description from the posting.</p>
+      <Textarea aria-label="Job description" rows={6} className="max-h-72" value={text} onChange={(e) => setText(e.target.value)} />
+      <Button size="sm" disabled={busy || !text.trim()} onClick={save}>
+        Save description
+      </Button>
+    </div>
   )
 }
