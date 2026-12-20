@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from jobbot.apply.base import Filled
 from jobbot.cli import app as cli
+from jobbot.db import connect as db_connect
 from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.domain.ats import initial_ats
@@ -75,6 +76,23 @@ def settle(client: TestClient, until=lambda task: not task["running"]) -> dict: 
             return task
         time.sleep(0.02)
     raise AssertionError("the task did not settle")
+
+
+def test_the_schema_is_brought_up_to_date_once_at_start_not_on_each_request(
+    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert CliRunner().invoke(cli, ["init"]).exit_code == 0
+    static = tmp_path / "dist"
+    static.mkdir()
+    (static / "index.html").write_text("<!doctype html><title>jobbot</title>")
+    runs: list[object] = []
+    real = db_connect.create_schema
+    monkeypatch.setattr(db_connect, "create_schema", lambda conn: (runs.append(conn), real(conn)))
+    with TestClient(server.create_app(load_settings(), static)) as test_client:
+        assert len(runs) == 1
+        for path in ("/api/status", "/api/jobs", "/api/board", "/api/jobs"):
+            assert test_client.get(path).status_code == 200
+    assert len(runs) == 1
 
 
 def test_jobs_are_listed_filtered_and_shown(client: TestClient, db) -> None:  # noqa: ANN001
