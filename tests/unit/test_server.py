@@ -78,6 +78,10 @@ def settle(client: TestClient, until=lambda task: not task["running"]) -> dict: 
     raise AssertionError("the task did not settle")
 
 
+def texts(task: dict, kind: str = "item") -> list[str]:
+    return [event["text"] for event in task["events"] if event["kind"] == kind]
+
+
 def test_the_schema_is_brought_up_to_date_once_at_start_not_on_each_request(
     config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -291,7 +295,7 @@ def test_review_moves_drafts_and_writes_cover_letters(
     a, b = add(db, 1, 90), add(db, 2, 80)
     moved = client.post("/api/review", json={"application_ids": [a, 999], "decision": "ready"}).json()
     assert moved[0] == {"application_id": a, "status": "ready", "error": None} and moved[1]["error"]
-    assert started == [["cover"]] and settle(client)["lines"] == ["cover: 1 written"]
+    assert started == [["cover"]] and texts(settle(client)) == ["cover: 1 written"]
     client.post("/api/review", json={"application_ids": [b], "decision": "skip"})
     assert repo.get_application(db, b).status == Status.SKIPPED  # type: ignore[union-attr]
     assert started == [["cover"]]  # skipping writes nothing
@@ -313,24 +317,29 @@ def test_news_is_recorded(client: TestClient, db) -> None:  # noqa: ANN001
     assert stats["by"]["platform"][0]["key"] == "linkedin"
 
 
-def test_a_run_from_the_dashboard_writes_the_brief(client: TestClient) -> None:
+def test_a_run_from_the_dashboard_is_kept_in_the_history(client: TestClient, tmp_path: Path) -> None:
     assert client.post("/api/runs", json={"stages": ["apply"]}).status_code == 422
     assert client.get("/api/task").json() is None
     state = client.post("/api/runs", json={"stages": ["track"]}).json()
-    assert state["label"] == "run track" and state["running"]
+    assert state["label"] == "run track" and state["running"] and state["run_id"]
     task = settle(client)
-    assert task["error"] is None and task["lines"][0] == "track: 0 to follow up, 0 marked ghosted"
-    assert "# jobbot" in client.get("/api/brief").json()["text"]
+    assert task["error"] is None
+    assert texts(task, "end") == ["0 to follow up, 0 marked ghosted"]
+    assert [s["stage"] for s in task["stages"]] == ["track"] and task["stages"][0]["state"] == "done"
+    assert "# jobbot" in (tmp_path / "data" / "brief.md").read_text()
 
-
-def test_the_dashboard_brief_is_the_last_run_and_what_waits_now(client: TestClient, db) -> None:  # noqa: ANN001
-    assert client.get("/api/brief").json()["text"] is None  # nothing has run yet
-    client.post("/api/runs", json={"stages": ["track"]})
-    settle(client)
-    add(db, 1, 90)  # drafted after the run: the file is not written again, the page still shows it
-    text = client.get("/api/brief").json()["text"]
-    assert "## This run\n- track: 0 to follow up, 0 marked ghosted" in text
-    assert "- 1 to review (Applications → To review)" in text and "jobbot review" not in text
+    [run] = client.get("/api/runs").json()
+    assert (run["id"], run["kind"], run["trigger"], run["outcome"]) == (
+        state["run_id"],
+        "run",
+        "dashboard",
+        "ok",
+    )
+    assert run["summary"] == "nothing waiting"
+    detail = client.get(f"/api/runs/{run['id']}").json()
+    assert [(e["stage"], e["kind"]) for e in detail["events"]][-1] == ("track", "end")
+    assert client.get("/api/runs/999").status_code == 404
+    assert client.get("/api/brief").status_code == 404
 
 
 def test_every_send_waits_for_a_click(
@@ -373,10 +382,9 @@ def test_every_send_waits_for_a_click(
 
     task = settle(client)
     assert answers == ["continue", True, False]
-    assert task["label"] == "apply" and task["lines"][0] == "LinkedIn jobs are waiting"
-    assert task["lines"][-1].startswith("submitted 1, filled 1")
-    text = client.get("/api/brief").json()["text"]  # the apply is the latest run now
-    assert "## This run\n- apply: submitted 1, filled 1" in text and "- Acme: sent" in text
+    assert task["label"] == "apply" and texts(task)[0] == "LinkedIn jobs are waiting"
+    assert texts(task)[-1].startswith("submitted 1, filled 1")
+    assert client.get("/api/runs").json()[0]["kind"] == "apply"
 
 
 def test_a_dry_run_never_asks(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -394,7 +402,6 @@ def test_a_dry_run_never_asks(client: TestClient, monkeypatch: pytest.MonkeyPatc
 
 def test_the_webapp_is_served_beside_the_api(client: TestClient) -> None:
     assert "<title>jobbot</title>" in client.get("/").text
-    assert client.get("/api/brief").json() == {"text": None}
 
 
 def test_serve_needs_a_built_webapp(config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:

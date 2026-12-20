@@ -6,6 +6,8 @@ just slower). Each task runs on its own thread with its own event loop and datab
 
 An apply started here asks the person before every send (and for any question only they can
 answer) through `ask`: the question waits in `decisions` until the dashboard answers it.
+
+Each task is recorded as a run (db/run_log.py): its log is what `/api/task` shows while it goes.
 """
 
 from __future__ import annotations
@@ -13,14 +15,20 @@ from __future__ import annotations
 import asyncio
 import itertools
 import logging
+import sqlite3
 import threading
 from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from jobbot.server.contracts import Decision, TaskState
+from jobbot.db.connect import connect
+from jobbot.db.run_log import RunLog
+from jobbot.pipeline import progress
+from jobbot.pipeline.progress import Event
+from jobbot.server.contracts import Decision, RunEvent, StageProgress, TaskState
 
 log = logging.getLogger(__name__)
 
@@ -31,16 +39,29 @@ class Busy(Exception):
     """Another task is still running."""
 
 
+def _event(event: Event) -> RunEvent:
+    return RunEvent(
+        at=event.at,
+        stage=event.stage,
+        kind=event.kind,
+        result=event.result,
+        text=event.text,
+        application_id=event.application_id,
+        label=event.label,
+    )
+
+
 class Task:
-    def __init__(self, kind: str, label: str) -> None:
+    def __init__(self, kind: str, label: str, log: RunLog | None = None) -> None:
         self.state = TaskState(kind=kind, label=label, running=True, started_at=datetime.now(UTC))  # type: ignore[arg-type]
+        self.log = log
         self._lock = threading.Lock()
         self._ids = itertools.count(1)
         self._waiting: dict[int, tuple[Decision, Future[str], Path | None]] = {}
 
     def say(self, line: str) -> None:
-        with self._lock:
-            self.state.lines.append(line)
+        """A line for the person, kept in the run's log."""
+        progress.item(self.state.kind, "info", line)
 
     async def ask(self, decision: Decision, screenshot: Path | None = None) -> str:
         """Wait for the person's answer to `decision` (its id is assigned here)."""
@@ -72,6 +93,12 @@ class Task:
         with self._lock:
             state = self.state.model_copy(deep=True)
             state.decisions = [decision.model_copy() for decision, _, _ in self._waiting.values()]
+        if self.log is not None:
+            stages, events, current = self.log.view()
+            state.run_id = self.log.run_id
+            state.stages = [StageProgress(**asdict(stage)) for stage in stages]
+            state.events = [_event(event) for event in events]
+            state.current = _event(current) if current else None
         return state
 
     def finish(self, error: str | None = None) -> None:
@@ -79,27 +106,40 @@ class Task:
             self.state.running = False
             self.state.error = error
             self.state.finished_at = datetime.now(UTC)
+        if self.log is not None:
+            self.log.finish(error=error)
 
 
 class Tasks:
-    def __init__(self) -> None:
+    """One task at a time; each is recorded in the run history of the database `db()` names."""
+
+    def __init__(self, db: Callable[[], Path] | None = None) -> None:
         self._lock = threading.Lock()
+        self._db = db
         self.current: Task | None = None
 
     def start(self, kind: str, label: str, work: Work) -> Task:
         with self._lock:
             if self.current is not None and self.current.state.running:
                 raise Busy(f"{self.current.state.label} is still running")
-            task = self.current = Task(kind, label)
-        threading.Thread(target=self._run, args=(task, work), daemon=True, name=f"jobbot-{kind}").start()
+            conn = connect(self._db(), migrate=False) if self._db else None
+            log = RunLog.start(conn, kind, label, "dashboard") if conn else None
+            task = self.current = Task(kind, label, log)
+        threading.Thread(
+            target=self._run, args=(task, work, conn), daemon=True, name=f"jobbot-{kind}"
+        ).start()
         return task
 
     @staticmethod
-    def _run(task: Task, work: Work) -> None:
+    def _run(task: Task, work: Work, conn: sqlite3.Connection | None) -> None:
         try:
-            asyncio.run(work(task))
+            with progress.reporting(*([task.log] if task.log else [])):
+                asyncio.run(work(task))
         except Exception as error:  # noqa: BLE001 - shown on the dashboard, the server keeps going
             log.exception("%s failed", task.state.label)
             task.finish(f"{type(error).__name__}: {error}")
         else:
             task.finish()
+        finally:
+            if conn is not None:
+                conn.close()
