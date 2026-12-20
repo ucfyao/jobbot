@@ -99,6 +99,24 @@ export interface Event {
   created_at: string
 }
 
+export interface GivenAnswer {
+  question: string
+  answer: string
+  source: string // rule (answers.yaml) | config (profile) | agent, model (worth checking) | cover | human
+}
+
+// One go at an application form: a dry run, a send, or where it stopped.
+export interface ApplyTry {
+  id: number
+  created_at: string | null
+  applier: string
+  result: string // dry_run | declined | submitted | unconfirmed | blocked | failed | skipped
+  notes: string // the applier's own notes on a filled form, or why it stopped
+  steps: number
+  has_screenshot: boolean
+  answers: GivenAnswer[]
+}
+
 export interface JobDetail extends JobSummary {
   description: string
   enriched: boolean // jobbot has tried to read the posting
@@ -114,6 +132,7 @@ export interface JobDetail extends JobSummary {
   events: Event[]
   notes: Note[] // newest first
   masters: string[] // master CVs a redraft can start from
+  tries: ApplyTry[] // goes at the application form, newest first
 }
 
 export interface Overview {

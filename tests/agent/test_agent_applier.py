@@ -113,6 +113,13 @@ async def never(filled: Filled) -> bool:
     raise AssertionError("approve must not be called in a dry run")
 
 
+def test_each_answer_says_where_it_came_from(tmp_path: Path) -> None:
+    easy = applier(tmp_path, ScriptedAgent(fill))
+    assert easy.source_of("140 000") != "rule" and easy.source_of(" 140000 ") == "rule"  # answers.yaml
+    assert easy.source_of("alex@example.com") == "config" and easy.source_of("Alex") == "config"  # profile
+    assert easy.source_of("LinkedIn") == "agent" and easy.source_of("") == "agent"  # its own, to check
+
+
 async def test_dry_run_fills_the_form_and_sends_nothing(tmp_path: Path) -> None:
     agent = ScriptedAgent(fill)
     ctx = context(tmp_path, FORM.as_uri(), dry_run=True)
@@ -124,7 +131,10 @@ async def test_dry_run_fills_the_form_and_sends_nothing(tmp_path: Path) -> None:
     outcome = await easy.apply(ctx, never)
     assert outcome.kind == OutcomeKind.DRY_RUN and outcome.filled is not None
     assert outcome.filled.submit_selector == "#send" and outcome.filled.steps == 5
-    assert [(g.question, g.source) for g in easy.run.answers] == [("First Name", "agent"), ("Email", "agent")]
+    assert [(g.question, g.source) for g in easy.run.answers] == [
+        ("First Name", "config"),
+        ("Email", "config"),
+    ]
     call = agent.calls[0]
     assert call["stage"] == "apply" and call["tools"] == ["mcp__jobbot-browser"]
     assert call["spec"]["args"][:2] == ["-m", "jobbot.mcp.server"]

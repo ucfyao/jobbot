@@ -460,12 +460,27 @@ def apply_runs_for(conn: sqlite3.Connection, app_id: int) -> list[ApplyRun]:
     return [ApplyRun.model_validate({**dict(r), "created_at": _dt(r["created_at"])}) for r in rows]
 
 
-def log_answer(conn: sqlite3.Connection, app_id: int, question: str, answer: str, source: str) -> None:
+def log_answer(
+    conn: sqlite3.Connection,
+    app_id: int,
+    question: str,
+    answer: str,
+    source: str,
+    run_id: int | None = None,
+) -> None:
     conn.execute(
-        """INSERT INTO answers_log (application_id, question, answer, source, created_at)
-           VALUES (?, ?, ?, ?, ?)""",
-        (app_id, question, answer, source, now()),
+        """INSERT INTO answers_log (application_id, question, answer, source, created_at, run_id)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (app_id, question, answer, source, now(), run_id),
     )
+
+
+def answers_for_run(conn: sqlite3.Connection, run_id: int) -> list[tuple[str, str, str]]:
+    """(question, answer, source) put in the form on one apply run, in the order given."""
+    rows = conn.execute(
+        "SELECT question, answer, source FROM answers_log WHERE run_id = ? ORDER BY id", (run_id,)
+    )
+    return [(r["question"], r["answer"], r["source"]) for r in rows]
 
 
 # ── Quota ────────────────────────────────────────────────────────────────────

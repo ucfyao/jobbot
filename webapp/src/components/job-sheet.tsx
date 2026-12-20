@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { coverUrl } from '@/api/client'
 import type { JobDetail, Note, Outcome, Status } from '@/api/types'
+import { ApplyTries } from '@/components/apply-tries'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
 import { CvTab } from '@/components/cv-tab'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -212,6 +213,12 @@ export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onO
                           {job.has_cv ? 'Tailored from' : 'Scored against'} master “{job.master}”
                         </p>
                       )}
+                    </Section>
+                  )}
+
+                  {job.tries.length > 0 && (
+                    <Section title="Application form">
+                      <ApplyTries applicationId={job.application_id} tries={job.tries} />
                     </Section>
                   )}
 

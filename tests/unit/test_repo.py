@@ -36,9 +36,14 @@ def test_a_database_from_before_a_column_existed_gets_it(tmp_path: Path) -> None
            status TEXT NOT NULL, cv_path TEXT, cover_path TEXT, risk_flags_json TEXT NOT NULL DEFAULT '[]',
            submitted_at TEXT, outcome TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
     )
+    old.execute(
+        """CREATE TABLE answers_log (id INTEGER PRIMARY KEY, application_id INTEGER NOT NULL,
+           question TEXT NOT NULL, answer TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL)"""
+    )
     old.close()
     conn = connect(path)
     assert "stage" in {row["name"] for row in conn.execute("PRAGMA table_info(applications)")}
+    assert "run_id" in {row["name"] for row in conn.execute("PRAGMA table_info(answers_log)")}
     conn.close()
     connect(path).close()  # and again: nothing left to add
 

@@ -75,6 +75,7 @@ export const startApply = (dryRun: boolean, limit: number) =>
   post<TaskState>('/api/apply', { dry_run: dryRun, limit })
 export const answer = (id: number, value: Answer) => post<TaskState>(`/api/decisions/${id}`, { answer: value })
 export const screenshotUrl = (id: number) => `/api/decisions/${id}/screenshot`
+export const tryScreenshotUrl = (applicationId: number, runId: number) => `/api/applications/${applicationId}/tries/${runId}/screenshot`
 
 export const getStats = (days: number | null) => request<StatsView>(days ? `/api/stats?days=${days}` : '/api/stats')
 export const getBrief = () => request<{ text: string | null }>('/api/brief')
