@@ -28,6 +28,21 @@ def test_reopening_a_file_database_keeps_data(tmp_path: Path, raw_job: RawJob) -
     again.close()
 
 
+def test_a_database_from_before_a_column_existed_gets_it(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute(
+        """CREATE TABLE applications (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL UNIQUE,
+           status TEXT NOT NULL, cv_path TEXT, cover_path TEXT, risk_flags_json TEXT NOT NULL DEFAULT '[]',
+           submitted_at TEXT, outcome TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
+    )
+    old.close()
+    conn = connect(path)
+    assert "stage" in {row["name"] for row in conn.execute("PRAGMA table_info(applications)")}
+    conn.close()
+    connect(path).close()  # and again: nothing left to add
+
+
 def test_new_job_creates_application_and_event(conn: sqlite3.Connection, raw_job: RawJob) -> None:
     job, created = repo.add_discovered(conn, raw_job)
     assert created

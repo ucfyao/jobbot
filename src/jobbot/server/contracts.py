@@ -62,6 +62,7 @@ class JobDetail(JobSummary):
     has_cover: bool = False
     cover_text: str | None = None
     outcome: str | None = None
+    stage: str | None = None  # the interview round
     events: list[Event] = Field(default_factory=list)
     notes: list[Note] = Field(default_factory=list)  # newest first
 
@@ -84,6 +85,30 @@ class DescriptionSave(BaseModel):
 class ReviewDecision(BaseModel):
     application_ids: list[int]
     decision: Literal["ready", "skip"]
+
+
+class BoardCard(BaseModel):
+    application_id: int
+    status: Status
+    company: str
+    title: str
+    location: str | None = None
+    days: int | None = None  # since it was sent
+    last_note: str | None = None
+
+
+class BoardLane(BaseModel):
+    id: str
+    title: str
+    cards: list[BoardCard]
+
+
+class Board(BaseModel):
+    lanes: list[BoardLane]
+
+
+class LaneMove(BaseModel):
+    lane: Literal["applied", "replied", "screening", "assessment", "interviews", "final", "offer", "closed"]
 
 
 class OutcomeChange(BaseModel):

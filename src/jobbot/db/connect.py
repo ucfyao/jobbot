@@ -28,10 +28,20 @@ def connect(path: Path | str) -> sqlite3.Connection:
     return conn
 
 
+# Columns added after their table first shipped: CREATE TABLE IF NOT EXISTS leaves an older table as it
+# was, so each is added here when missing. Every one is also in schema.sql, for new databases.
+ADDED_COLUMNS: list[tuple[str, str, str]] = [
+    ("applications", "stage", "TEXT"),
+]
+
+
 def create_schema(conn: sqlite3.Connection) -> None:
-    """Run schema.sql. Every statement is IF NOT EXISTS, so this is safe on every connect."""
+    """Run schema.sql, then add any column an older database lacks. Safe on every connect."""
     sql = resources.files("jobbot.db").joinpath("schema.sql").read_text(encoding="utf-8")
     conn.executescript(sql)
+    for table, column, decl in ADDED_COLUMNS:
+        if column not in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
 
 @contextmanager

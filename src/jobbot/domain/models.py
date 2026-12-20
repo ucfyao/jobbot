@@ -157,6 +157,7 @@ class Application(BaseModel):
     risk_flags: list[str] = Field(default_factory=list)
     submitted_at: datetime | None = None
     outcome: str | None = None
+    stage: str | None = None  # the interview round, set from the interview board
     created_at: datetime
     updated_at: datetime
 

@@ -141,6 +141,51 @@ def test_notes_are_kept_per_application_newest_first(client: TestClient, db) -> 
     assert [n["text"] for n in client.get(f"/api/jobs/{a}").json()["notes"]] == ["Technical round on Monday"]
 
 
+def test_the_interview_board_moves_applications_between_lanes(client: TestClient, db) -> None:  # noqa: ANN001
+    def sent(n: int) -> int:
+        app_id = add(db, n, 80)
+        repo.transition(db, app_id, Status.READY, actor=Actor.HUMAN)
+        repo.transition(db, app_id, Status.NEEDS_MANUAL, actor=Actor.SYSTEM)
+        repo.transition(db, app_id, Status.SUBMITTED, actor=Actor.HUMAN)
+        return app_id
+
+    a, b = sent(1), sent(2)
+    add(db, 3, 70)  # drafted, not sent: not on the board
+    client.post(f"/api/applications/{a}/notes", json={"text": "HR call booked"})
+
+    def lanes() -> dict[str, list[int]]:
+        board = client.get("/api/board").json()
+        return {lane["id"]: [card["application_id"] for card in lane["cards"]] for lane in board["lanes"]}
+
+    assert list(lanes()) == [
+        "applied",
+        "replied",
+        "screening",
+        "assessment",
+        "interviews",
+        "final",
+        "offer",
+        "closed",
+    ]
+    assert lanes()["applied"] == [a, b]
+    card = client.get("/api/board").json()["lanes"][0]["cards"][0]
+    assert card["company"] == "Company 1" and card["last_note"] == "HR call booked" and card["days"] == 0
+
+    move = lambda app_id, lane: client.post(f"/api/applications/{app_id}/lane", json={"lane": lane})  # noqa: E731
+    assert move(a, "screening").status_code == 200
+    assert move(a, "final").status_code == 200  # a stage change within interviews
+    assert move(b, "closed").status_code == 200
+    assert lanes()["final"] == [a] and lanes()["closed"] == [b] and lanes()["applied"] == []
+    detail = client.get(f"/api/jobs/{a}").json()
+    assert detail["status"] == "interview" and detail["stage"] == "final"
+    assert [e["note"] for e in detail["events"]][-2:] == ["Screening", "Final round"]
+
+    assert move(b, "screening").status_code == 409  # rejected is final
+    assert move(a, "nowhere").status_code == 422
+    assert move(999, "offer").status_code == 404
+    assert move(a, "offer").status_code == 200 and lanes()["offer"] == [a]
+
+
 def test_review_moves_drafts_and_writes_cover_letters(
     client: TestClient,
     db,

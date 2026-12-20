@@ -1,4 +1,4 @@
-import { BarChart3Icon, BriefcaseBusinessIcon, FileTextIcon, MailIcon, MoonIcon, SettingsIcon, SunIcon } from 'lucide-react'
+import { BarChart3Icon, BriefcaseBusinessIcon, FileTextIcon, MailIcon, MoonIcon, SettingsIcon, SquareKanbanIcon, SunIcon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import type * as React from 'react'
 import type { Overview } from '@/api/types'
@@ -16,10 +16,11 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
 
-export type Page = 'jobs' | 'mail' | 'stats' | 'brief' | 'settings'
+export type Page = 'jobs' | 'board' | 'mail' | 'stats' | 'brief' | 'settings'
 
 const PAGES: { id: Page; title: string; icon: React.ReactNode }[] = [
   { id: 'jobs', title: 'Applications', icon: <BriefcaseBusinessIcon /> },
+  { id: 'board', title: 'Interviews', icon: <SquareKanbanIcon /> },
   { id: 'mail', title: 'Emails', icon: <MailIcon /> },
   { id: 'stats', title: 'Stats', icon: <BarChart3Icon /> },
   { id: 'brief', title: 'Brief', icon: <FileTextIcon /> },
@@ -35,6 +36,7 @@ interface Props extends React.ComponentProps<typeof Sidebar> {
 
 export function AppSidebar({ page, onPage, overview, mailPending, ...props }: Props) {
   const { resolvedTheme, setTheme } = useTheme()
+  const interviewing = overview?.by_status.interview ?? 0
   const waiting = overview
     ? (['drafted', 'ready', 'needs_manual', 'blocked'] as const).reduce((n, s) => n + (overview.by_status[s] ?? 0), 0)
     : 0
@@ -68,6 +70,7 @@ export function AppSidebar({ page, onPage, overview, mailPending, ...props }: Pr
                     <span>{item.title}</span>
                   </SidebarMenuButton>
                   {item.id === 'jobs' && waiting > 0 && <SidebarMenuBadge>{waiting}</SidebarMenuBadge>}
+                  {item.id === 'board' && interviewing > 0 && <SidebarMenuBadge>{interviewing}</SidebarMenuBadge>}
                   {item.id === 'mail' && mailPending > 0 && <SidebarMenuBadge>{mailPending}</SidebarMenuBadge>}
                 </SidebarMenuItem>
               ))}

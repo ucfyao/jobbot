@@ -34,6 +34,9 @@ from jobbot.server.contracts import (
     Added,
     AddJob,
     ApplyRequest,
+    Board,
+    BoardCard,
+    BoardLane,
     Brief,
     ConfigFileInfo,
     ConfigSave,
@@ -46,6 +49,7 @@ from jobbot.server.contracts import (
     JobDetail,
     JobPage,
     JobSummary,
+    LaneMove,
     MailAccount,
     MailClient,
     MailConfirm,
@@ -77,7 +81,7 @@ SORTS = {
 
 _LIST_SQL = """
 SELECT a.id AS application_id, a.status, a.risk_flags_json, a.updated_at, a.cv_path, a.cover_path,
-       a.outcome, j.*, e.score, e.ghost_risk, e.reasons_json, e.master
+       a.outcome, a.stage, j.*, e.score, e.ghost_risk, e.reasons_json, e.master
 FROM applications a
 JOIN jobs j ON j.id = a.job_id
 LEFT JOIN evaluations e ON e.id = (SELECT MAX(id) FROM evaluations WHERE job_id = j.id)
@@ -177,6 +181,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             has_cover=bool(row["cover_path"] and Path(row["cover_path"]).is_file()),
             cover_text=cover.read_text(encoding="utf-8") if cover and cover.is_file() else None,
             outcome=row["outcome"],
+            stage=row["stage"],
             events=events,
             notes=notes,
         )
@@ -277,6 +282,32 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             try:
                 status = record(conn, application_id, body.outcome, body.note)
             except (InvalidTransition, KeyError) as error:
+                raise HTTPException(409, str(error)) from error
+        return Moved(application_id=application_id, status=status)
+
+    @api.get("/api/board")
+    def board() -> Board:
+        from jobbot.pipeline.board import LANES, cards
+
+        with db() as conn:
+            by_lane = cards(conn)
+        return Board(
+            lanes=[
+                BoardLane(id=lane, title=title, cards=[BoardCard.model_validate(c) for c in by_lane[lane]])
+                for lane, title in LANES.items()
+            ]
+        )
+
+    @api.post("/api/applications/{application_id}/lane")
+    def move_lane(application_id: int, body: LaneMove) -> Moved:
+        from jobbot.pipeline.board import move
+
+        with db() as conn:
+            try:
+                status = move(conn, application_id, body.lane)
+            except KeyError as error:
+                raise HTTPException(404, f"no application {application_id}") from error
+            except InvalidTransition as error:
                 raise HTTPException(409, str(error)) from error
         return Moved(application_id=application_id, status=status)
 

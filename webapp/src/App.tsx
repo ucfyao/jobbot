@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { addNote, deleteNote, getJob, getJobs, getMail, getSetup, getStatus, getTask, recordOutcome, review, saveDescription, startRun } from '@/api/client'
+import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, review, saveDescription, startRun } from '@/api/client'
 import type { SetupId } from '@/api/types'
-import type { JobDetail, Outcome } from '@/api/types'
+import type { JobDetail, Lane, Outcome } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
 import { AppSidebar, type Page } from '@/components/app-sidebar'
+import { BoardPage } from '@/components/board-page'
 import { BriefPage } from '@/components/brief-page'
 import { JobSheet } from '@/components/job-sheet'
 import { type Filters, JobsPage } from '@/components/jobs-page'
@@ -20,7 +21,7 @@ import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const TITLES: Record<Page, string> = { jobs: 'Applications', mail: 'Emails', stats: 'Stats', brief: 'Latest brief', settings: 'Settings' }
+const TITLES: Record<Page, string> = { jobs: 'Applications', board: 'Interviews', mail: 'Emails', stats: 'Stats', brief: 'Latest brief', settings: 'Settings' }
 const DEFAULT_FILTERS: Filters = { status: ['drafted'], platform: [], minScore: null, search: '', sort: 'score', page: 1, pageSize: 50 }
 
 export default function App() {
@@ -48,6 +49,7 @@ export default function App() {
   const overview = useRefreshable(getStatus)
   const setup = useRefreshable(getSetup)
   const mail = useRefreshable(getMail)
+  const board = useRefreshable(getBoard)
   const [settingsTab, setSettingsTab] = useLocalStorageState<SettingsTab>('jobbot-settings-tab', 'profile')
   const [settingsFile, setSettingsFile] = useState('profile.yaml')
   const task = useRefreshable(getTask)
@@ -82,10 +84,11 @@ export default function App() {
     overview.refresh()
     setup.refresh()
     mail.refresh()
+    board.refresh()
     jobs.refresh()
     task.refresh()
     loadOpen()
-  }, [overview.refresh, setup.refresh, mail.refresh, jobs.refresh, task.refresh, loadOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [overview.refresh, setup.refresh, mail.refresh, board.refresh, jobs.refresh, task.refresh, loadOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Poll: fast while a task runs (its log and questions), slow otherwise.
   const running = task.data?.running ?? false
@@ -115,11 +118,28 @@ export default function App() {
     else toast.dismiss('connection')
   }, [overview.error])
 
-  // The open application's place in the current page, to step through it.
+  // The open application's place in the current list page, to step through it. None on the board.
   const items = jobs.data?.items ?? []
-  const index = openId === null ? -1 : items.findIndex((job) => job.application_id === openId)
+  const index = openId === null || page !== 'jobs' ? -1 : items.findIndex((job) => job.application_id === openId)
   const prevId = index > 0 ? items[index - 1].application_id : null
   const nextId = index >= 0 && index < items.length - 1 ? items[index + 1].application_id : null
+
+  // The application sheet opens over the list and over the interview board.
+  const sheetPage = page === 'jobs' || page === 'board'
+
+  function goPage(next: Page) {
+    if (next !== page) setOpenId(null) // the open application belongs to the page it was opened from
+    setPage(next)
+  }
+
+  async function move(id: number, lane: Lane) {
+    try {
+      await moveLane(id, lane)
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+    refreshAll()
+  }
 
   async function reviewOpen(decision: 'ready' | 'skip') {
     if (!open) return
@@ -228,12 +248,12 @@ export default function App() {
 
   return (
     <SidebarProvider style={{ '--sidebar-width': '15rem' } as React.CSSProperties}>
-      <AppSidebar page={page} onPage={setPage} overview={overview.data} mailPending={mail.data?.pending.length ?? 0} />
+      <AppSidebar page={page} onPage={goPage} overview={overview.data} mailPending={mail.data?.pending.length ?? 0} />
       {/* Flat layout: only the content scrolls; the sidebar and header stay put. */}
       <SidebarInset className="h-svh overflow-hidden">
         <SiteHeader title={TITLES[page]} task={task.data} onOpenTask={() => setTaskOpen(true)} onAddJob={() => setAddOpen(true)} />
         {/* With an application open on a wide screen, the list keeps the room left of the sheet. */}
-        <div className={cn('min-h-0 flex-1 overflow-y-auto p-4 transition-[padding] lg:p-6', open && page === 'jobs' && 'xl:pr-[44rem]')}>
+        <div className={cn('min-h-0 flex-1 overflow-y-auto p-4 transition-[padding] lg:p-6', open && sheetPage && 'xl:pr-[44rem]')}>
           {page !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openBrokenFile(setup.data?.errors ?? [])} />}
           {page === 'jobs' && <SetupChecklist setup={setup.data} onGo={goSetup} />}
           {page === 'jobs' && (
@@ -250,6 +270,7 @@ export default function App() {
               onReview={decide}
             />
           )}
+          {page === 'board' && <BoardPage board={board.data} openId={openId} onOpen={setOpenId} onMove={move} />}
           {page === 'stats' && <StatsPage />}
           {page === 'settings' && (
             <SettingsPage busy={Boolean(task.data?.running)} tab={settingsTab} onTab={setSettingsTab} file={settingsFile} onFile={setSettingsFile} />
@@ -261,7 +282,7 @@ export default function App() {
         </div>
       </SidebarInset>
       <JobSheet
-        job={page === 'jobs' ? open : null}
+        job={sheetPage ? open : null}
         position={index >= 0 ? { index: index + (filters.page - 1) * filters.pageSize, total: jobs.data?.total ?? 0 } : null}
         onPrev={prevId === null ? null : () => setOpenId(prevId)}
         onNext={nextId === null ? null : () => setOpenId(nextId)}
