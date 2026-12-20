@@ -52,14 +52,25 @@ export function EventLine({ event, stages, onOpen }: { event: RunEvent; stages: 
         <span className="min-w-0 text-zinc-300">
           {event.label &&
             (event.application_id !== null ? (
-              <button type="button" className="inline text-left underline decoration-zinc-600 decoration-dotted underline-offset-2 hover:text-white" onClick={() => onOpen(event.application_id!)}>
+              // A span, not a <button>: a button is laid out as one box, so a long label could not wrap like text.
+              <span
+                role="button"
+                tabIndex={0}
+                className="cursor-pointer underline decoration-zinc-600 decoration-dotted underline-offset-2 hover:text-white focus-visible:outline focus-visible:outline-zinc-400"
+                onClick={() => onOpen(event.application_id!)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onOpen(event.application_id!)
+                  }
+                }}
+              >
                 {event.label}
-              </button>
+              </span>
             ) : (
               <span className="text-zinc-200">{event.label}</span>
             ))}
-          {event.label && ':'}{' '}
-          {text}
+          {event.label ? `: ${text}` : text}
         </span>
       </div>
       {errors.map((error, i) => (
