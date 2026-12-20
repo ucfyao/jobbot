@@ -233,6 +233,7 @@ uv run jobbot schedule install --at 08:00      # status, remove
 
 Every day it runs discover → enrich → score → draft → track, then writes the brief. **It never
 applies.** On macOS it is a launch agent. Off macOS the command prints a crontab line to add instead.
+After upgrading jobbot, run `jobbot schedule install` again so the launch agent marks its runs as scheduled in the history.
 
 > [!IMPORTANT]
 > macOS protects Desktop, Documents and Downloads from background jobs. If jobbot lives in one of

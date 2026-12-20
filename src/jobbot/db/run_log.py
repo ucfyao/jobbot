@@ -193,7 +193,9 @@ def _summary(row: sqlite3.Row, running: int | None, now: datetime) -> dict[str, 
         if now.tzinfo is None:
             now = now.replace(tzinfo=UTC)
         fresh = datetime.fromisoformat(row["started_at"]) > now - STALE
-        outcome = "running" if row["id"] == running or fresh else "interrupted"
+        # Only the server starts dashboard runs, and it says which one is running now.
+        live = row["id"] == running or (fresh and row["trigger"] != "dashboard")
+        outcome = "running" if live else "interrupted"
     return {
         "id": row["id"],
         "kind": row["kind"],

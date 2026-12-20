@@ -69,6 +69,14 @@ def test_an_error_or_a_stop_is_the_runs_outcome(conn: sqlite3.Connection) -> Non
     assert outcomes[stopped.run_id] == ("stopped", None, "done: 3 scored")
 
 
+def test_an_unfinished_dashboard_run_is_interrupted_unless_it_is_the_running_task(
+    conn: sqlite3.Connection,
+) -> None:
+    log = RunLog.start(conn, "run", "run", "dashboard", now=NOW)
+    assert run_log.list_runs(conn, now=NOW + timedelta(minutes=1))[0]["outcome"] == "interrupted"
+    assert run_log.list_runs(conn, running=log.run_id, now=NOW)[0]["outcome"] == "running"
+
+
 def test_an_unfinished_run_is_running_for_a_while_then_interrupted(conn: sqlite3.Connection) -> None:
     log = RunLog.start(conn, "run", "run", "cli", now=NOW)
     assert run_log.list_runs(conn, now=NOW + timedelta(hours=1))[0]["outcome"] == "running"

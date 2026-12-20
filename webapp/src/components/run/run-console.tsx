@@ -81,6 +81,8 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
     if (live !== null) setSelected(live)
   }, [live])
   const shown = selected ?? runs[0]?.id ?? null
+  // A CLI or scheduled run still going: its log is read again whenever the page refreshes.
+  const storedRunning = runs.find((r) => r.id === shown)?.outcome === 'running'
 
   useEffect(() => {
     if (!open || shown === null || shown === live) {
@@ -98,7 +100,7 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
     return () => {
       stale = true
     }
-  }, [open, shown, live, finished]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, shown, live, finished, storedRunning ? refreshKey : 0]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const isLive = shown !== null && shown === live
   const stored = detail?.id === shown ? detail : null

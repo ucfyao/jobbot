@@ -209,6 +209,7 @@ export interface TaskState {
   started_at: string
   finished_at: string | null
   run_id: number | null
+  summary: string
   stages: StageProgress[]
   events: RunEvent[]
   current: RunEvent | null

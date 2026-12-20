@@ -88,12 +88,14 @@ def job_label(company: str, title: str) -> str:
 MARKS: dict[Result, str] = {"ok": "✓", "skip": "–", "warn": "!", "error": "✗", "busy": "…", "info": " "}
 
 
-def line(event: Event) -> str | None:
-    """The event as `jobbot run` prints it; None for events not worth a line."""
+def line(event: Event, *, ids: bool = False) -> str | None:
+    """The event as `jobbot run` prints it; None for events not worth a line. With `ids`, an
+    application's id leads its label (for `jobbot track --submitted <id>`)."""
     clock = event.at.astimezone().strftime("%H:%M:%S")
     if event.kind == "start":
         return None if event.total is None else f"{clock}   {event.stage:<9} {event.total} to do"
     if event.kind == "end":
         return f"{clock} {MARKS[event.result]} {event.stage:<9} done: {event.text}"
-    who = f"{event.label}: " if event.label else ""
+    tag = f"#{event.application_id} " if ids and event.application_id is not None else ""
+    who = f"{tag}{event.label}: " if event.label else ""
     return f"{clock} {MARKS[event.result]} {event.stage:<9} {who}{event.text}"

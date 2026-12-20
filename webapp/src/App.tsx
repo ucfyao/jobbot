@@ -118,7 +118,7 @@ export default function App() {
       refreshAll()
       const done = task.data
       if (done?.error) toast.error(`${done.label} failed`, { description: done.error })
-      else if (done) toast.success(`${done.label} finished`, { description: done.events.filter((e) => e.kind !== 'start').at(-1)?.text })
+      else if (done) toast.success(`${done.label} finished`, { description: done.summary || done.events.filter((e) => e.kind !== 'start').at(-1)?.text })
     }
     setWasRunning(running)
   }, [running]) // eslint-disable-line react-hooks/exhaustive-deps

@@ -49,3 +49,11 @@ def test_terminal_lines() -> None:
     start = Event("score", "start", total=14, at=at)
     assert progress.line(start) == f"{clock}   score     14 to do"
     assert progress.line(Event("score", "start", at=at)) is None  # nothing worth a line
+
+
+def test_terminal_lines_can_lead_with_the_application_id() -> None:
+    at = datetime(2026, 12, 21, 3, 4, 5, tzinfo=UTC)
+    clock = at.astimezone().strftime("%H:%M:%S")
+    item = Event("apply", "item", "ok", "sent", application_id=7, label="AWS · Engineer", at=at)
+    assert progress.line(item, ids=True) == f"{clock} ✓ apply     #7 AWS · Engineer: sent"
+    assert progress.line(item) == f"{clock} ✓ apply     AWS · Engineer: sent"

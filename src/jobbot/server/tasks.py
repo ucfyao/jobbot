@@ -59,9 +59,9 @@ class Task:
         self._ids = itertools.count(1)
         self._waiting: dict[int, tuple[Decision, Future[str], Path | None]] = {}
 
-    def say(self, line: str) -> None:
+    def say(self, line: str, result: progress.Result = "info") -> None:
         """A line for the person, kept in the run's log."""
-        progress.item(self.state.kind, "info", line)
+        progress.item(self.state.kind, result, line)
 
     async def ask(self, decision: Decision, screenshot: Path | None = None) -> str:
         """Wait for the person's answer to `decision` (its id is assigned here)."""
@@ -96,6 +96,7 @@ class Task:
         if self.log is not None:
             stages, events, current = self.log.view()
             state.run_id = self.log.run_id
+            state.summary = self.log.summary
             state.stages = [StageProgress(**asdict(stage)) for stage in stages]
             state.events = [_event(event) for event in events]
             state.current = _event(current) if current else None

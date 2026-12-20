@@ -224,6 +224,7 @@ class TaskState(BaseModel):
     started_at: datetime
     finished_at: datetime | None = None
     run_id: int | None = None
+    summary: str = ""  # how the run ended, once the caller has set it
     stages: list[StageProgress] = Field(default_factory=list)
     events: list[RunEvent] = Field(default_factory=list)  # the latest 200
     current: RunEvent | None = None  # the item being worked on

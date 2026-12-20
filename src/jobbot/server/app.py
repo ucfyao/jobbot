@@ -27,6 +27,7 @@ from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.domain.models import Actor, ApplyRun, Note, Platform, Status
 from jobbot.domain.state import InvalidTransition
+from jobbot.pipeline import progress
 from jobbot.server.config import ConfigDir, Invalid
 from jobbot.server.contracts import (
     Account,
@@ -475,12 +476,12 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                 if task.log is not None:
                     task.log.summary = report.summary(body.dry_run)
                 if report.stopped:
-                    task.say(f"stopped early: {report.stopped}")
+                    task.say(f"stopped early: {report.stopped}", "warn")
                 _, problems = report_run(
                     conn, settings, report.brief_lines(body.dry_run), stopped=report.stopped
                 )
                 for problem in problems:
-                    task.say(f"! {problem}")
+                    task.say(problem, "warn")
             finally:
                 conn.close()
 
@@ -621,15 +622,19 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             from jobbot.llm.client import LLM
 
             conn = connect(settings.data.db, migrate=False)
+            progress.stage_start("mail")
             try:
                 summary, errors, stopped = await _read_mail(conn, LLM(settings, conn), settings)
             finally:
                 conn.close()
-            task.say(summary.rstrip("; ") or "Gmail is not connected")
-            for error in errors:
-                task.say(f"✗ {error}")
-            if stopped:
-                task.say(f"stopped: {stopped}")
+            failed = bool(errors) and not summary  # nothing read because of an error: the whole read failed
+            progress.stage_end(
+                "mail",
+                summary.rstrip("; ") or ("could not read Gmail" if failed else "Gmail is not connected"),
+                errors=errors,
+                stopped=stopped,
+                failed=failed,
+            )
 
         return _start(tasks, "mail", "read Gmail", work)
 
@@ -863,11 +868,11 @@ def _stages_work(settings: Settings, names: list[str], *, brief: bool = False): 
             if brief:
                 summary, problems = brief_after(conn, settings, report)
                 for problem in problems:
-                    task.say(f"! {problem}")
+                    task.say(problem, "warn")
                 if task.log is not None:
                     task.log.summary = summary
             elif report.stopped:
-                task.say(f"stopped early: {report.stopped}")
+                task.say(f"stopped early: {report.stopped}", "warn")
         finally:
             conn.close()
 

@@ -344,7 +344,7 @@ def _recorded(db: Path, kind: str, label: str) -> Iterator[RunLog]:
         log = RunLog.start(conn, kind, label, trigger)
 
         def show(event: progress.Event) -> None:
-            if text := progress.line(event):
+            if text := progress.line(event, ids=True):
                 typer.secho(text, fg=_TONES.get(event.result))
             if event.kind == "end":
                 for error in event.errors:
@@ -369,6 +369,7 @@ def apply_cmd(
 ) -> None:
     """Fill ready applications; send each only after your confirmation (never in --dry-run)."""
     from jobbot.apply.session import apply_ready
+    from jobbot.pipeline import progress
 
     settings = _settings()
     material = _material()
@@ -390,7 +391,7 @@ def apply_cmd(
                 manual=manual,
                 dry_run=dry_run,
                 limit=limit,
-                warn=lambda text: typer.secho(text, fg=typer.colors.YELLOW),
+                warn=lambda text: progress.item("apply", "warn", text),
             )
         )
         from jobbot.notify import report_run

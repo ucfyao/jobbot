@@ -390,6 +390,24 @@ def test_every_send_waits_for_a_click(
     assert client.get("/api/runs").json()[0]["kind"] == "apply"
 
 
+def test_a_mail_read_that_fails_or_stops_says_so_in_its_outcome(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = [("", ["gmail: token expired"], ""), ("2 emails read; ", [], "quota")]
+
+    async def read_mail(conn, llm, settings):  # noqa: ANN001, ANN202
+        return results.pop(0)
+
+    monkeypatch.setattr("jobbot.pipeline.runner._read_mail", read_mail)
+    outcomes = []
+    for _ in range(2):
+        client.post("/api/mail/sync")
+        task = settle(client)
+        [run] = [r for r in client.get("/api/runs").json() if r["id"] == task["run_id"]]
+        outcomes.append((run["outcome"], task["stages"][0]["errors"]))
+    assert outcomes == [("error", ["gmail: token expired"]), ("stopped", [])]
+
+
 def test_a_dry_run_never_asks(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     answers: list[bool] = []
 
