@@ -66,6 +66,13 @@ export interface JobPage {
   page_size: number
 }
 
+export interface Note {
+  id: number
+  application_id: number
+  text: string
+  created_at: string
+}
+
 export interface Event {
   id: number
   application_id: number
@@ -87,6 +94,7 @@ export interface JobDetail extends JobSummary {
   cover_text: string | null
   outcome: string | null
   events: Event[]
+  notes: Note[] // newest first
 }
 
 export interface Overview {

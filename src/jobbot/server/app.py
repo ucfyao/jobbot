@@ -18,14 +18,14 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from jobbot import paths
 from jobbot.apply.base import Filled
 from jobbot.db import repo
 from jobbot.db.connect import connect
-from jobbot.domain.models import Actor, Platform, Status
+from jobbot.domain.models import Actor, Note, Platform, Status
 from jobbot.domain.state import InvalidTransition
 from jobbot.notify import brief_path
 from jobbot.server.config import ConfigDir, Invalid
@@ -52,6 +52,7 @@ from jobbot.server.contracts import (
     MailItem,
     MailView,
     Moved,
+    NoteIn,
     OutcomeChange,
     Overview,
     Rate,
@@ -163,6 +164,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             if row is None:
                 raise HTTPException(404, f"no application {application_id}")
             events = repo.events_for(conn, application_id)
+            notes = repo.notes_for(conn, application_id)
         cover = Path(row["cover_path"]).with_suffix(".txt") if row["cover_path"] else None
         return JobDetail(
             **_summary(row).model_dump(),
@@ -176,7 +178,25 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             cover_text=cover.read_text(encoding="utf-8") if cover and cover.is_file() else None,
             outcome=row["outcome"],
             events=events,
+            notes=notes,
         )
+
+    @api.post("/api/applications/{application_id}/notes")
+    def add_note(application_id: int, body: NoteIn) -> Note:
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(422, "write the note first")
+        with db() as conn:
+            if repo.get_application(conn, application_id) is None:
+                raise HTTPException(404, f"no application {application_id}")
+            return repo.add_note(conn, application_id, text)
+
+    @api.delete("/api/applications/{application_id}/notes/{note_id}", status_code=204)
+    def delete_note(application_id: int, note_id: int) -> Response:
+        with db() as conn:
+            if not repo.delete_note(conn, application_id, note_id):
+                raise HTTPException(404, f"no note {note_id} on application {application_id}")
+        return Response(status_code=204)
 
     @api.put("/api/jobs/{application_id}/description")
     def save_description(application_id: int, body: DescriptionSave) -> Moved:

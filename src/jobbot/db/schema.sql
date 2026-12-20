@@ -72,6 +72,15 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_application ON events(application_id);
 
+-- What the person writes down about an application: calls, interview questions, salary talks.
+CREATE TABLE IF NOT EXISTS notes (
+    id             INTEGER PRIMARY KEY,
+    application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+    text           TEXT    NOT NULL,
+    created_at     TEXT    NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notes_application ON notes(application_id);
+
 -- Every answer given on a form, and where it came from (config | rule | model | human).
 CREATE TABLE IF NOT EXISTS answers_log (
     id             INTEGER PRIMARY KEY,

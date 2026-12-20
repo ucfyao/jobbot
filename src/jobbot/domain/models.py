@@ -171,6 +171,13 @@ class Event(BaseModel):
     created_at: datetime
 
 
+class Note(BaseModel):
+    id: int
+    application_id: int
+    text: str
+    created_at: datetime
+
+
 class ApplyRun(BaseModel):
     application_id: int
     applier: str

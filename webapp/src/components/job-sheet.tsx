@@ -1,9 +1,9 @@
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ExternalLinkIcon, FileTextIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ExternalLinkIcon, FileTextIcon, Trash2Icon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { coverUrl, cvUrl } from '@/api/client'
-import type { JobDetail, Outcome, Status } from '@/api/types'
+import type { JobDetail, Note, Outcome, Status } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -54,9 +54,11 @@ interface Props {
   onReview: (decision: 'ready' | 'skip') => void
   onOutcome: (outcome: Outcome, note: string) => void
   onDescription: (text: string) => Promise<void>
+  onAddNote: (text: string) => Promise<boolean>
+  onDeleteNote: (noteId: number) => void
 }
 
-export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onOutcome, onDescription }: Props) {
+export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onOutcome, onDescription, onAddNote, onDeleteNote }: Props) {
   const [note, setNote] = useState('')
   const [tab, setTab] = useState('overview')
   const outcomes = job ? (OUTCOMES[job.status] ?? []) : []
@@ -203,6 +205,10 @@ export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onO
                     </Section>
                   )}
 
+                  <Section title="Notes">
+                    <Notes key={job.application_id} notes={job.notes} onAdd={onAddNote} onDelete={onDeleteNote} />
+                  </Section>
+
                   <Section title="History">
                     <ol className="relative space-y-3 border-l pl-4">
                       {job.events.map((event) => (
@@ -290,6 +296,56 @@ function PasteDescription({ onSave }: { onSave: (text: string) => Promise<void> 
       <Button size="sm" disabled={busy || !text.trim()} onClick={save}>
         Save description
       </Button>
+    </div>
+  )
+}
+
+/** What the person writes down about an application, newest first. */
+function Notes({ notes, onAdd, onDelete }: { notes: Note[]; onAdd: (text: string) => Promise<boolean>; onDelete: (id: number) => void }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function add() {
+    setBusy(true)
+    if (await onAdd(text.trim())) setText('')
+    setBusy(false)
+  }
+  return (
+    <div className="space-y-3">
+      <div className="space-y-2">
+        <Textarea
+          aria-label="New note"
+          rows={2}
+          placeholder="A call, an interview question, what salary came up…"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) add()
+          }}
+        />
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" disabled={busy || !text.trim()} onClick={add}>
+            Add note
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            <Kbd>⌘</Kbd> <Kbd>Enter</Kbd>
+          </span>
+        </div>
+      </div>
+      {notes.length > 0 && (
+        <ul className="divide-y rounded-lg border">
+          {notes.map((note) => (
+            <li key={note.id} className="group flex items-start gap-2 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm whitespace-pre-wrap">{note.text}</p>
+                <p className="text-xs text-muted-foreground">{formatTime(note.created_at)}</p>
+              </div>
+              <Button variant="ghost" size="icon-sm" aria-label="Delete note" className="opacity-60 group-hover:opacity-100" onClick={() => onDelete(note.id)}>
+                <Trash2Icon />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }

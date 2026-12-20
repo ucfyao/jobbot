@@ -23,7 +23,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from jobbot.domain.models import Ats, Event, GhostRisk, Platform, Status
+from jobbot.domain.models import Ats, Event, GhostRisk, Note, Platform, Status
 
 
 class JobSummary(BaseModel):
@@ -63,6 +63,7 @@ class JobDetail(JobSummary):
     cover_text: str | None = None
     outcome: str | None = None
     events: list[Event] = Field(default_factory=list)
+    notes: list[Note] = Field(default_factory=list)  # newest first
 
 
 class Overview(BaseModel):
@@ -70,6 +71,10 @@ class Overview(BaseModel):
     calls_today: dict[str, int]
     caps: dict[str, int]
     limit_hit: bool
+
+
+class NoteIn(BaseModel):
+    text: str
 
 
 class DescriptionSave(BaseModel):
