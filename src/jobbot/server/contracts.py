@@ -52,6 +52,25 @@ class JobPage(BaseModel):
     page_size: int
 
 
+class GivenAnswer(BaseModel):
+    question: str
+    answer: str
+    source: str  # rule (answers.yaml) | config (profile) | agent, model (worth checking) | cover | human
+
+
+class ApplyTry(BaseModel):
+    """One go at an application form: a dry run, a send, or where it stopped."""
+
+    id: int
+    created_at: datetime | None = None
+    applier: str
+    result: str  # dry_run | declined | submitted | unconfirmed | blocked | failed | skipped
+    notes: str = ""  # what the applier said: its own notes on a filled form, or why it stopped
+    steps: int = 0
+    has_screenshot: bool = False
+    answers: list[GivenAnswer] = Field(default_factory=list)
+
+
 class JobDetail(JobSummary):
     description: str
     enriched: bool = False  # enrich has tried to read the posting
@@ -67,6 +86,7 @@ class JobDetail(JobSummary):
     events: list[Event] = Field(default_factory=list)
     notes: list[Note] = Field(default_factory=list)  # newest first
     masters: list[str] = Field(default_factory=list)  # master CVs a redraft can start from
+    tries: list[ApplyTry] = Field(default_factory=list)  # goes at the application form, newest first
 
 
 class Overview(BaseModel):

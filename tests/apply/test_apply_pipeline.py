@@ -6,6 +6,7 @@ from pathlib import Path
 
 from jobbot.apply.answers import AnswerBook, Answerer, AnswerRule, from_profile, pick_option
 from jobbot.apply.base import ApplyContext, ApplyOutcome, Blocked, Filled, OutcomeKind
+from jobbot.apply.easy_apply import EasyApplyRun, Given
 from jobbot.apply.email import EmailApplier, address
 from jobbot.apply.router import Route, Sites, route
 from jobbot.db import repo
@@ -168,6 +169,7 @@ class FakeApplier:
         self.ask = ask
         self.contexts: list[ApplyContext] = []
         self.approved: list[bool] = []
+        self.run = EasyApplyRun()
 
     def can_handle(self, job: object) -> bool:
         return True
@@ -197,16 +199,28 @@ async def test_dry_run_fills_and_keeps_the_application_ready(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
     app_id = ready(conn, tmp_path, job(conn))
-    fake = FakeApplier(
-        ApplyOutcome(kind=OutcomeKind.DRY_RUN, filled=Filled(submit_selector="#send", steps=3))
+    notes = "Acme — Engineer: assumed AUD for salary"
+    filled = Filled(submit_selector="#send", summary=notes, steps=3)
+    shot, traces = tmp_path / "traces" / "filled.png", tmp_path / "traces"
+    outcome = ApplyOutcome(kind=OutcomeKind.DRY_RUN, filled=filled, screenshot=shot, trace_dir=traces)
+    fake = FakeApplier(outcome)
+    fake.run = EasyApplyRun(
+        answers=[Given("Email", "a@b.c", "config"), Given("Heard of us", "LinkedIn", "agent")]
     )
     report = await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
     assert report.filled == 1 and fake.contexts[0].dry_run
     assert status(conn, app_id) == Status.READY
-    events = [e.to_status for e in repo.events_for(conn, app_id)][-3:]
-    assert events == [Status.FILLING, Status.AWAITING_SUBMIT, Status.READY]
+    events = repo.events_for(conn, app_id)[-3:]
+    assert [e.to_status for e in events] == [Status.FILLING, Status.AWAITING_SUBMIT, Status.READY]
+    assert events[-1].note == notes  # the agent's notes, not just "dry_run"
     runs = repo.apply_runs_for(conn, app_id)
-    assert (runs[0].result, runs[0].steps) == ("dry_run", 3)
+    assert (runs[0].result, runs[0].steps, runs[0].reason) == ("dry_run", 3, notes)
+    assert (runs[0].screenshot, runs[0].trace_dir) == (shot, traces)
+    assert runs[0].id is not None
+    assert repo.answers_for_run(conn, runs[0].id) == [
+        ("Email", "a@b.c", "config"),
+        ("Heard of us", "LinkedIn", "agent"),
+    ]
 
 
 async def test_closed_postings_are_skipped_before_any_form(conn: sqlite3.Connection, tmp_path: Path) -> None:

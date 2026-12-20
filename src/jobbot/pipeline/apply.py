@@ -72,10 +72,19 @@ def _move(conn: sqlite3.Connection, app_id: int, *path: Status, note: str = "") 
         repo.transition(conn, app_id, target, actor=Actor.SYSTEM, note=note)
 
 
+def outcome_note(outcome: ApplyOutcome) -> str:
+    """What the applier said about the form: the evidence, why it stopped, or, filled, its own notes."""
+    if outcome.evidence:
+        return outcome.evidence
+    if outcome.blocked:
+        return outcome.blocked.detail
+    return outcome.filled.summary if outcome.filled else ""
+
+
 def settle(conn: sqlite3.Connection, app: Application, outcome: ApplyOutcome, report: ApplyReport) -> str:
     """Move the application (now filling) to where the outcome leaves it; return a one-line summary."""
     kind = outcome.kind
-    note = outcome.evidence or (outcome.blocked.detail if outcome.blocked else "")
+    note = outcome_note(outcome)
     if kind == OutcomeKind.SUBMITTED:
         _move(conn, app.id, Status.AWAITING_SUBMIT, Status.SUBMITTED, note=note)
         report.submitted += 1
@@ -165,20 +174,21 @@ async def apply(
             log.exception("applier %s failed", applier.name)
             outcome = ApplyOutcome(kind=OutcomeKind.FAILED, evidence=str(error)[:300])
         run = getattr(applier, "run", None)
-        for given in getattr(run, "answers", []):
-            repo.log_answer(conn, app.id, given.question, given.answer, given.source)
         if external := getattr(run, "external_url", None):
             repo.set_apply_target(conn, job.id, external, detect_ats(external))
-        repo.record_apply_run(
+        run_id = repo.record_apply_run(
             conn,
             ApplyRun(
                 application_id=app.id,
                 applier=applier.name,
                 result=outcome.kind.value,
-                reason=outcome.evidence or (outcome.blocked.detail if outcome.blocked else ""),
+                reason=outcome_note(outcome),
                 steps=stage.steps if (stage := outcome.filled or outcome.blocked) else 0,
+                trace_dir=outcome.trace_dir,
                 screenshot=outcome.screenshot,
             ),
         )
+        for given in getattr(run, "answers", []):
+            repo.log_answer(conn, app.id, given.question, given.answer, given.source, run_id)
         report.lines.append(f"{label}: {settle(conn, app, outcome, report)}")
     return report

@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from jobbot.apply.answers import AnswerBook
+from jobbot.apply.answers import AnswerBook, normalized
 from jobbot.apply.base import ApplyContext, ApplyOutcome, Approve, Blocked, Filled, OutcomeKind
 from jobbot.apply.easy_apply import EasyApplyRun, Given
 from jobbot.apply.router import Sites
@@ -121,6 +121,17 @@ class AgentApplier:
         self.cover_text = cover_text
         self.run = EasyApplyRun()
 
+    def source_of(self, answer: str) -> str:
+        """Where an answer the agent put in came from, as far as jobbot can tell: "rule" (answers.yaml),
+        "config" (the profile), else "agent" (its own reading of the CV, or a guess, worth checking)."""
+        value = normalized(answer)
+        if value in {normalized(rule.answer) for rule in self.book.rules}:
+            return "rule"
+        personal = self.profile.personal
+        known = [*personal.model_dump().values(), *personal.full_name.split(), self.profile.education_level]
+        known += [*self.profile.work_authorization.values(), *self.profile.availability.values()]
+        return "config" if value and value in {normalized(v) for v in known if str(v).strip()} else "agent"
+
     def can_handle(self, job: Job) -> bool:
         return (job.apply_url or job.url).startswith(("http://", "https://", "file://"))
 
@@ -209,7 +220,7 @@ class AgentApplier:
         async with self.browser(self.profile_dir) as (cdp, page):
             await page.goto(form_url, wait_until="domcontentloaded", timeout=60_000)
             report = await self._call(ctx, cdp, folder, form_url, 1, "")
-            self.run.answers = [Given(q, a, "agent") for q, a in report.fields.items()]
+            self.run.answers = [Given(q, a, self.source_of(a)) for q, a in report.fields.items()]
             shot = await screenshot(page, folder / "filled.png")
             if report.status != "ready":
                 return self._blocked(report, shot)
@@ -260,7 +271,7 @@ class AgentApplier:
             if n > AFTER_SEND_ROUNDS + 1:
                 break
             report = await self._call(ctx, cdp, folder, form_url, n, AFTER_SEND)
-            self.run.answers += [Given(q, a, "agent") for q, a in report.fields.items()]
+            self.run.answers += [Given(q, a, self.source_of(a)) for q, a in report.fields.items()]
             if report.status == "sent":
                 return ApplyOutcome(
                     kind=OutcomeKind.SUBMITTED, filled=filled, evidence=report.summary[:300], screenshot=shot

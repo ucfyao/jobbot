@@ -180,6 +180,7 @@ class Note(BaseModel):
 
 
 class ApplyRun(BaseModel):
+    id: int | None = None
     application_id: int
     applier: str
     result: str  # filled | submitted | blocked | failed | dry_run

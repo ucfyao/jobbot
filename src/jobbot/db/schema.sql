@@ -89,7 +89,8 @@ CREATE TABLE IF NOT EXISTS answers_log (
     question       TEXT    NOT NULL,
     answer         TEXT    NOT NULL,
     source         TEXT    NOT NULL,
-    created_at     TEXT    NOT NULL
+    created_at     TEXT    NOT NULL,
+    run_id         INTEGER REFERENCES apply_runs(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS apply_runs (

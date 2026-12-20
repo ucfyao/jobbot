@@ -32,6 +32,7 @@ def connect(path: Path | str) -> sqlite3.Connection:
 # was, so each is added here when missing. Every one is also in schema.sql, for new databases.
 ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("applications", "stage", "TEXT"),
+    ("answers_log", "run_id", "INTEGER REFERENCES apply_runs(id) ON DELETE CASCADE"),
 ]
 
 

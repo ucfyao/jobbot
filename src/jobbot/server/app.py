@@ -25,7 +25,7 @@ from jobbot import paths
 from jobbot.apply.base import Filled
 from jobbot.db import repo
 from jobbot.db.connect import connect
-from jobbot.domain.models import Actor, Note, Platform, Status
+from jobbot.domain.models import Actor, ApplyRun, Note, Platform, Status
 from jobbot.domain.state import InvalidTransition
 from jobbot.notify import brief_path
 from jobbot.server.config import ConfigDir, Invalid
@@ -34,6 +34,7 @@ from jobbot.server.contracts import (
     Added,
     AddJob,
     ApplyRequest,
+    ApplyTry,
     Board,
     BoardCard,
     BoardLane,
@@ -47,6 +48,7 @@ from jobbot.server.contracts import (
     Decision,
     DecisionAnswer,
     DescriptionSave,
+    GivenAnswer,
     JobDetail,
     JobPage,
     JobSummary,
@@ -171,6 +173,8 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                 raise HTTPException(404, f"no application {application_id}")
             events = repo.events_for(conn, application_id)
             notes = repo.notes_for(conn, application_id)
+            runs = repo.apply_runs_for(conn, application_id)[-5:]
+            tries = [_try(conn, run, settings.data.traces) for run in reversed(runs)]
         cover = Path(row["cover_path"]).with_suffix(".txt") if row["cover_path"] else None
         cv = Path(row["cv_path"]).with_name("cv.txt") if row["cv_path"] else None
         return JobDetail(
@@ -189,7 +193,17 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             stage=row["stage"],
             events=events,
             notes=notes,
+            tries=tries,
         )
+
+    @api.get("/api/applications/{application_id}/tries/{run_id}/screenshot")
+    def try_screenshot(application_id: int, run_id: int) -> FileResponse:
+        with db() as conn:
+            run = next((r for r in repo.apply_runs_for(conn, application_id) if r.id == run_id), None)
+        path = _shot(run, settings.data.traces) if run else None
+        if path is None:
+            raise HTTPException(404, "no screenshot")
+        return FileResponse(path, media_type="image/png")
 
     @api.put("/api/applications/{application_id}/cv")
     async def save_cv(application_id: int, body: CvSave) -> Moved:
@@ -730,6 +744,30 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
     if static is not None:
         api.mount("/", StaticFiles(directory=static, html=True), name="webapp")
     return api
+
+
+def _shot(run: ApplyRun, traces: Path) -> Path | None:
+    """The run's screenshot, if it is still on disk and inside the traces folder."""
+    if run.screenshot is None:
+        return None
+    path = Path(run.screenshot).resolve()
+    return path if path.is_file() and path.is_relative_to(traces.resolve()) else None
+
+
+def _try(conn: sqlite3.Connection, run: ApplyRun, traces: Path) -> ApplyTry:
+    assert run.id is not None
+    return ApplyTry(
+        id=run.id,
+        created_at=run.created_at,
+        applier=run.applier,
+        result=run.result,
+        notes=run.reason,
+        steps=run.steps,
+        has_screenshot=_shot(run, traces) is not None,
+        answers=[
+            GivenAnswer(question=q, answer=a, source=s) for q, a, s in repo.answers_for_run(conn, run.id)
+        ],
+    )
 
 
 def _schedule_view(settings: Settings) -> ScheduleView:

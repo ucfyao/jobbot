@@ -13,7 +13,7 @@ from jobbot.cli import app as cli
 from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.domain.ats import initial_ats
-from jobbot.domain.models import Actor, Evaluation, GhostRisk, Platform, RawJob, Status
+from jobbot.domain.models import Actor, ApplyRun, Evaluation, GhostRisk, Platform, RawJob, Status
 from jobbot.pipeline.apply import ApplyReport
 from jobbot.server import app as server
 from jobbot.settings import load_settings
@@ -94,6 +94,40 @@ def test_jobs_are_listed_filtered_and_shown(client: TestClient, db) -> None:  # 
     assert client.get("/api/jobs/999").status_code == 404
     status = client.get("/api/status").json()
     assert status["by_status"] == {"drafted": 2, "scored": 1} and status["caps"]["score"] == 80
+
+
+def test_a_dry_run_shows_its_notes_answers_and_screenshot(client: TestClient, db, tmp_path: Path) -> None:  # noqa: ANN001
+    a = add(db, 1, 90)
+    shot = tmp_path / "data" / "traces" / str(a) / "filled.png"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes(b"\x89PNG")
+    outside = tmp_path / "elsewhere.png"
+    outside.write_bytes(b"\x89PNG")
+    first = repo.record_apply_run(
+        db, ApplyRun(application_id=a, applier="agent", result="blocked", screenshot=outside)
+    )
+    run = ApplyRun(
+        application_id=a, applier="agent", result="dry_run", reason="assumed AUD", steps=24, screenshot=shot
+    )
+    last = repo.record_apply_run(db, run)
+    repo.log_answer(db, a, "Email", "alex@example.com", "config", last)
+    repo.log_answer(db, a, "How did you hear about us?", "LinkedIn", "agent", last)
+    tries = client.get(f"/api/jobs/{a}").json()["tries"]
+    assert [t["id"] for t in tries] == [last, first]  # newest first
+    assert (tries[0]["result"], tries[0]["notes"], tries[0]["steps"], tries[0]["has_screenshot"]) == (
+        "dry_run",
+        "assumed AUD",
+        24,
+        True,
+    )
+    assert [(x["question"], x["source"]) for x in tries[0]["answers"]] == [
+        ("Email", "config"),
+        ("How did you hear about us?", "agent"),
+    ]
+    assert client.get(f"/api/applications/{a}/tries/{last}/screenshot").content == b"\x89PNG"
+    assert tries[1]["has_screenshot"] is False  # only files under data/traces are served
+    assert client.get(f"/api/applications/{a}/tries/{first}/screenshot").status_code == 404
+    assert client.get(f"/api/applications/999/tries/{last}/screenshot").status_code == 404
 
 
 def test_a_job_jobbot_could_not_read_takes_a_pasted_description(client: TestClient, db) -> None:  # noqa: ANN001
