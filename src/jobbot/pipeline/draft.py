@@ -56,9 +56,15 @@ class Tailored:
     def risk_flags(self) -> list[str]:
         flags = [*self.errors, *self.warnings]
         # The judge's notes show even when it passed the CV: the stretches it allowed are for you to check.
-        if self.judge and self.judge.strip().rstrip(".").lower() not in ("", "none"):
-            flags.append(f"judge: {self.judge}")
+        if self.judge.strip().rstrip(".").lower() not in ("", "none"):
+            flags += [f"judge: {note}" for note in judge_notes(self.judge)]
         return flags
+
+
+def judge_notes(issues: str) -> list[str]:
+    """The judge's issues, one per note: it often answers with a list."""
+    notes = [re.sub(r"^(?:[-*\u2022]|\d+[.)])\s+", "", line.strip()) for line in issues.splitlines()]
+    return [note for note in notes if note]
 
 
 @dataclass
@@ -112,7 +118,10 @@ def parse_judgement(reply: str) -> Judgement:
 async def judge(llm: LLM, material: Material, original: str, tailored: str, title: str) -> Judgement:
     facts = material.profile.resume_facts
     skills = ", ".join(s for items in material.profile.skills_boundary.values() for s in items)
+    me = material.profile.personal
+    contact = [me.full_name, me.location, me.email, me.phone, me.linkedin_url, me.github_url, me.website_url]
     prompt = prompts.load("judge").render(
+        header=" | ".join(part for part in contact if part),
         skills=skills or "N/A",
         metrics=", ".join(facts.real_metrics) or "N/A",
         title=title,

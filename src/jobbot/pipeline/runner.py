@@ -143,7 +143,13 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
 
     async def run_cover() -> StageResult:
         got = await cover.cover(conn, llm, load_material(), settings.draft)
-        return StageResult("cover", f"{got.written} cover letters", got.errors, got.stopped, data=got)
+        return StageResult(
+            "cover",
+            f"{got.written} cover letter{'' if got.written == 1 else 's'}",
+            got.errors,
+            got.stopped,
+            data=got,
+        )
 
     async def run_track() -> StageResult:
         mail, mail_errors, mail_stopped = await _read_mail(conn, llm, settings)
