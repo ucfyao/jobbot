@@ -40,7 +40,7 @@ export function AddJobDialog({ open, onOpenChange, onAdded }: Props) {
       const added = await addJob(job)
       close(false)
       onAdded(added.application_id)
-      if (!added.created) toast.info(`Already in the list: ${added.title} at ${added.company}`)
+      if (!added.created) toast.info(`Already in the list: ${added.title} at ${added.company}`, { description: added.note })
       else
         toast.success(`Added ${added.title} at ${added.company}`, {
           description: 'It is scored on the next run.',

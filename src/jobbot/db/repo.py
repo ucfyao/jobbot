@@ -67,8 +67,9 @@ def _application(row: sqlite3.Row) -> Application:
 def add_discovered(conn: sqlite3.Connection, raw: RawJob, *, ats: Ats = Ats.UNKNOWN) -> tuple[Job, bool]:
     """Store a job found by a source. Returns (job, created).
 
-    A job already known by fingerprint only gains a new source row; a new job also gets its application,
-    status `discovered`, and the first event.
+    A job already known by fingerprint gains a new source row; added by hand, it also gains whatever it
+    lacked (apply link, ATS, a longer description). A new job also gets its application, status
+    `discovered`, and the first event.
     """
     fp = make_fingerprint(raw.company, raw.title, raw.location)
     stamp = now()
@@ -108,6 +109,25 @@ def add_discovered(conn: sqlite3.Connection, raw: RawJob, *, ats: Ats = Ats.UNKN
             )
         else:
             job_id = row["id"]
+        if not created and raw.source == "manual":
+            # A job added by hand fills what the first listing lacked (its ATS link, a full JD). Sources
+            # found later otherwise leave a known job as the first one gave it.
+            # The ATS goes with the link (an Easy Apply job given an Ashby link applies on Ashby).
+            conn.execute(
+                """UPDATE jobs SET
+                   ats = CASE WHEN (apply_url IS NULL AND :link IS NOT NULL)
+                                   OR (ats = :unknown AND :ats != :unknown) THEN :ats ELSE ats END,
+                   apply_url = COALESCE(apply_url, :link),
+                   description = CASE WHEN length(:jd) > length(description) THEN :jd ELSE description END
+                   WHERE id = :id""",
+                {
+                    "link": raw.apply_url,
+                    "unknown": Ats.UNKNOWN,
+                    "ats": ats,
+                    "jd": raw.description,
+                    "id": job_id,
+                },
+            )
         conn.execute(
             """INSERT INTO job_sources (source, source_id, job_id, url, seen_at) VALUES (?, ?, ?, ?, ?)
                ON CONFLICT (source, source_id) DO UPDATE SET seen_at = excluded.seen_at""",
@@ -116,6 +136,18 @@ def add_discovered(conn: sqlite3.Connection, raw: RawJob, *, ats: Ats = Ats.UNKN
     job = get_job(conn, int(job_id))  # type: ignore[arg-type]
     assert job is not None
     return job, created
+
+
+def known_job_note(conn: sqlite3.Connection, job: Job) -> str:
+    """Where a job added again already stands, e.g. "gated out, score 38; applies via ashby"."""
+    app = application_for_job(conn, job.id)
+    parts = [app.status.value.replace("_", " ") if app else "no application"]
+    evaluation = latest_evaluation(conn, job.id)
+    if evaluation is not None:
+        parts[0] += f", score {evaluation.score}"
+    if job.ats != Ats.UNKNOWN:
+        parts.append(f"applies via {job.ats.value}")
+    return "; ".join(parts)
 
 
 def get_job(conn: sqlite3.Connection, job_id: int) -> Job | None:

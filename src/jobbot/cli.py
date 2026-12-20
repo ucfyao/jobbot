@@ -13,7 +13,7 @@ import typer
 
 from jobbot import paths
 from jobbot.db.connect import connect
-from jobbot.db.repo import add_discovered, count_by_status
+from jobbot.db.repo import add_discovered, count_by_status, known_job_note
 from jobbot.domain.models import RawJob, Status
 from jobbot.settings import ConfigError, Employers, Settings, load_employers, load_settings
 
@@ -483,9 +483,10 @@ def add(
         raise typer.Exit(1) from error
     conn = connect(settings.data.db)
     job, created = add_discovered(conn, raw, ats=initial_ats(raw))
+    note = "" if created else f" ({known_job_note(conn, job)})"
     conn.close()
     verb = "added" if created else "already known as"
-    typer.echo(f"{verb} job {job.id}: {job.title} at {job.company}")
+    typer.echo(f"{verb} job {job.id}: {job.title} at {job.company}{note}")
 
 
 @app.command()

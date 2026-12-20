@@ -7,6 +7,7 @@ def test_company_suffixes_dropped() -> None:
     assert normalize_company("Acme Pty Ltd") == "acme"
     assert normalize_company("ACME Group Holdings Limited") == "acme"
     assert normalize_company("Relevance AI") == "relevance ai"
+    assert normalize_company("Amazon Web Services (AWS)") == "amazon web services"
 
 
 def test_title_drops_brackets_and_tails() -> None:
@@ -23,6 +24,7 @@ def test_location_city_only() -> None:
     assert normalize_location("Sydney, New South Wales, Australia") == "sydney"
     assert normalize_location("Sydney NSW") == "sydney"
     assert normalize_location("Greater Sydney Area") == "sydney"
+    assert normalize_location("AU - Sydney") == "sydney"
     assert normalize_location("Australia") == "australia"
     assert normalize_location("") == ""
 
@@ -32,3 +34,10 @@ def test_same_job_across_platforms() -> None:
     seek = fingerprint("ACME", "Senior Software Engineer", "Sydney NSW")
     assert linkedin == seek
     assert linkedin == fingerprint("acme", "Senior Software Engineer - Sydney", "Sydney")
+
+
+def test_a_hand_added_ats_posting_matches_its_linkedin_listing() -> None:
+    linkedin = fingerprint("Amazon Web Services (AWS)", "Engineer", "Sydney, New South Wales, Australia")
+    assert linkedin == fingerprint("Amazon Web Services", "Engineer", "Sydney, NSW, Australia")
+    title = "Software Engineer, Business Accounts"
+    assert fingerprint("Airwallex", title, "AU - Sydney") == fingerprint("Airwallex", title, "Sydney, NSW")

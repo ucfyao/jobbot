@@ -70,6 +70,52 @@ def test_same_job_from_another_source_is_merged(conn: sqlite3.Connection, raw_jo
     assert len(repo.list_applications(conn)) == 1
 
 
+def test_adding_a_known_job_by_hand_fills_what_it_lacked(conn: sqlite3.Connection, raw_job: RawJob) -> None:
+    first, _ = repo.add_discovered(conn, raw_job)
+    ashby = raw_job.model_copy(
+        update={
+            "source": "manual",
+            "source_id": "ashby-1",
+            "location": "AU - Sydney",
+            "apply_url": "https://jobs.ashbyhq.com/acme/1/application",
+            "description": "Build things. " * 50,
+        }
+    )
+    job, created = repo.add_discovered(conn, ashby, ats=Ats.ASHBY)
+    assert not created and job.id == first.id
+    assert job.apply_url == ashby.apply_url and job.ats == Ats.ASHBY and job.description == ashby.description
+    assert repo.known_job_note(conn, job) == "discovered; applies via ashby"
+    # what the job has is never replaced
+    later = raw_job.model_copy(
+        update={"source": "manual", "source_id": "9", "apply_url": "https://x.example", "description": "x"}
+    )
+    again, _ = repo.add_discovered(conn, later, ats=Ats.LEVER)
+    assert (again.apply_url, again.ats, again.description) == (job.apply_url, Ats.ASHBY, job.description)
+
+
+def test_an_easy_apply_job_given_an_ats_link_by_hand_applies_there(
+    conn: sqlite3.Connection, raw_job: RawJob
+) -> None:
+    first, _ = repo.add_discovered(conn, raw_job, ats=Ats.EASY_APPLY)
+    link = "https://jobs.lever.co/acme/1"
+    by_hand = raw_job.model_copy(update={"source": "manual", "source_id": "l", "apply_url": link})
+    job, _ = repo.add_discovered(conn, by_hand, ats=Ats.LEVER)
+    assert job.id == first.id and (job.apply_url, job.ats) == (link, Ats.LEVER)
+
+
+def test_a_known_job_says_where_it_stands(conn: sqlite3.Connection, raw_job: RawJob) -> None:
+    job, _ = repo.add_discovered(conn, raw_job)
+    app = repo.application_for_job(conn, job.id)
+    assert app is not None
+    evaluation = Evaluation(
+        job_id=job.id, score=38, ghost_risk=GhostRisk.LOW, provider="f", prompt_version="1"
+    )
+    repo.add_evaluation(conn, evaluation)
+    repo.transition(conn, app.id, Status.SCORED, actor=Actor.SYSTEM)
+    repo.transition(conn, app.id, Status.GATED_OUT, actor=Actor.SYSTEM)
+    assert repo.known_job_note(conn, job) == "gated out, score 38"
+
+
 def test_seeing_a_source_again_only_refreshes_it(conn: sqlite3.Connection, raw_job: RawJob) -> None:
     job, _ = repo.add_discovered(conn, raw_job)
     repo.add_discovered(conn, raw_job)

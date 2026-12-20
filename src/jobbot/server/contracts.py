@@ -233,6 +233,7 @@ class Added(BaseModel):
     created: bool
     title: str
     company: str
+    note: str = ""  # a job already known: where it stands, e.g. "gated out, score 38; applies via ashby"
 
 
 class Account(BaseModel):

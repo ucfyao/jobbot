@@ -294,6 +294,7 @@ export interface Added {
   created: boolean
   title: string
   company: string
+  note: string // a job already known: where it stands
 }
 
 export interface Account {
