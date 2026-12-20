@@ -146,7 +146,7 @@ def discover(
 
 @app.command()
 def enrich(
-    limit: Annotated[int, typer.Option(help="At most this many jobs.")] = 100,
+    limit: Annotated[int | None, typer.Option(help="At most this many jobs. Default: all waiting.")] = None,
     browser: Annotated[
         bool,
         typer.Option(help="Open pages in a browser; --no-browser uses plain requests."),
@@ -173,6 +173,7 @@ def enrich(
     typer.echo(
         f"checked {report.checked}  enriched {report.enriched}  pages read {report.pages_read}  "
         f"still without description {report.no_description}"
+        + (f"  still waiting {report.waiting}" if report.waiting else "")
     )
     for error in report.errors:
         typer.secho(f"  ! {error}", fg=typer.colors.RED)
@@ -201,7 +202,11 @@ def _problems(errors: list[str], stopped: str) -> None:
 
 
 @app.command()
-def score(limit: Annotated[int, typer.Option(help="At most this many jobs.")] = 100) -> None:
+def score(
+    limit: Annotated[
+        int | None, typer.Option(help="At most this many jobs. Default: all waiting, up to the daily cap.")
+    ] = None,
+) -> None:
     """Score discovered jobs, pick a master CV for each, and gate out weak or suspicious ones."""
     from jobbot.llm.client import LLM
     from jobbot.pipeline.score import score as run_score
@@ -213,6 +218,7 @@ def score(limit: Annotated[int, typer.Option(help="At most this many jobs.")] = 
     conn.close()
     typer.echo(
         f"scored {report.scored + report.gated_out}  passed {report.scored}  gated out {report.gated_out}"
+        + (f"  still waiting {report.waiting}" if report.waiting else "")
     )
     _problems(report.errors, report.stopped)
 

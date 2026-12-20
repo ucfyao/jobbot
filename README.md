@@ -85,9 +85,9 @@ flowchart LR
 | track | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
 
 Each stage stops at its own daily cap (Settings → Advanced), and the stages after it go on with theirs;
-what is left carries over to the next run. When your subscription's limit is reached, every model stage
-pauses until the next day. Jobs you add by hand go first. After them, scoring takes the newest postings
-and tailoring the highest scores. After every run jobbot writes a **brief**: what waits for you, what
+what is left carries over to the next run, and the run's summary says how many still wait. When your
+subscription's limit is reached, every model stage pauses until the next day. Jobs you add by hand go
+first. After them, enriching and scoring take the newest postings and tailoring the highest scores. After every run jobbot writes a **brief**: what waits for you, what
 changed, and how many calls it used.
 
 <img src="docs/images/brief.png" width="700" alt="The brief written after a run">
@@ -113,8 +113,8 @@ first run looks like this:
 
 ```
 discover: 8 new postings
-enrich: 8 of 8 enriched
-score: 3 scored, 5 gated out
+enrich: 8 enriched
+score: 8 scored: 3 passed, 5 gated out
 draft: 1 drafted, 0 with risk flags
 track: 0 to follow up, 0 marked ghosted
 1 to review

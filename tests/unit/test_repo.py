@@ -87,11 +87,14 @@ def test_pending_follows_the_pipeline(conn: sqlite3.Connection, raw_job: RawJob,
     assert current is not None and current.risk_flags == ["no Kafka"]
 
 
-def _discovered(conn: sqlite3.Connection, raw_job: RawJob, n: int, source: str = "linkedin") -> int:
+def _discovered(
+    conn: sqlite3.Connection, raw_job: RawJob, n: int, source: str = "linkedin", *, enriched: bool = True
+) -> int:
     job, _ = repo.add_discovered(
         conn, raw_job.model_copy(update={"source": source, "source_id": str(n), "company": f"Co {n}"})
     )
-    repo.mark_enriched(conn, job.id)
+    if enriched:
+        repo.mark_enriched(conn, job.id)
     app = repo.application_for_job(conn, job.id)
     assert app is not None
     conn.execute(
@@ -105,6 +108,14 @@ def test_scoring_takes_hand_added_jobs_then_the_newest(conn: sqlite3.Connection,
     manual = _discovered(conn, raw_job, 1, source="manual")
     old, new = _discovered(conn, raw_job, 2), _discovered(conn, raw_job, 3)
     assert [a.id for a in repo.pending(conn, repo.Stage.SCORE)] == [manual, new, old]
+
+
+def test_enriching_takes_hand_added_jobs_then_the_newest(conn: sqlite3.Connection, raw_job: RawJob) -> None:
+    manual = _discovered(conn, raw_job, 1, source="manual", enriched=False)
+    old, new = _discovered(conn, raw_job, 2, enriched=False), _discovered(conn, raw_job, 3, enriched=False)
+    assert [a.id for a in repo.pending(conn, repo.Stage.ENRICH)] == [manual, new, old]
+    assert [a.id for a in repo.pending(conn, repo.Stage.ENRICH, limit=None)] == [manual, new, old]
+    assert repo.count_pending(conn, repo.Stage.ENRICH) == 3
 
 
 def test_drafting_takes_hand_added_jobs_then_the_highest_score(
