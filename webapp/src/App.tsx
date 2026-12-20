@@ -310,7 +310,7 @@ export default function App() {
           {page === 'jobs' && <SetupChecklist setup={setup.data} onGo={goSetup} />}
           {page === 'jobs' && (
             <JobsPage
-              overview={overview.data}
+              segment="all"
               jobs={jobs.data}
               loading={jobs.loading}
               filters={filters}
