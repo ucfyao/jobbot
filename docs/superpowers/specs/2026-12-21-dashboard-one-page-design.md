@@ -165,29 +165,34 @@ CREATE TABLE IF NOT EXISTS runs (
     stages_json TEXT NOT NULL DEFAULT '[]', -- [{stage, done, total, summary, errors, seconds}]
     error       TEXT
 );
-CREATE TABLE IF NOT EXISTS run_events (
+CREATE TABLE IF NOT EXISTS run_log (
     id             INTEGER PRIMARY KEY,
     run_id         INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
     at             TEXT NOT NULL,
     stage          TEXT NOT NULL,
+    kind           TEXT NOT NULL,           -- start | item | end
     result         TEXT NOT NULL,
     application_id INTEGER REFERENCES applications(id) ON DELETE SET NULL,
     label          TEXT NOT NULL DEFAULT '',
     text           TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_run_events_run ON run_events(run_id);
+CREATE INDEX IF NOT EXISTS idx_run_log_run ON run_log(run_id);
 ```
 
 - A reporter that writes to these tables is installed for every task the server starts and for the CLI
-  commands `run`, `apply`, `mail sync` and `login`. Each event is written as it happens, on the task's
-  own connection, so a crash leaves a partial run (finished_at NULL) that the history shows as
-  "interrupted" once no task is running.
+  commands `run` and `apply` (the daily schedule runs `jobbot run`). Each event is written as it
+  happens, on a connection of the recorder's own (never the pipeline's, so a rollback cannot drop log
+  rows), so a crash leaves a partial run (finished_at NULL) that the history shows as "interrupted"
+  once no task is running and it started more than 6 hours ago.
+- The item in progress (`busy`) is not stored and not in the event list: the dashboard reads it as
+  `TaskState.current`, shown live only.
+- A run whose stage failed finishes with outcome `error`, keeping its summary.
 - The CLI reporter also prints each event to stdout in the same format the console shows, so
   `jobbot run` in a terminal and the dashboard read the same.
 - `trigger`: the server passes `dashboard`; the CLI passes `cli`, or `schedule` when the environment
   variable `JOBBOT_TRIGGER=schedule` is set. `jobbot schedule` adds that variable to the launchd plist
   and the printed crontab line.
-- Retention: on starting a run, delete runs that finished more than 90 days ago (their events cascade).
+- Retention: on starting a run, delete runs that finished (or, if interrupted, started) more than 90 days ago (their events cascade).
   At most 2,000 events per run; past that, one `warn` event says the rest were dropped.
 - `last_run.json` is no longer written or read. `notify.brief()` and the channels (brief file, macOS
   notification, command) keep working from the run's lines.
@@ -273,7 +278,7 @@ Backend (pytest, with `tests/fakes.py`):
 
 - Each stage emits the expected `stage_start`, `item` and `stage_end` events with a recording reporter.
 - `runner.run` emits around a failing stage and continues.
-- The database reporter writes `runs` and `run_events`; retention deletes old runs; the event cap holds;
+- The database reporter writes `runs` and `run_log`; retention deletes old runs; the event cap holds;
   an unfinished run reads as interrupted.
 - CLI `run` prints events and records a run with `trigger` cli or schedule.
 - `/api/runs`, `/api/runs/{id}`, `/api/task` with events.
@@ -286,7 +291,7 @@ decision waiting.
 
 ## 7. Delivery
 
-1. **Run log** — `progress.py`, the stage calls, `runs`/`run_events`, CLI output and trigger, `/api/runs`,
+1. **Run log** — `progress.py`, the stage calls, `runs`/`run_log`, CLI output and trigger, `/api/runs`,
    the console with history, the Run menu (in today's header, which PR 2 then rewrites); remove the Run
    panel and Brief (page and `/api/brief`). Live table refresh and row marks come here too, since they
    read the run's events.
