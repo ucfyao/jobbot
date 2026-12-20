@@ -34,22 +34,47 @@ interface Props {
   onOpenJob: (id: number) => void
   onChange: () => void
   onError: (message: string) => void
+  refreshKey: number // changes when the page refreshes, so runs made elsewhere (CLI, schedule) show up
 }
 
 /** Docked under the page: the latest run in one line, or its log and the history of runs. */
-export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onError }: Props) {
+export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onError, refreshKey }: Props) {
   const [runs, setRuns] = useState<RunSummary[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   const [detail, setDetail] = useState<RunDetail | null>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const [follow, setFollow] = useState(true)
+  const [more, setMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const wasOpen = useRef(open)
   const live = task?.running ? task.run_id : null
   const finished = task?.finished_at ?? ''
 
-  // The history: on opening and whenever a task starts or ends.
+  // The history: on opening, whenever a task starts or ends, and when the page refreshes. Not on closing.
   useEffect(() => {
-    getRuns().then(setRuns).catch((e) => onError(errorText(e)))
-  }, [open, live, finished]) // eslint-disable-line react-hooks/exhaustive-deps
+    const closing = wasOpen.current && !open
+    wasOpen.current = open
+    if (closing) return
+    getRuns()
+      .then((page) => {
+        setRuns(page)
+        setMore(page.length === 50)
+      })
+      .catch((e) => onError(errorText(e)))
+  }, [open, live, finished, refreshKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function loadMore() {
+    const last = runs.at(-1)
+    if (!last) return
+    setLoadingMore(true)
+    getRuns(last.id)
+      .then((page) => {
+        setRuns((r) => [...r, ...page])
+        setMore(page.length === 50)
+      })
+      .catch((e) => onError(errorText(e)))
+      .finally(() => setLoadingMore(false))
+  }
 
   // A new dashboard run takes the selection; otherwise the newest run is shown.
   useEffect(() => {
@@ -62,12 +87,25 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
       setDetail(null)
       return
     }
-    getRun(shown).then(setDetail).catch((e) => onError(errorText(e)))
+    let stale = false
+    getRun(shown)
+      .then((d) => {
+        if (!stale) setDetail(d)
+      })
+      .catch((e) => {
+        if (!stale) onError(errorText(e))
+      })
+    return () => {
+      stale = true
+    }
   }, [open, shown, live, finished]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const isLive = shown !== null && shown === task?.run_id
-  const events = isLive ? (task?.events ?? []) : (detail?.events ?? [])
-  const stages = isLive ? (task?.stages ?? []) : (detail?.stages ?? [])
+  const isLive = shown !== null && shown === live
+  const stored = detail?.id === shown ? detail : null
+  // A run that just finished is shown from the task until its stored log (all events) has loaded.
+  const fromTask = isLive || (stored === null && shown !== null && shown === task?.run_id)
+  const events = fromTask ? (task?.events ?? []) : (stored?.events ?? [])
+  const stages = fromTask ? (task?.stages ?? []) : (stored?.stages ?? [])
 
   useEffect(() => {
     const el = logRef.current
@@ -83,6 +121,7 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
         type="button"
         onClick={() => onOpenChange(!open)}
         aria-expanded={open}
+        aria-controls="run-console-panel"
         className="flex w-full items-center gap-3 px-4 py-2 text-left text-xs hover:bg-zinc-900 lg:px-6"
       >
         <TerminalIcon className="size-3.5 shrink-0 text-zinc-500" />
@@ -108,13 +147,14 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
       </button>
 
       {open && (
-        <div className="grid h-[40vh] min-h-48 grid-cols-1 border-t border-zinc-800 md:grid-cols-[15rem_1fr]">
+        <div id="run-console-panel" className="grid h-[40vh] min-h-48 grid-cols-1 border-t border-zinc-800 md:grid-cols-[15rem_1fr]">
           <ol className="hidden overflow-y-auto border-r border-zinc-800 text-xs md:block">
             {runs.map((run) => (
               <li key={run.id}>
                 <button
                   type="button"
                   onClick={() => setSelected(run.id)}
+                  aria-current={run.id === shown ? 'true' : undefined}
                   className={cn('w-full px-3 py-2 text-left hover:bg-zinc-900', run.id === shown && 'bg-zinc-900')}
                 >
                   <div className="flex gap-1.5">
@@ -128,12 +168,13 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
                 </button>
               </li>
             ))}
-            {runs.length === 50 && (
+            {more && (
               <li>
                 <button
                   type="button"
-                  className="w-full px-3 py-2 text-left text-zinc-500 hover:text-zinc-200"
-                  onClick={() => getRuns(runs.at(-1)!.id).then((more) => setRuns((r) => [...r, ...more]))}
+                  disabled={loadingMore}
+                  className="w-full px-3 py-2 text-left text-zinc-500 hover:text-zinc-200 disabled:opacity-50"
+                  onClick={loadMore}
                 >
                   Older runs…
                 </button>
@@ -141,7 +182,7 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
             )}
           </ol>
           <div className="flex min-h-0 flex-col">
-            {isLive && decisions.length > 0 && (
+            {task?.running && decisions.length > 0 && (
               <div className="space-y-2 border-b border-zinc-800 bg-background p-3 text-foreground">
                 {decisions.map((d) => (
                   <DecisionCard
@@ -173,9 +214,8 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
                   ⟳ {task.current.stage} {task.current.label}: {task.current.text}…
                 </div>
               )}
-              {!isLive && detail?.error && <div className="text-red-400">✗ {detail.error}</div>}
-              {isLive && task?.error && <div className="text-red-400">✗ {task.error}</div>}
-              {events.length === 0 && !task?.current && <div className="text-zinc-600">Nothing logged.</div>}
+              {fromTask ? task?.error && <div className="text-red-400">✗ {task.error}</div> : stored?.error && <div className="text-red-400">✗ {stored.error}</div>}
+              {events.length === 0 && !(isLive && task?.current) && <div className="text-zinc-600">Nothing logged.</div>}
             </div>
           </div>
         </div>

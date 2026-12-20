@@ -80,7 +80,9 @@ export default function App() {
     loadOpen()
   }, [loadOpen])
 
+  const [refreshKey, setRefreshKey] = useState(0)
   const refreshAll = useCallback(() => {
+    setRefreshKey((k) => k + 1)
     overview.refresh()
     setup.refresh()
     mail.refresh()
@@ -341,6 +343,7 @@ export default function App() {
           }}
           onChange={refreshAll}
           onError={(m) => toast.error(m)}
+          refreshKey={refreshKey}
         />
       </SidebarInset>
       <JobSheet

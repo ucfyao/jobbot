@@ -102,12 +102,12 @@ class Task:
         return state
 
     def finish(self, error: str | None = None) -> None:
+        if self.log is not None:
+            self.log.finish(error=error)  # stored first: /api/runs must not see a finished task as running
         with self._lock:
             self.state.running = False
             self.state.error = error
             self.state.finished_at = datetime.now(UTC)
-        if self.log is not None:
-            self.log.finish(error=error)
 
 
 class Tasks:

@@ -27,9 +27,11 @@ export function RunMenu({ task, overview, mailConnected, onStarted, onShowConsol
   const [stagesOpen, setStagesOpen] = useState(false)
   const [applyOpen, setApplyOpen] = useState(false)
   const [stages, setStages] = useState<string[]>(DEFAULT_STAGES)
-  const [limit, setLimit] = useState(5)
+  const [limit, setLimit] = useState('5')
   const waiting = task?.decisions.length ?? 0
   const ready = overview?.by_status.ready ?? 0
+
+  const applyLimit = () => Math.min(50, Math.max(1, Math.trunc(Number(limit)) || 1))
 
   async function go(start: () => Promise<unknown>) {
     try {
@@ -75,7 +77,7 @@ export function RunMenu({ task, overview, mailConnected, onStarted, onShowConsol
           <DropdownMenuItem onSelect={() => setStagesOpen(true)}>Run stages…</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{ready} ready to apply</DropdownMenuLabel>
-          <DropdownMenuItem disabled={ready === 0} onSelect={() => go(() => startApply(true, limit))}>
+          <DropdownMenuItem disabled={ready === 0} onSelect={() => go(() => startApply(true, applyLimit()))}>
             Dry run: fill the forms, send nothing
           </DropdownMenuItem>
           <DropdownMenuItem disabled={ready === 0} onSelect={() => setApplyOpen(true)}>
@@ -145,7 +147,7 @@ export function RunMenu({ task, overview, mailConnected, onStarted, onShowConsol
               max={50}
               className="h-8 w-20"
               value={limit}
-              onChange={(e) => setLimit(Math.min(50, Math.max(1, Number(e.target.value) || 1)))}
+              onChange={(e) => setLimit(e.target.value)}
             />
             applications
           </Label>
@@ -156,7 +158,7 @@ export function RunMenu({ task, overview, mailConnected, onStarted, onShowConsol
             <Button
               onClick={() => {
                 setApplyOpen(false)
-                go(() => startApply(false, limit))
+                go(() => startApply(false, applyLimit()))
               }}
             >
               Start

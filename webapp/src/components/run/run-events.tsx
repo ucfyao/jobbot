@@ -58,7 +58,7 @@ export function EventLine({ event, stages, onOpen }: { event: RunEvent; stages: 
             ) : (
               <span className="text-zinc-200">{event.label}</span>
             ))}
-          {event.label && ': '}
+          {event.label && ':'}{' '}
           {text}
         </span>
       </div>
