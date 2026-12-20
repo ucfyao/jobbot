@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { getJob, getJobs, getMail, getSetup, getStatus, getTask, recordOutcome, review } from '@/api/client'
+import { getJob, getJobs, getMail, getSetup, getStatus, getTask, recordOutcome, review, saveDescription, startRun } from '@/api/client'
 import type { SetupId } from '@/api/types'
 import type { JobDetail, Outcome } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
@@ -164,6 +164,19 @@ export default function App() {
     refreshAll()
   }
 
+  async function describe(id: number, text: string) {
+    try {
+      await saveDescription(id, text)
+      toast.success('Description saved', {
+        description: 'It is scored on the next run.',
+        action: { label: 'Score now', onClick: () => startRun(['score']).catch((error) => toast.error(errorText(error))) },
+      })
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+    refreshAll()
+  }
+
   async function outcome(id: number, value: Outcome, note: string) {
     try {
       await recordOutcome(id, value, note)
@@ -235,16 +248,19 @@ export default function App() {
         onClose={() => setOpenId(null)}
         onReview={reviewOpen}
         onOutcome={(value, note) => open && outcome(open.application_id, value, note)}
+        onDescription={(text) => (open ? describe(open.application_id, text) : Promise.resolve())}
       />
       <AddJobDialog
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdded={(id) => {
-          refreshAll()
           if (id !== null) {
+            // A new job is not scored yet, so the usual filters would hide it from the list.
+            changeFilters({ status: [], platform: [], minScore: null, search: '' })
             setPage('jobs')
             setOpenId(id)
           }
+          refreshAll()
         }}
       />
       <TaskSheet open={taskOpen} onOpenChange={setTaskOpen} task={task.data} onChange={refreshAll} onError={(m) => toast.error(m)} />

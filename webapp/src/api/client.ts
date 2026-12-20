@@ -65,6 +65,8 @@ export const coverUrl = (id: number) => `/api/applications/${id}/cover`
 export const review = (ids: number[], decision: 'ready' | 'skip') =>
   post<Moved[]>('/api/review', { application_ids: ids, decision })
 
+export const saveDescription = (id: number, text: string) => post<Moved>(`/api/jobs/${id}/description`, { text }, 'PUT')
+
 export const recordOutcome = (id: number, outcome: Outcome, note = '') =>
   post<Moved>(`/api/applications/${id}/outcome`, { outcome, note })
 

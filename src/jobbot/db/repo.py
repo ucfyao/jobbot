@@ -145,6 +145,15 @@ def mark_enriched(
     )
 
 
+def set_description(conn: sqlite3.Connection, job_id: int, description: str) -> bool:
+    """A description pasted for a job jobbot could not read. Never replaces one it has."""
+    done = conn.execute(
+        "UPDATE jobs SET description = ? WHERE id = ? AND COALESCE(TRIM(description), '') = ''",
+        (description, job_id),
+    )
+    return done.rowcount == 1
+
+
 def set_apply_target(conn: sqlite3.Connection, job_id: int, apply_url: str, ats: Ats) -> None:
     """Where the job is applied to, once known (e.g. the employer link behind LinkedIn's Apply button)."""
     conn.execute("UPDATE jobs SET apply_url = ?, ats = ? WHERE id = ?", (apply_url, ats, job_id))
