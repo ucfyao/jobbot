@@ -13,6 +13,7 @@ from jobbot.facts.resume import Entry, SkillRow, TailoredResume, assemble_resume
 from jobbot.facts.validate import sanitize_text, validate_cover_letter, validate_resume
 from jobbot.llm.cache import Cache
 from jobbot.llm.client import LLM
+from jobbot.pipeline import progress
 from jobbot.pipeline.cover import cover, normalize_cover
 from jobbot.pipeline.draft import (
     EDITED,
@@ -475,3 +476,41 @@ def test_tools_added_for_the_job_are_found() -> None:
 
     cv = "TECHNICAL SKILLS\nCloud: AWS (EC2, Lambda), Docker\nLanguages: Python\n\nEXPERIENCE\nPython at Acme"
     assert learnable_tools(cv, "Used AWS EC2, Docker and Python at Acme") == ["Lambda"]
+
+
+async def test_score_reports_each_result_and_why_it_was_gated(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    add_job(conn, "Backend Engineer", "Good Co")
+    add_job(conn, "Sales Lead", "Weak Co")
+    add_job(conn, "Engineer", "Shady Co")
+    replies = [
+        "MATCH: 90|fit\nMASTER: java\nLEGIT: suspicious|contradictions",
+        "MATCH: 20|sales role\nMASTER: fullstack\nLEGIT: caution|thin",
+        "MATCH: 85|strong fit\nMASTER: fullstack\nLEGIT: likely-real|clear stack",
+    ]
+    llm, _ = make_llm(conn, tmp_path, replies)
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await score(conn, llm, MATERIAL, GateSettings(match_threshold=70))
+    done = {e.label: (e.result, e.text) for e in seen if e.kind == "item" and e.result != "busy"}
+    assert done["Good Co · Backend Engineer"] == ("ok", "85 → draft")
+    assert done["Weak Co · Sales Lead"] == ("skip", "20: gated, score below 70")
+    assert done["Shady Co · Engineer"] == ("skip", "90: gated, high ghost risk")
+    assert seen[0].total == 3 and any(e.result == "busy" for e in seen)
+
+
+async def test_draft_and_cover_report_each_application(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    app_id = scored(conn)
+    llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), "VERDICT: PASS"])
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await draft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", render=pdf_stub)
+    items = [(e.result, e.application_id) for e in seen if e.kind == "item" and e.result != "busy"]
+    assert items == [("ok", app_id)]
+    repo.transition(conn, app_id, Status.READY, actor=Actor.HUMAN)
+    llm, _ = make_llm(conn, tmp_path, ["Dear team,\n\nI built billing.\n\nKind regards,\nAlex"])
+    seen.clear()
+    with progress.reporting(seen.append):
+        await cover(conn, llm, MATERIAL, DraftSettings(), render=pdf_stub)
+    [written] = [e for e in seen if e.kind == "item" and e.result != "busy"]
+    assert (written.stage, written.application_id) == ("cover", app_id)
+    assert written.result in ("ok", "warn") and written.text.startswith("written")  # warn: the check flagged it

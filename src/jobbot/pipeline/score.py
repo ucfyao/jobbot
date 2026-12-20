@@ -18,6 +18,7 @@ from jobbot.llm import prompts
 from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
+from jobbot.pipeline import progress
 from jobbot.settings import GateSettings
 
 log = logging.getLogger(__name__)
@@ -106,10 +107,14 @@ async def score(
     report = ScoreReport()
     version = prompts.load("score").version
     provider_name = llm.route(STAGE)[0].name
-    for app in repo.pending(conn, repo.Stage.SCORE, limit):
+    apps = repo.pending(conn, repo.Stage.SCORE, limit)
+    progress.expect(STAGE, len(apps))
+    for app in apps:
         job = repo.get_job(conn, app.job_id)
         if job is None:
             continue
+        label = progress.job_label(job.company, job.title)
+        progress.item(STAGE, "busy", "scoring", application_id=app.id, label=label)
         try:
             reply = await llm.complete_text(STAGE, prompt_for(job, material, gate.baseline_master))
         except (UsageLimitError, QuotaExceeded) as error:
@@ -117,6 +122,7 @@ async def score(
             break
         except ProviderError as error:
             report.errors.append(f"{job.company} — {job.title}: {error}")
+            progress.item(STAGE, "error", str(error), application_id=app.id, label=label)
             continue
         assessment = parse_assessment(reply, list(material.masters))
         repo.add_evaluation(
@@ -136,7 +142,14 @@ async def score(
             repo.transition(conn, app.id, Status.GATED_OUT, actor=Actor.SYSTEM, note=assessment.reason)
             repo.mark_company(conn, job.company, "gated_out")
             report.gated_out += 1
+            why = (
+                f"score below {gate.match_threshold}"
+                if assessment.score < gate.match_threshold
+                else "high ghost risk"
+            )
+            progress.item(STAGE, "skip", f"{assessment.score}: gated, {why}", application_id=app.id, label=label)
         else:
             report.scored += 1
+            progress.item(STAGE, "ok", f"{assessment.score} → draft", application_id=app.id, label=label)
     report.waiting = repo.count_pending(conn, repo.Stage.SCORE)
     return report
