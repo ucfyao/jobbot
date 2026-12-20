@@ -46,13 +46,13 @@ work and leaves the decisions to you:
 | **Tailor** | Rewrites the chosen master for the job, checks it for fabrication, and prints a clean PDF. Writes a cover letter for each application you approve |
 | **Apply** | LinkedIn Easy Apply, email applications, and any other ATS form through a browser agent that drives a real Chrome. Standard answers come from your `answers.yaml`. Closed postings are skipped before anything is filled |
 | **Track** | Reads replies from Gmail (read-only) and moves applications to received, interview, offer or rejected. Sure answers apply at once and can be undone; the rest wait for you. Marks silent applications ghosted and lists follow-ups |
-| **Dashboard** | Reviews with keyboard shortcuts, runs and applies with live logs, an Emails inbox, stats by platform, ATS and score band, and settings forms plus an editor for every config file |
+| **Dashboard** | One page for your applications (to review, ready, needs you, sent, all) with keyboard shortcuts, a live run log with the history of every run, stats by platform, ATS and score band, and settings forms plus an editor for every config file |
 | **Schedule** | A daily run through launchd (or cron) that finds, scores and tailors, reads email, and leaves you a brief |
 | **Claude Code skills** | Lets you drive it in plain words: "what's new today", "mark 12 ready", "fix my profile from this old CV" |
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/applications.png" alt="The applications list with status cards"></td>
+<td width="50%"><img src="docs/images/applications.png" alt="The applications page: segments for what to review, what is ready, what needs you and what was sent"></td>
 <td width="50%"><img src="docs/images/run.png" alt="The run log: each stage and job as it happens, and the history of runs"></td>
 </tr>
 <tr>
@@ -220,8 +220,10 @@ Once connected, every `track` stage looks for new recruiting email over the last
 each email to an application. The search terms cover the common ATS, plus SEEK, Indeed and LinkedIn.
 
 - If the model is at least 95% sure (`mail.auto_confidence`), the status changes at once, and the
-  email is recorded in the application's history. You can **undo** it on the Emails page.
-- Anything less waits on the **Emails** page, with the model's guess, for you to confirm or dismiss.
+  email is recorded in the application's history. You can **undo** it from Applications → *Sent* →
+  **Emails**.
+- Anything less waits for you to confirm or dismiss, with the model's guess: Applications → *Sent*
+  shows "N emails to confirm".
 
 ### 7. The daily run (optional)
 
@@ -254,12 +256,12 @@ After upgrading jobbot, run `jobbot schedule install` again so the launch agent 
    - Tick **Send after I confirm** to send for real. Each form then waits for you, with a screenshot
      of the filled page.
    - Forms jobbot could not finish appear under **Needs you**, with the reason.
-4. **Track** on the **Emails** page: confirm what jobbot was not sure about. Record anything else on
-   the application (replied, interview, rejected, offer), or with `jobbot track`.
-   - The **Interviews** page shows every sent application in lanes: Applied, Replied, Screening,
-     Assessment, Interviews, Final round, Offer and Closed. Move a card with its arrow as it progresses.
+4. **Track** under Applications → *Sent*. Sent applications are grouped by where they stand: In
+   interviews, Offer, Replied, Waiting and Closed. Change a row's stage as it progresses (Screening,
+   Assessment, Interviews, Final round…), or record replies with `jobbot track`.
+   - With Gmail connected, "N emails to confirm" above the list opens what jobbot was not sure about.
    - Each application has **notes** for calls, interview questions and salary talks. The latest shows
-     on its card.
+     on its row.
 5. **Stats** show which platforms, ATS and score bands lead to answers and interviews, so you can
    tune your searches and threshold.
 
