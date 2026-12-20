@@ -1,5 +1,5 @@
 ---
-version: 1
+version: 2
 ---
 ORIGINAL RESUME:
 $resume
@@ -13,5 +13,6 @@ LOCATION: $location
 
 DESCRIPTION:
 $description
+$requests
 
 Return the JSON:

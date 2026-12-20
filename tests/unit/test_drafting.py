@@ -14,7 +14,7 @@ from jobbot.facts.validate import sanitize_text, validate_cover_letter, validate
 from jobbot.llm.cache import Cache
 from jobbot.llm.client import LLM
 from jobbot.pipeline.cover import cover, normalize_cover
-from jobbot.pipeline.draft import draft, parse_judgement, tailor_prompt
+from jobbot.pipeline.draft import EDITED, NotEditable, draft, edit_cv, parse_judgement, redraft, tailor_prompt
 from jobbot.pipeline.score import parse_assessment, score
 from jobbot.render.pdf import build_resume_html, parse_entries, parse_resume
 from jobbot.settings import DraftSettings, GateSettings, Settings
@@ -322,6 +322,63 @@ async def test_lenient_mode_skips_the_judge(conn: sqlite3.Connection, tmp_path: 
 
 
 # ── cover ────────────────────────────────────────────────────────────────────
+
+
+async def test_an_edited_cv_is_saved_printed_again_and_noted(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    app_id = scored(conn)
+    llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), "VERDICT: PASS\nISSUES: Minor stretch."])
+    await draft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", render=pdf_stub)
+    text = "Alex Example\nBackend Engineer\n\nSUMMARY\nBackend engineer, in my own words."
+    await edit_cv(conn, app_id, text + "\n\n", render=pdf_stub)
+    await edit_cv(conn, app_id, text, render=pdf_stub)
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.status == Status.DRAFTED
+    assert (Path(str(app.cv_path)).parent / "cv.txt").read_text() == text
+    assert "in my own words" in Path(str(app.cv_path)).read_text()  # the HTML handed to the printer
+    assert app.risk_flags == ["judge: Minor stretch.", EDITED]  # the checks ran on the old text; said once
+    assert [e.note for e in repo.events_for(conn, app_id)][-2:] == ["CV edited by you", "CV edited by you"]
+
+    with pytest.raises(NotEditable, match="empty"):
+        await edit_cv(conn, app_id, "  \n", render=pdf_stub)
+    other = add_job(conn, "Data Engineer", "Other Co")
+    with pytest.raises(NotEditable, match="discovered"):
+        await edit_cv(conn, other, text, render=pdf_stub)
+
+
+async def test_a_redraft_uses_the_chosen_master_and_the_request(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    app_id = scored(conn)
+    llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), "VERDICT: PASS"])
+    await draft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", render=pdf_stub)
+    repo.transition(conn, app_id, Status.READY, actor=Actor.HUMAN)
+    repo.update_application(conn, app_id, cover_path=tmp_path / "cover.pdf", risk_flags=["cover: has [TODO]"])
+
+    llm, claude = make_llm(conn, tmp_path, [resume(summary="Shorter.").model_dump(), "VERDICT: PASS"])
+    request = "Leave out the payments line."
+    await redraft(
+        conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", app_id, "java", request, render=pdf_stub
+    )
+    assert "Java work at Other Co" in claude.calls[0].prompt and request in claude.calls[0].prompt
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.status == Status.DRAFTED  # back to review, with a new cover letter later
+    assert app.cover_path is None and app.risk_flags == []
+    assert "Shorter." in (Path(str(app.cv_path)).parent / "cv.txt").read_text()
+    assert json.loads((Path(str(app.cv_path)).parent / "tailor.json").read_text())["master"] == "java"
+    assert repo.events_for(conn, app_id)[-1].note == f"redrafted from java: approved; asked: {request}"
+
+    llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), "VERDICT: PASS"])
+    await redraft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", app_id, None, "", render=pdf_stub)
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.status == Status.DRAFTED  # a draft stays a draft
+    assert repo.events_for(conn, app_id)[-1].note == "redrafted from java: approved"  # its last master
+
+    with pytest.raises(NotEditable, match="no master"):
+        await redraft(
+            conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", app_id, "rust", "", render=pdf_stub
+        )
 
 
 def test_cover_is_cut_to_greeting_body_and_sign_off() -> None:

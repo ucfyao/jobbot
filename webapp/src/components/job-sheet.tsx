@@ -2,9 +2,10 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon, ExternalLinkIcon, FileTextIc
 import { useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { coverUrl, cvUrl } from '@/api/client'
+import { coverUrl } from '@/api/client'
 import type { JobDetail, Note, Outcome, Status } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
+import { CvTab } from '@/components/cv-tab'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -58,9 +59,12 @@ interface Props {
   onDescription: (text: string) => Promise<void>
   onAddNote: (text: string) => Promise<boolean>
   onDeleteNote: (noteId: number) => void
+  onSaveCv: (text: string) => Promise<boolean>
+  onRedraft: (master: string, requests: string) => Promise<boolean>
+  busy: boolean
 }
 
-export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onOutcome, onDescription, onAddNote, onDeleteNote }: Props) {
+export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onOutcome, onDescription, onAddNote, onDeleteNote, onSaveCv, onRedraft, busy }: Props) {
   const [note, setNote] = useState('')
   const [tab, setTab] = useState('overview')
   const outcomes = job ? (OUTCOMES[job.status] ?? []) : []
@@ -246,18 +250,7 @@ export function JobSheet({ job, position, onPrev, onNext, onClose, onReview, onO
             </TabsContent>
 
             <TabsContent value="cv" className="flex min-h-0 flex-1 flex-col">
-              {job.has_cv && (
-                <>
-                  <iframe title="Tailored CV" src={`${cvUrl(job.application_id)}#view=FitH&navpanes=0`} className="min-h-0 w-full flex-1 border-0 bg-muted" />
-                  <div className="flex justify-end border-t px-6 py-2">
-                    <Button variant="ghost" size="sm" asChild>
-                      <a href={cvUrl(job.application_id)} target="_blank" rel="noreferrer">
-                        Open in a new tab <ExternalLinkIcon />
-                      </a>
-                    </Button>
-                  </div>
-                </>
-              )}
+              {job.has_cv && <CvTab key={job.application_id} job={job} busy={busy} onSave={onSaveCv} onRedraft={onRedraft} />}
             </TabsContent>
 
             <TabsContent value="cover" className="min-h-0 flex-1">

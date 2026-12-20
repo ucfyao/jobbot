@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from jobbot.db import repo
-from jobbot.domain.models import Actor, Job, Status
+from jobbot.domain.models import Actor, Application, Job, Status
 from jobbot.facts.profile import Material
 from jobbot.facts.resume import TailoredResume, assemble_resume_text
 from jobbot.facts.validate import BANNED_WORDS, validate_resume
@@ -35,6 +35,14 @@ STAGE = "draft"
 JUDGE_STAGE = "judge"
 
 PdfRenderer = Callable[[str, Path], Awaitable[Path]]
+
+# A CV can be changed by hand while it waits to be sent; once a form is being filled it is fixed.
+EDITABLE = frozenset({Status.DRAFTED, Status.READY, Status.NEEDS_MANUAL, Status.BLOCKED})
+EDITED = "edited by you: the checks above ran on the CV before your edit"
+
+
+class NotEditable(ValueError):
+    """The CV cannot be changed or redrafted now, and why."""
 
 
 @dataclass
@@ -131,9 +139,17 @@ async def judge(llm: LLM, material: Material, original: str, tailored: str, titl
     return parse_judgement(await llm.complete_text(JUDGE_STAGE, prompt))
 
 
-async def tailor_resume(llm: LLM, material: Material, master: str, job: Job, cfg: DraftSettings) -> Tailored:
+async def tailor_resume(
+    llm: LLM, material: Material, master: str, job: Job, cfg: DraftSettings, requests: str = ""
+) -> Tailored:
+    """Tailor `master` to `job`. `requests` is what the person asked of this version, if anything."""
     resume = material.masters[master]
-    user = prompts.load("tailor_input").render(resume=resume, **job_text(job))
+    asked = (
+        f"\nTHE CANDIDATE ASKS THIS OF THIS VERSION (follow it within the rules above):\n{requests.strip()}\n"
+        if requests.strip()
+        else ""
+    )
+    user = prompts.load("tailor_input").render(resume=resume, requests=asked, **job_text(job))
     avoid: list[str] = []
     result = Tailored(text="", status="exhausted_retries", attempts=0)
     for attempt in range(cfg.max_retries + 1):
@@ -208,21 +224,103 @@ async def draft(
                 f"{job.company} — {job.title}: no usable CV after {tailored.attempts} attempts"
             )
             continue
-        folder = output / str(job.id)
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "cv.txt").write_text(tailored.text, encoding="utf-8")
-        report_data = {
-            "master": master,
-            "status": tailored.status,
-            "attempts": tailored.attempts,
-            "errors": tailored.errors,
-            "warnings": tailored.warnings,
-            "judge": tailored.judge,
-        }
-        (folder / "tailor.json").write_text(json.dumps(report_data, indent=2), encoding="utf-8")
-        cv_pdf = await to_pdf(build_resume_html(parse_resume(tailored.text)), folder / "cv.pdf")
-        repo.update_application(conn, app.id, cv_path=cv_pdf, risk_flags=tailored.risk_flags)
+        await _save(conn, app.id, output / str(job.id), master, tailored, to_pdf)
         repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM, note=f"{master}: {tailored.status}")
         report.drafted += 1
         report.flagged += bool(tailored.risk_flags)
     return report
+
+
+async def _save(
+    conn: sqlite3.Connection, app_id: int, folder: Path, master: str, tailored: Tailored, to_pdf: PdfRenderer
+) -> None:
+    """Write cv.txt, tailor.json and cv.pdf, and put the CV and its flags on the application."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "cv.txt").write_text(tailored.text, encoding="utf-8")
+    report_data = {
+        "master": master,
+        "status": tailored.status,
+        "attempts": tailored.attempts,
+        "errors": tailored.errors,
+        "warnings": tailored.warnings,
+        "judge": tailored.judge,
+    }
+    (folder / "tailor.json").write_text(json.dumps(report_data, indent=2), encoding="utf-8")
+    cv_pdf = await to_pdf(build_resume_html(parse_resume(tailored.text)), folder / "cv.pdf")
+    repo.update_application(conn, app_id, cv_path=cv_pdf, risk_flags=tailored.risk_flags)
+
+
+def editable(conn: sqlite3.Connection, app_id: int, *, redraft: bool = False) -> tuple[Application, Path]:
+    """The application and its CV folder, if its CV may be edited (or redrafted) now."""
+    app = repo.get_application(conn, app_id)
+    if app is None:
+        raise KeyError(app_id)
+    if app.status not in EDITABLE or (redraft and app.status not in (Status.DRAFTED, Status.READY)):
+        raise NotEditable(
+            f"the CV of a {app.status} application cannot be {'redrafted' if redraft else 'changed'}"
+        )
+    if app.cv_path is None:
+        raise NotEditable("there is no CV yet")
+    return app, Path(app.cv_path).parent
+
+
+async def edit_cv(
+    conn: sqlite3.Connection, app_id: int, text: str, *, render: PdfRenderer | None = None
+) -> None:
+    """Save the person's own version of the CV text and print it again. No model call: the checks are not
+    run again, so a CV that had flags says it was edited after them."""
+    app, folder = editable(conn, app_id)
+    text = text.strip()
+    if not text:
+        raise NotEditable("the CV is empty")
+    (folder / "cv.txt").write_text(text, encoding="utf-8")
+    cv_pdf = await (render or render_pdf)(build_resume_html(parse_resume(text)), folder / "cv.pdf")
+    flags = app.risk_flags
+    if flags and EDITED not in flags:
+        flags = [*flags, EDITED]
+    repo.update_application(conn, app_id, cv_path=cv_pdf, risk_flags=flags)
+    repo.log_event(conn, app_id, "CV edited by you", actor=Actor.HUMAN)
+
+
+def last_master(folder: Path) -> str | None:
+    try:
+        return json.loads((folder / "tailor.json").read_text(encoding="utf-8")).get("master")
+    except (OSError, ValueError):
+        return None
+
+
+async def redraft(
+    conn: sqlite3.Connection,
+    llm: LLM,
+    material: Material,
+    cfg: DraftSettings,
+    output: Path,
+    app_id: int,
+    master: str | None,
+    requests: str,
+    *,
+    render: PdfRenderer | None = None,
+) -> Tailored:
+    """Tailor the CV again, from `master` (default: the one it came from) and with the person's requests.
+
+    A ready application goes back to review and loses its cover letter, which was written for the old CV:
+    the next Ready writes a new one. Model errors are raised for the caller to report."""
+    app, folder = editable(conn, app_id, redraft=True)
+    master = master or last_master(folder) or next(iter(material.masters))
+    if master not in material.masters:
+        raise NotEditable(f"no master CV called {master!r}")
+    job = repo.get_job(conn, app.job_id)
+    assert job is not None
+    tailored = await tailor_resume(llm, material, master, job, cfg, requests)
+    if not tailored.text:
+        raise NotEditable(f"no usable CV after {tailored.attempts} attempts: {'; '.join(tailored.errors)}")
+    await _save(conn, app_id, folder, master, tailored, render or render_pdf)
+    note = f"redrafted from {master}: {tailored.status}" + (
+        f"; asked: {requests.strip()}" if requests.strip() else ""
+    )
+    if app.status == Status.READY:
+        repo.update_application(conn, app_id, cover_path=None)
+        repo.transition(conn, app_id, Status.DRAFTED, actor=Actor.HUMAN, note=note)
+    else:
+        repo.log_event(conn, app_id, note, actor=Actor.HUMAN)
+    return tailored
