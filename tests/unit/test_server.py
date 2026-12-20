@@ -314,8 +314,10 @@ def test_news_is_recorded(client: TestClient, db) -> None:  # noqa: ANN001
         == "interview"
     )
     stats = client.get("/api/stats").json()
-    assert stats["total"] == {"key": "all", "sent": 1, "answered": 1, "interviews": 1}
-    assert stats["by"]["platform"][0]["key"] == "linkedin"
+    counts = {step["key"]: step["count"] for step in stats["funnel"]}
+    assert (counts["sent"], counts["answered"], counts["interview"]) == (1, 1, 1)
+    assert stats["by"]["source"][0]["key"] == "linkedin" and len(stats["weekly"]) == 12
+    assert client.get("/api/stats?days=7").json()["days"] == 7
 
 
 def test_a_run_from_the_dashboard_is_kept_in_the_history(client: TestClient, tmp_path: Path) -> None:

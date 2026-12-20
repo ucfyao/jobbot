@@ -215,17 +215,43 @@ export interface TaskState {
   current: RunEvent | null
 }
 
-export interface Rate {
+export interface StatsReason {
+  text: string
+  count: number
+  waiting: boolean // still in progress, not lost
+}
+
+export interface FunnelStep {
+  key: 'found' | 'passed' | 'drafted' | 'approved' | 'sent' | 'answered' | 'interview' | 'offer'
+  label: string
+  count: number
+  reasons: StatsReason[] // why applications at the step before stopped there; top 3, then "other"
+}
+
+export interface WeekCount {
+  week: string // the Monday the ISO week starts
+  found: number
+  drafted: number
+  sent: number
+  answered: number
+}
+
+export interface BreakdownRow {
   key: string
+  found: number
+  passed: number
   sent: number
   answered: number
   interviews: number
 }
 
+export type Dimension = 'source' | 'ats' | 'score' | 'master' | 'location' | 'work_mode' | 'query'
+
 export interface StatsView {
-  funnel: Partial<Record<Status, number>>
-  total: Rate
-  by: Record<string, Rate[]>
+  days: number | null // jobs found in the last N days; null for all time
+  funnel: FunnelStep[]
+  weekly: WeekCount[] // the last 12 ISO weeks, oldest first; ignores the range
+  by: Record<Dimension, BreakdownRow[]>
 }
 
 export interface JobQuery {

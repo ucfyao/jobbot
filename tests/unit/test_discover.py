@@ -60,6 +60,7 @@ async def test_stores_new_jobs_and_merges_duplicates_across_sources(conn: sqlite
     the_job = repo.get_job(conn, stored[0].job_id)
     assert the_job is not None and the_job.platform == Platform.LINKEDIN  # the first source's record is kept
     assert len(repo.job_sources(conn, the_job.id)) == 2
+    assert {row["query"] for row in repo.job_sources(conn, the_job.id)} == {"engineer"}
 
 
 async def test_exclusions_locations_and_known_companies_are_not_stored(conn: sqlite3.Connection) -> None:

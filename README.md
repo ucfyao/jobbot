@@ -46,7 +46,7 @@ work and leaves the decisions to you:
 | **Tailor** | Rewrites the chosen master for the job, checks it for fabrication, and prints a clean PDF. Writes a cover letter for each application you approve |
 | **Apply** | LinkedIn Easy Apply, email applications, and any other ATS form through a browser agent that drives a real Chrome. Standard answers come from your `answers.yaml`. Closed postings are skipped before anything is filled |
 | **Track** | Reads replies from Gmail (read-only) and moves applications to received, interview, offer or rejected. Sure answers apply at once and can be undone; the rest wait for you. Marks silent applications ghosted and lists follow-ups |
-| **Dashboard** | One page for your applications (to review, ready, needs you, sent, all) with keyboard shortcuts, a live run log with the history of every run, stats by platform, ATS and score band, and settings forms plus an editor for every config file |
+| **Dashboard** | One page for your applications (to review, ready, needs you, sent, all) with keyboard shortcuts, a live run log with the history of every run, stats (a funnel from found to offer with why jobs stopped, a weekly trend, and a breakdown by source, ATS, score, master CV, location, work mode or search), and settings forms plus an editor for every config file |
 | **Schedule** | A daily run through launchd (or cron) that finds, scores and tailors, reads email, and leaves you a brief |
 | **Claude Code skills** | Lets you drive it in plain words: "what's new today", "mark 12 ready", "fix my profile from this old CV" |
 
@@ -262,8 +262,10 @@ After upgrading jobbot, run `jobbot schedule install` again so the launch agent 
    - With Gmail connected, "N emails to confirm" above the list opens what jobbot was not sure about.
    - Each application has **notes** for calls, interview questions and salary talks. The latest shows
      on its row.
-5. **Stats** show which platforms, ATS and score bands lead to answers and interviews, so you can
-   tune your searches and threshold.
+5. **Stats** follow the jobs found in a range (7, 30 or 90 days, or all time) from found to offer,
+   with why the rest stopped at each step (score below the threshold, waiting for your review, needs
+   you…). Split the funnel by source, ATS, score band, master CV, location, work mode or search to see
+   what leads to answers and interviews, and tune your searches and threshold.
 
 ## Claude Code skills
 
@@ -298,7 +300,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 | `mail` | Read new recruiting email now |
 | `add URL` · `add - --title … --company …` | Add a posting by hand, from a link, or a description piped in on stdin |
 | `login linkedin\|seek\|indeed\|gmail` | Sign in and keep the session. For Gmail, allow read access (`--client file.json`) |
-| `stats [--days N]` | Show the funnel, and answer and interview rates by platform, ATS and score band |
+| `stats [--days N] [--by source]` | Show the funnel of the jobs found in the last N days, with why they stopped, and a breakdown by source, ats, score, master, location, work_mode or query |
 | `config check` | Report what in the config would fail |
 | `schedule install --at HH:MM` · `status` · `remove` | Manage the daily run |
 | `install-skills` | Link the Claude Code skills into `~/.claude/skills` |

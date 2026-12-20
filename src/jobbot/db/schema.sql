@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS job_sources (
     job_id    INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
     url       TEXT    NOT NULL,
     seen_at   TEXT    NOT NULL,
+    query     TEXT,   -- the search's keywords when this source first found it; NULL before it was recorded
     PRIMARY KEY (source, source_id)
 );
 CREATE INDEX IF NOT EXISTS idx_job_sources_job ON job_sources(job_id);

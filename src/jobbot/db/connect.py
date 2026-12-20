@@ -37,6 +37,7 @@ def connect(path: Path | str, *, migrate: bool = True) -> sqlite3.Connection:
 ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("applications", "stage", "TEXT"),
     ("answers_log", "run_id", "INTEGER REFERENCES apply_runs(id) ON DELETE CASCADE"),
+    ("job_sources", "query", "TEXT"),
 ]
 
 
