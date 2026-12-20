@@ -102,7 +102,7 @@ export function MailPage({ mail, onChange, busy, onSetup }: { mail: MailView | n
   async function readNow() {
     try {
       await syncMail()
-      toast.info('Reading Gmail…', { description: 'Follow it in the Run panel.' })
+      toast.info('Reading Gmail…', { description: 'Follow it in the run log below.' })
     } catch (error) {
       toast.error(errorText(error))
     }

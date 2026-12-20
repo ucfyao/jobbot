@@ -1,0 +1,72 @@
+import type { EventResult, RunEvent, StageProgress } from '@/api/types'
+import { cn } from '@/lib/utils'
+
+export const MARK: Record<EventResult, string> = { ok: '✓', skip: '–', warn: '!', error: '✗', busy: '⟳', info: '·' }
+export const TONE: Record<EventResult, string> = {
+  ok: 'text-emerald-400',
+  skip: 'text-zinc-500',
+  warn: 'text-amber-400',
+  error: 'text-red-400',
+  busy: 'text-sky-400',
+  info: 'text-zinc-500',
+}
+
+export const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+
+export function duration(seconds: number) {
+  const s = Math.round(seconds)
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`
+}
+
+/** ✓ discover 14 · ⟳ score 6/14 · ✗ enrich — one entry per stage the run has reached. */
+export function StageStrip({ stages, className }: { stages: StageProgress[]; className?: string }) {
+  if (stages.length === 0) return null
+  return (
+    <ol className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs', className)}>
+      {stages.map((s) => {
+        const result: EventResult = s.state === 'running' ? 'busy' : s.state === 'failed' ? 'error' : s.errors.length ? 'warn' : 'ok'
+        const count = s.state === 'running' ? (s.total !== null ? `${s.done}/${s.total}` : `${s.done}`) : s.total !== null ? `${s.done}` : ''
+        return (
+          <li key={s.stage} className="flex items-center gap-1" title={s.summary || undefined}>
+            <span className={cn(TONE[result], result === 'busy' && 'animate-spin [animation-duration:2s]')}>{MARK[result]}</span>
+            <span className="text-zinc-200">{s.stage}</span>
+            {count && <span className="text-zinc-500 tabular-nums">{count}</span>}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+/** One line of a run's log. A line about an application opens it; a stage's end is followed by that stage's errors. */
+export function EventLine({ event, stages, onOpen }: { event: RunEvent; stages: StageProgress[]; onOpen: (id: number) => void }) {
+  if (event.kind === 'start') return null // the stage totals show in the strip
+  const text = event.kind === 'end' ? `done: ${event.text}` : event.text
+  const errors = event.kind === 'end' ? (stages.find((s) => s.stage === event.stage)?.errors ?? []) : []
+  return (
+    <>
+      <div className="flex gap-2 whitespace-pre-wrap">
+        <span className="shrink-0 text-zinc-600 tabular-nums">{clock(event.at)}</span>
+        <span className={cn('w-3 shrink-0 text-center', TONE[event.result])}>{MARK[event.result]}</span>
+        <span className="w-16 shrink-0 text-zinc-500">{event.stage}</span>
+        <span className="min-w-0 text-zinc-300">
+          {event.label &&
+            (event.application_id !== null ? (
+              <button type="button" className="underline decoration-zinc-600 decoration-dotted underline-offset-2 hover:text-white" onClick={() => onOpen(event.application_id!)}>
+                {event.label}
+              </button>
+            ) : (
+              <span className="text-zinc-200">{event.label}</span>
+            ))}
+          {event.label && ': '}
+          {text}
+        </span>
+      </div>
+      {errors.map((error, i) => (
+        <div key={i} className="pl-28 whitespace-pre-wrap text-red-400">
+          ! {error}
+        </div>
+      ))}
+    </>
+  )
+}

@@ -39,6 +39,8 @@ interface Props {
   openId: number | null
   onOpen: (id: number) => void
   onReview: (ids: number[], decision: 'ready' | 'skip') => void
+  touched: Set<number>
+  busyId: number | null
 }
 
 function MultiFilter({ title, options, value, onChange }: { title: string; options: string[]; value: string[]; onChange: (v: string[]) => void }) {
@@ -74,7 +76,7 @@ function MultiFilter({ title, options, value, onChange }: { title: string; optio
   )
 }
 
-export function JobsPage({ overview, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview }: Props) {
+export function JobsPage({ overview, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, touched, busyId }: Props) {
   const total = jobs?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / filters.pageSize))
   const filtered = filters.status.length > 0 || filters.platform.length > 0 || filters.minScore !== null || filters.search !== ''
@@ -135,6 +137,8 @@ export function JobsPage({ overview, jobs, loading, filters, onFilters, selected
         onSelect={onSelect}
         openId={openId}
         onOpen={onOpen}
+        touched={touched}
+        busyId={busyId}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
