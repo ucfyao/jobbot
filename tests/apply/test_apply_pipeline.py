@@ -232,6 +232,20 @@ async def test_forms_without_an_applier_go_to_the_person(conn: sqlite3.Connectio
     assert "no applier" in report.lines[0]
 
 
+async def test_a_job_with_no_link_goes_to_the_person(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    app_id = ready(conn, tmp_path, job(conn, Platform.MANUAL, url=""))
+    checked: list[str] = []
+
+    async def check(url: str) -> Liveness:
+        checked.append(url)
+        return Liveness.OPEN
+
+    fails = FakeApplier(ApplyOutcome(kind=OutcomeKind.FAILED))
+    report = await apply(conn, lambda *_: fails, no, sites=Sites(), check=check, submit=SubmitSettings())
+    assert report.needs_manual == 1 and report.failed == 0 and status(conn, app_id) == Status.NEEDS_MANUAL
+    assert "no link to apply to" in report.lines[0] and checked == []  # nothing to open
+
+
 async def test_linkedin_jobs_wait_for_a_session(conn: sqlite3.Connection, tmp_path: Path) -> None:
     app_id = ready(conn, tmp_path, job(conn))
     report = await apply(conn, lambda *_: None, no, sites=Sites(), check=open_, submit=SubmitSettings())

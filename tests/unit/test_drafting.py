@@ -14,7 +14,16 @@ from jobbot.facts.validate import sanitize_text, validate_cover_letter, validate
 from jobbot.llm.cache import Cache
 from jobbot.llm.client import LLM
 from jobbot.pipeline.cover import cover, normalize_cover
-from jobbot.pipeline.draft import EDITED, NotEditable, draft, edit_cv, parse_judgement, redraft, tailor_prompt
+from jobbot.pipeline.draft import (
+    EDITED,
+    NotEditable,
+    draft,
+    edit_cv,
+    judge_notes,
+    parse_judgement,
+    redraft,
+    tailor_prompt,
+)
 from jobbot.pipeline.score import parse_assessment, score
 from jobbot.render.pdf import build_resume_html, parse_entries, parse_resume
 from jobbot.settings import DraftSettings, GateSettings, Settings
@@ -244,6 +253,12 @@ def scored(conn: sqlite3.Connection, master: str = "fullstack") -> int:
     )
     repo.transition(conn, app_id, Status.SCORED, actor=Actor.SYSTEM)
     return app_id
+
+
+def test_the_judges_lead_in_line_is_not_a_note() -> None:
+    issues = "Minor stretches only, within tolerance:\n- FastAPI tied to payments.\n- Built and ran."
+    assert judge_notes(issues) == ["FastAPI tied to payments.", "Built and ran."]
+    assert judge_notes("Check: the dates") == ["Check: the dates"]  # a colon inside a note is fine
 
 
 def test_judge_verdicts() -> None:

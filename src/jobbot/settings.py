@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, Field, NonNegativeInt, ValidationError, model_validator
 
 from jobbot import paths
 
@@ -91,7 +91,7 @@ class ProviderSettings(BaseModel):
 class QuotaSettings(BaseModel):
     """Daily caps on CLI calls per stage; a stage stops when its cap or the subscription limit is hit."""
 
-    daily_calls: dict[str, int] = Field(
+    daily_calls: dict[str, NonNegativeInt] = Field(
         default_factory=lambda: {
             "discover": 10,
             "enrich": 50,

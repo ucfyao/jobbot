@@ -60,3 +60,15 @@ def test_status_on_empty_database(config_dir: Path) -> None:
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
     assert "No applications yet" in result.output
+
+
+def test_a_negative_daily_cap_and_an_empty_name_are_refused() -> None:
+    from pydantic import ValidationError
+
+    from jobbot.settings import QuotaSettings
+
+    with pytest.raises(ValidationError, match="greater than or equal to 0"):
+        QuotaSettings(daily_calls={"score": -1})
+    assert QuotaSettings(daily_calls={"score": 0}).daily_calls["score"] == 0  # 0 turns a stage off
+    with pytest.raises(ValidationError, match="full_name"):
+        CandidateProfile.model_validate({"personal": {"full_name": "  "}})
