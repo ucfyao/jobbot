@@ -123,7 +123,12 @@ class Tasks:
             if self.current is not None and self.current.state.running:
                 raise Busy(f"{self.current.state.label} is still running")
             conn = connect(self._db(), migrate=False) if self._db else None
-            log = RunLog.start(conn, kind, label, "dashboard") if conn else None
+            try:
+                log = RunLog.start(conn, kind, label, "dashboard") if conn else None
+            except BaseException:
+                if conn is not None:
+                    conn.close()
+                raise
             task = self.current = Task(kind, label, log)
         threading.Thread(
             target=self._run, args=(task, work, conn), daemon=True, name=f"jobbot-{kind}"

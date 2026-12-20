@@ -346,12 +346,15 @@ def _recorded(db: Path, kind: str, label: str) -> Iterator[RunLog]:
         def show(event: progress.Event) -> None:
             if text := progress.line(event):
                 typer.secho(text, fg=_TONES.get(event.result))
+            if event.kind == "end":
+                for error in event.errors:
+                    typer.secho(f"  ! {error}", fg=typer.colors.RED)
 
         try:
             with progress.reporting(log, show):
                 yield log
         except BaseException as error:
-            log.finish(error=f"{type(error).__name__}: {error}")
+            log.finish(error=f"{type(error).__name__}: {error}" if str(error) else type(error).__name__)
             raise
         else:
             log.finish()

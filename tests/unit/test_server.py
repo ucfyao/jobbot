@@ -15,6 +15,7 @@ from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, ApplyRun, Evaluation, GhostRisk, Platform, RawJob, Status
+from jobbot.pipeline import progress
 from jobbot.pipeline.apply import ApplyReport
 from jobbot.server import app as server
 from jobbot.settings import load_settings
@@ -358,7 +359,9 @@ def test_every_send_waits_for_a_click(
             )
         )
         answers.append(await approve(Filled(submit_selector="#send", summary="Beta")))
-        return ApplyReport(submitted=1, filled=1, lines=["Acme: sent", "Beta: filled"])
+        report = ApplyReport(submitted=1, filled=1, lines=["Acme: sent", "Beta: filled"])
+        progress.stage_end("apply", report.summary(False))  # the real apply() ends its stage itself
+        return report
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
     client.post("/api/apply", json={"dry_run": False, "limit": 2})
@@ -383,7 +386,7 @@ def test_every_send_waits_for_a_click(
     task = settle(client)
     assert answers == ["continue", True, False]
     assert task["label"] == "apply" and texts(task)[0] == "LinkedIn jobs are waiting"
-    assert texts(task)[-1].startswith("submitted 1, filled 1")
+    assert texts(task, "end")[-1].startswith("submitted 1, filled 1")
     assert client.get("/api/runs").json()[0]["kind"] == "apply"
 
 

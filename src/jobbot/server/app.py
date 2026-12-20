@@ -472,7 +472,6 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                     limit=body.limit,
                     warn=task.say,
                 )
-                task.say(report.summary(body.dry_run))
                 if task.log is not None:
                     task.log.summary = report.summary(body.dry_run)
                 if report.stopped:
@@ -481,7 +480,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                     conn, settings, report.brief_lines(body.dry_run), stopped=report.stopped
                 )
                 for problem in problems:
-                    task.say(f"  ! {problem}")
+                    task.say(f"! {problem}")
             finally:
                 conn.close()
 

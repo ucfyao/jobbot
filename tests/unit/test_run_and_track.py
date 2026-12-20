@@ -261,6 +261,22 @@ def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> N
     assert "sent    1  answered   1 (100%)" in result.output
 
 
+def test_the_cli_prints_why_a_stage_failed(
+    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert runner.invoke(app, ["init"]).exit_code == 0
+
+    async def boom() -> StageResult:
+        raise RuntimeError("no network")
+
+    monkeypatch.setattr("jobbot.pipeline.runner.build_stages", lambda settings, conn: {"track": boom})
+    result = runner.invoke(app, ["run", "track"])
+    assert "  ! RuntimeError: no network" in result.output
+    conn = connect(tmp_path / "data" / "jobbot.db")
+    assert conn.execute("SELECT outcome FROM runs").fetchone()[0] == "error"
+    conn.close()
+
+
 def test_skills_are_linked(config_dir: Path, tmp_path: Path) -> None:
     result = runner.invoke(app, ["install-skills", "--target", str(tmp_path / "skills")])
     assert result.exit_code == 0, result.output
