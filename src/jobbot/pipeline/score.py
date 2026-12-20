@@ -39,6 +39,7 @@ class Assessment:
 class ScoreReport:
     scored: int = 0
     gated_out: int = 0
+    waiting: int = 0  # left for the next run, when the cap or a limit stopped it
     errors: list[str] = field(default_factory=list)
     stopped: str = ""
 
@@ -100,7 +101,7 @@ def gated(assessment: Assessment, gate: GateSettings) -> bool:
 
 
 async def score(
-    conn: sqlite3.Connection, llm: LLM, material: Material, gate: GateSettings, *, limit: int = 100
+    conn: sqlite3.Connection, llm: LLM, material: Material, gate: GateSettings, *, limit: int | None = None
 ) -> ScoreReport:
     report = ScoreReport()
     version = prompts.load("score").version
@@ -137,4 +138,5 @@ async def score(
             report.gated_out += 1
         else:
             report.scored += 1
+    report.waiting = repo.count_pending(conn, repo.Stage.SCORE)
     return report

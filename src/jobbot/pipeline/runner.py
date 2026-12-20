@@ -114,7 +114,9 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
     async def run_enrich() -> StageResult:
         async with Http() as http:
             got = await enrich.enrich(conn, http, render=render_page, llm=llm)
-        summary = f"{got.enriched} of {got.checked} enriched"
+        summary = f"{got.enriched} enriched"
+        if got.waiting:
+            summary += f", {got.waiting} still waiting"
         if got.no_description:  # not scored until one is pasted on the job
             summary += f"; {got.no_description} without a description, paste it on the job to score it"
         return StageResult("enrich", summary, got.errors, data=got)
@@ -122,6 +124,8 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
     async def run_score() -> StageResult:
         got = await score.score(conn, llm, load_material(), settings.gate)
         summary = f"{got.scored + got.gated_out} scored: {got.scored} passed, {got.gated_out} gated out"
+        if got.waiting:
+            summary += f"; {got.waiting} still waiting"
         return StageResult("score", summary, got.errors, got.stopped, data=got)
 
     async def run_draft() -> StageResult:

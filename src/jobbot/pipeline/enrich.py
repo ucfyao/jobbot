@@ -41,6 +41,7 @@ class EnrichReport:
     enriched: int = 0
     pages_read: int = 0
     no_description: int = 0
+    waiting: int = 0  # left for the next run (only with a limit)
     errors: list[str] = field(default_factory=list)
 
 
@@ -81,7 +82,7 @@ async def enrich(
     *,
     render: Render | None = None,
     llm: LLM | None = None,
-    limit: int = 100,
+    limit: int | None = None,
 ) -> EnrichReport:
     report = EnrichReport()
     for app in repo.pending(conn, repo.Stage.ENRICH, limit=limit):
@@ -90,4 +91,5 @@ async def enrich(
             continue
         report.checked += 1
         await enrich_job(conn, job, report, render=render, http=http, llm=llm)
+    report.waiting = repo.count_pending(conn, repo.Stage.ENRICH)
     return report

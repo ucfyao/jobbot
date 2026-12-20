@@ -47,6 +47,15 @@ async def test_jobs_listed_with_a_full_description_are_not_read_again(conn: sqli
     assert (await enrich(conn, mock_http(no_network))).checked == 0  # done once
 
 
+async def test_every_waiting_job_is_enriched_unless_a_limit_is_given(conn: sqlite3.Connection) -> None:
+    for n in range(103):
+        store(conn, raw(Platform.LINKEDIN, title=f"Engineer {n}"))
+    report = await enrich(conn, mock_http(no_network), limit=1)
+    assert (report.enriched, report.waiting) == (1, 102)
+    report = await enrich(conn, mock_http(no_network))
+    assert (report.enriched, report.waiting) == (102, 0)
+
+
 async def test_short_description_reads_the_page(conn: sqlite3.Connection) -> None:
     link = "https://job-boards.greenhouse.io/acme/jobs/55/apply"
     html = (

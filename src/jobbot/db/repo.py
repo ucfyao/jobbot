@@ -206,25 +206,36 @@ _PENDING_SQL: dict[Stage, str] = {
 }
 
 
-# Jobs the person added by hand come first: they asked for them. Scoring then takes the newest postings
-# (more likely still open), drafting the highest scores; the other stages work oldest first.
+# Jobs the person added by hand come first: they asked for them. Enriching and scoring then take the newest
+# postings (more likely still open), drafting the highest scores; the other stages work oldest first.
 _MANUAL_FIRST = "EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id = j.id AND s.source = 'manual') DESC"
 _LATEST_SCORE = "(SELECT e.score FROM evaluations e WHERE e.job_id = j.id ORDER BY e.id DESC LIMIT 1)"
+_NEWEST = f"{_MANUAL_FIRST}, a.created_at DESC, a.id DESC"
 _ORDER_SQL: dict[Stage, str] = {
-    Stage.SCORE: f"{_MANUAL_FIRST}, a.created_at DESC, a.id DESC",
+    Stage.ENRICH: _NEWEST,
+    Stage.SCORE: _NEWEST,
     Stage.DRAFT: f"{_MANUAL_FIRST}, {_LATEST_SCORE} DESC, a.updated_at, a.id",
 }
 
 
-def pending(conn: sqlite3.Connection, stage: Stage, limit: int = 100) -> list[Application]:
-    """The applications a stage should work on next, in the stage's order (`_ORDER_SQL`)."""
+def pending(conn: sqlite3.Connection, stage: Stage, limit: int | None = 100) -> list[Application]:
+    """The applications a stage should work on next, in the stage's order (`_ORDER_SQL`); None: all."""
     order = _ORDER_SQL.get(stage, "a.updated_at, a.id")
     rows = conn.execute(
         f"""SELECT a.* FROM applications a JOIN jobs j ON j.id = a.job_id
             WHERE {_PENDING_SQL[stage]} ORDER BY {order} LIMIT ?""",
-        (limit,),
+        (-1 if limit is None else limit,),
     )
     return [_application(r) for r in rows]
+
+
+def count_pending(conn: sqlite3.Connection, stage: Stage) -> int:
+    """How many applications still wait for a stage."""
+    row = conn.execute(
+        f"""SELECT COUNT(*) FROM applications a JOIN jobs j ON j.id = a.job_id
+            WHERE {_PENDING_SQL[stage]}"""
+    ).fetchone()
+    return row[0]
 
 
 _EDITABLE = {"cv_path", "cover_path", "risk_flags", "outcome"}

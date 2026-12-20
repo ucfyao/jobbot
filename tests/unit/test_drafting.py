@@ -196,7 +196,7 @@ async def test_score_gates_weak_and_suspicious_jobs(conn: sqlite3.Connection, tm
     ]
     llm, claude = make_llm(conn, tmp_path, replies)
     report = await score(conn, llm, MATERIAL, GateSettings(match_threshold=70))
-    assert (report.scored, report.gated_out) == (1, 2)
+    assert (report.scored, report.gated_out, report.waiting) == (1, 2, 0)
     assert len(claude.calls) == 3  # the job without a description waits
     assert "Sydney only" in claude.calls[0].prompt and "status: permanent resident" in claude.calls[0].prompt
     statuses = {app_id: repo.get_application(conn, app_id).status for app_id in (strong, weak, shady)}  # type: ignore[union-attr]
@@ -206,6 +206,14 @@ async def test_score_gates_weak_and_suspicious_jobs(conn: sqlite3.Connection, tm
     evaluation = repo.latest_evaluation(conn, shady_job.job_id)
     assert evaluation is not None and evaluation.master == "java" and evaluation.ghost_risk == GhostRisk.HIGH
     assert repo.company_decision(conn, "Weak Co") == "gated_out"
+
+
+async def test_score_reports_how_many_jobs_still_wait(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    for n in range(3):
+        add_job(conn, f"Engineer {n}", f"Co {n}")
+    llm, _ = make_llm(conn, tmp_path, ["MATCH: 80|fit\nMASTER: fullstack\nLEGIT: likely-real|ok"])
+    report = await score(conn, llm, MATERIAL, GateSettings(match_threshold=70), limit=1)
+    assert (report.scored, report.waiting) == (1, 2)
 
 
 # ── draft (tailor loop) ──────────────────────────────────────────────────────
