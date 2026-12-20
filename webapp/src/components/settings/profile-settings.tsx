@@ -96,7 +96,7 @@ export function ProfileSettings({ values, onSaved, onOpenFile }: Props) {
         <OtherFacts form={form} />
       </Section>
 
-      <Section title="Skills a CV may list" description="A tailored CV can only name skills from here. Group them however you like.">
+      <Section title="Your skills" description="The skills you really have, grouped however you like. A tailored CV may add a tool the job asks for that you could pick up quickly; each one is flagged in review.">
         <Skills form={form} />
       </Section>
 

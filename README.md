@@ -136,7 +136,7 @@ letter template are under Advanced → Files), or edit the files in any editor, 
 
 | File | What goes in it | |
 |---|---|---|
-| `config/profile.yaml` | Contact details, work rights, notice period, the skills a CV may list, and the names and numbers a CV must keep | **required** |
+| `config/profile.yaml` | Contact details, work rights, notice period, the skills you have, and the names and numbers a CV must keep | **required** |
 | `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `fullstack.md` and `backend.md`). Put everything true in them; tailoring only selects and rewords | **required** |
 | `config/preferences.md` | The jobs you want and don't want, in plain words: seniority, stack, domains, deal-breakers | recommended |
 | `config/answers.yaml` | Fixed answers for application forms: salary, visa, notice period, where you heard about the job | recommended |
