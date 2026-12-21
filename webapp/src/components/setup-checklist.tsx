@@ -50,7 +50,7 @@ export function SetupChecklist({ setup, onGo }: { setup: SetupView | null; onGo:
   const optional = setup.items.filter((i) => i.optional)
   const doneRequired = required.filter((i) => i.done).length
   const next = required.find((i) => !i.done)
-  if (!next) return null // optional steps live in Settings: no reminder for them here
+  if (!next) return null // optional steps live in Settings and Run: no reminder for them here
   const dismiss = (
     <Button variant="ghost" size="icon-sm" aria-label="Hide until something changes" title="Hide until something changes" onClick={() => setDismissed(key)}>
       <XIcon />

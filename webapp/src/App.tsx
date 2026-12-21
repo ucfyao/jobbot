@@ -1,13 +1,14 @@
 import { ArrowLeftIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, restore, review, saveCover, saveCv, saveDescription, startApply, startRun } from '@/api/client'
+import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, restore, review, saveCover, saveCv, saveDescription, startRun } from '@/api/client'
 import type { JobDetail as Job, Lane, Outcome, ReviewDecision, SetupId } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
 import { JobDetail } from '@/components/job-detail'
 import { type Filters, JobList } from '@/components/job-list'
 import { MailBanner } from '@/components/mail/mail-dialog'
 import { RunConsole } from '@/components/run/run-console'
+import { RunDialog, type RunPane } from '@/components/run/run-dialog'
 import { SegmentTabs } from '@/components/segment-tabs'
 import { SentList } from '@/components/sent-list'
 import { type SettingsTab, SettingsPage } from '@/components/settings/settings-page'
@@ -23,6 +24,7 @@ import { errorText } from '@/lib/format'
 import { liveRows } from '@/lib/live'
 import { type Segment, segmentInfo, segmentOf } from '@/lib/segments'
 import { sentOrder } from '@/lib/sent'
+import { DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
 interface View {
@@ -47,6 +49,10 @@ export default function App() {
   const [addOpen, setAddOpen] = useState(false)
   const [open, setOpen] = useState<Job | null>(null)
   const [consoleOpen, setConsoleOpen] = useState(false)
+  const [runOpen, setRunOpen] = useState(false)
+  const [runPane, setRunPane] = useState<RunPane>('find')
+  const [storedChoice, setChoice] = useLocalStorageState<RunChoice>('jobbot-run', DEFAULT_CHOICE)
+  const choice = { ...DEFAULT_CHOICE, ...storedChoice }
   const [closedOpen, setClosedOpen] = useState(false) // the Sent list's Closed group
   const wide = useWide() // the list and the open application side by side, or one at a time
   const repick = useRef(false) // the filters changed: open the first application if the open one is not listed any more
@@ -138,7 +144,8 @@ export default function App() {
     if (wasRunning && !running) {
       refreshAll()
       const done = task.data
-      if (done?.error) toast.error(`${done.label} failed`, { description: done.error })
+      if (done?.stopping) toast.info(`${done.label} stopped`, { description: done.summary })
+      else if (done?.error) toast.error(`${done.label} failed`, { description: done.error })
       else if (done) toast.success(`${done.label} finished`, { description: done.summary || done.events.filter((e) => e.kind !== 'start').at(-1)?.text })
     }
     setWasRunning(running)
@@ -229,12 +236,17 @@ export default function App() {
     goTab('settings')
   }
 
+  function openRun(pane: RunPane) {
+    setRunPane(pane)
+    setRunOpen(true)
+  }
+
   function goSetup(id: SetupId) {
     if (id === 'profile') openSettings('profile')
     else if (id === 'masters') openSettings('profile', 'masters/')
-    else if (id === 'searches') openSettings('search')
-    else if (id === 'first_run') setConsoleOpen(true)
-    else openSettings('integrations') // sign-ins, Gmail and the daily run
+    else if (id === 'searches' || id === 'first_run') openRun('find')
+    else if (id === 'schedule') openRun('daily')
+    else openSettings('integrations') // sign-ins and Gmail
   }
 
   // A file that does not load opens in the page that lists it: your CVs and preferences in Profile, the rest in Advanced.
@@ -303,7 +315,7 @@ export default function App() {
       await saveDescription(id, text)
       toast.success('Description saved', {
         description: 'It is scored on the next run.',
-        action: { label: 'Score now', onClick: () => startRun(['score']).catch((error) => toast.error(errorText(error))) },
+        action: { label: 'Score now', onClick: () => run(() => startRun(['score'], { ids: [id] })) },
       })
     } catch (e) {
       toast.error(errorText(e))
@@ -346,7 +358,7 @@ export default function App() {
     function onKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement
       if (openId === null || e.metaKey || e.ctrlKey || e.altKey) return
-      if (target.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"]')) return
+      if (target.closest('input, textarea, select, [contenteditable="true"], [role="menu"], [role="listbox"], [role="dialog"]')) return
       const key = e.key.toLowerCase()
       if ((key === 'j' || key === 'arrowdown') && nextId !== null) setOpenId(nextId)
       else if ((key === 'k' || key === 'arrowup') && prevId !== null) setOpenId(prevId)
@@ -369,18 +381,11 @@ export default function App() {
           tab={tab}
           onTab={goTab}
           task={task.data}
-          overview={overview.data}
-          mailConnected={mail.data?.account.connected ?? false}
+          onRun={() => setRunOpen(true)}
           onShowConsole={() => setConsoleOpen(true)}
-          onStarted={() => {
-            setConsoleOpen(true)
-            task.refresh()
-          }}
+          onStopped={task.refresh}
           onAddJob={() => setAddOpen(true)}
           onError={(m) => toast.error(m)}
-          configErrors={setup.data?.errors ?? []}
-          onCheckConfig={setup.refresh}
-          onFixConfig={() => openBrokenFile(setup.data?.errors ?? [])}
         />
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:p-6">
           {tab !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openBrokenFile(setup.data?.errors ?? [])} />}
@@ -415,6 +420,12 @@ export default function App() {
                       openId={openId}
                       onOpen={setOpenId}
                       onReview={decide}
+                      onRunStep={(stages, ids) => {
+                        setSelected([])
+                        run(() => startRun(stages, { ids, dryRun: choice.dryRun }))
+                      }}
+                      busy={running}
+                      dryRun={choice.dryRun}
                       live={live}
                       unseen={unseen}
                     />
@@ -431,8 +442,8 @@ export default function App() {
                     actions={{
                       onReview: reviewOpen,
                       onRestore: () => open && unskip([open.application_id]),
-                      onApply: (dryRun) => open && run(() => startApply(dryRun, 1, open.application_id)),
-                      onWriteCover: () => run(() => startRun(['cover'])),
+                      onApply: (dryRun) => open && run(() => startRun(['apply'], { ids: [open.application_id], dryRun })),
+                      onWriteCover: () => open && run(() => startRun(['cover'], { ids: [open.application_id] })),
                       onOutcome: (value) => open && outcome(open.application_id, value),
                       onMove: (lane) => open && move(open.application_id, lane),
                     }}
@@ -471,6 +482,34 @@ export default function App() {
           refreshKey={refreshKey}
         />
       </div>
+      <RunDialog
+        open={runOpen}
+        onOpenChange={(next) => {
+          setRunOpen(next)
+          setup.refresh() // the searches and the daily run count as setup steps
+          overview.refresh()
+        }}
+        pane={runPane}
+        onPane={setRunPane}
+        choice={choice}
+        onChoice={(change) => setChoice((prev) => ({ ...DEFAULT_CHOICE, ...prev, ...change }))}
+        overview={overview.data}
+        busy={running}
+        configErrors={setup.data?.errors ?? []}
+        onFixConfig={() => {
+          setRunOpen(false)
+          openBrokenFile(setup.data?.errors ?? [])
+        }}
+        onReview={() => {
+          setRunOpen(false)
+          goSegment('review')
+        }}
+        onStarted={() => {
+          setConsoleOpen(true)
+          task.refresh()
+        }}
+        onError={(m) => toast.error(m)}
+      />
       <AddJobDialog
         open={addOpen}
         onOpenChange={setAddOpen}

@@ -1,4 +1,4 @@
-import { PlugIcon, SearchIcon, SlidersHorizontalIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
+import { PlugIcon, SlidersHorizontalIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { getConfig } from '@/api/client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -6,22 +6,19 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { cn } from '@/lib/utils'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { AdvancedSettings } from './advanced-settings'
 import { CONFIG_FILES, YOUR_FILES } from './file-groups'
 import { IntegrationsSettings } from './integrations-settings'
 import { ProfileSettings } from './profile-settings'
-import { SearchSettings } from './search-settings'
 
 // The editor (CodeMirror) loads only when a page with files opens.
 const FilesSettings = lazy(() => import('./files-settings').then((m) => ({ default: m.FilesSettings })))
 
-export type SettingsTab = 'profile' | 'search' | 'integrations' | 'advanced'
+export type SettingsTab = 'profile' | 'integrations' | 'advanced'
 
 const TABS: { id: SettingsTab; title: string; description: string; icon: React.ReactNode }[] = [
   { id: 'profile', title: 'Profile', description: 'Your details, your master CVs and what you want: every CV starts here.', icon: <UserIcon /> },
-  { id: 'search', title: 'Job search', description: 'What to look for, where, and what to leave out.', icon: <SearchIcon /> },
-  { id: 'integrations', title: 'Integrations', description: 'Sign-ins jobbot applies with, Gmail for replies, and the daily run.', icon: <PlugIcon /> },
-  { id: 'advanced', title: 'Advanced', description: 'Everything with a sensible default. Most people never change these.', icon: <SlidersHorizontalIcon /> },
+  { id: 'integrations', title: 'Integrations', description: 'Sign-ins jobbot applies with, and Gmail for replies.', icon: <PlugIcon /> },
+  { id: 'advanced', title: 'Advanced', description: 'The files behind the forms, the cover letter template and fixed answers to form questions. Every save is checked first.', icon: <SlidersHorizontalIcon /> },
 ]
 
 // Tabs from before the settings were regrouped, as a browser may still remember them.
@@ -29,8 +26,6 @@ const RENAMED: Record<string, SettingsTab> = {
   you: 'profile',
   documents: 'profile',
   files: 'profile',
-  jobs: 'search',
-  sources: 'search',
   accounts: 'integrations',
   connections: 'integrations',
   automation: 'advanced',
@@ -50,7 +45,6 @@ export function SettingsPage({ busy, tab: asked, onTab: setTab, file, onFile }: 
   const view = config.data
   const tab = TABS.find((t) => t.id === asked)?.id ?? RENAMED[asked] ?? 'profile'
   const current = TABS.find((t) => t.id === tab) ?? TABS[0]
-  const masters = view?.files.filter((f) => f.name.startsWith('masters/')).map((f) => f.name.slice(8, -3)) ?? []
   const openRaw = (name: string) => {
     onFile(name)
     setTab('advanced')
@@ -122,23 +116,11 @@ export function SettingsPage({ busy, tab: asked, onTab: setTab, file, onFile }: 
             </div>
           </>
         )}
-        {view && tab === 'search' && <SearchSettings settings={view.settings} employers={view.employers} sites={view.sites} onSaved={config.refresh} />}
         {tab === 'integrations' && <IntegrationsSettings busy={busy} />}
         {view && tab === 'advanced' && (
-          <>
-            <div className="max-w-3xl">
-              <AdvancedSettings values={view.settings} masters={masters} onSaved={config.refresh} />
-            </div>
-            <div className="space-y-3 pt-2">
-              <div>
-                <h3 className="font-semibold">Files</h3>
-                <p className="text-sm text-muted-foreground">The files behind the forms, the cover letter template and fixed answers to form questions. Every save is checked first.</p>
-              </div>
-              <Suspense fallback={<Skeleton className="h-96" />}>
-                <FilesSettings files={view.files} groups={CONFIG_FILES} onSaved={config.refresh} name={file} onName={onFile} />
-              </Suspense>
-            </div>
-          </>
+          <Suspense fallback={<Skeleton className="h-96" />}>
+            <FilesSettings files={view.files} groups={CONFIG_FILES} onSaved={config.refresh} name={file} onName={onFile} />
+          </Suspense>
         )}
       </div>
     </div>

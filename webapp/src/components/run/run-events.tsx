@@ -11,6 +11,8 @@ export const TONE: Record<EventResult, string> = {
   info: 'text-zinc-500',
 }
 
+const STOPPED = 'stopped' // the summary of a stage you stopped (pipeline/runner.py)
+
 export const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 
 export function duration(seconds: number) {
@@ -24,7 +26,7 @@ export function StageStrip({ stages, className }: { stages: StageProgress[]; cla
   return (
     <ol className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs', className)}>
       {stages.map((s) => {
-        const result: EventResult = s.state === 'running' ? 'busy' : s.state === 'failed' ? 'error' : s.errors.length ? 'warn' : 'ok'
+        const result: EventResult = s.state === 'running' ? 'busy' : s.state === 'failed' ? 'error' : s.errors.length || s.summary === STOPPED ? 'warn' : 'ok'
         const count = s.state === 'running' ? (s.total !== null ? `${s.done}/${s.total}` : `${s.done}`) : s.total !== null ? `${s.done}` : ''
         return (
           <li key={s.stage} className="flex items-center gap-1" title={s.summary || undefined}>
@@ -41,7 +43,7 @@ export function StageStrip({ stages, className }: { stages: StageProgress[]; cla
 /** One line of a run's log. A line about an application opens it; a stage's end is followed by that stage's errors. */
 export function EventLine({ event, stages, onOpen }: { event: RunEvent; stages: StageProgress[]; onOpen: (id: number) => void }) {
   if (event.kind === 'start') return null // the stage totals show in the strip
-  const text = event.kind === 'end' ? `done: ${event.text}` : event.text
+  const text = event.kind === 'end' && event.text !== STOPPED ? `done: ${event.text}` : event.text
   const errors = event.kind === 'end' ? (stages.find((s) => s.stage === event.stage)?.errors ?? []) : []
   return (
     <>

@@ -57,3 +57,15 @@ async def test_run_process_leaves_nothing_behind_when_stopped(tmp_path: Path) ->
         await going
     with pytest.raises(ProcessLookupError):
         os.kill(int(pid.read_text()), 0)
+
+
+async def test_a_stop_does_not_wait_for_what_the_cli_started(tmp_path: Path) -> None:
+    pid = tmp_path / "pid"
+    command = ["/bin/sh", "-c", f"sleep 30 & echo $! > {pid}; wait"]
+    going = asyncio.create_task(run_process(command, "", dict(os.environ), tmp_path, 30))
+    while not (pid.is_file() and pid.read_text().strip()):
+        await asyncio.sleep(0.01)
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        async with asyncio.timeout(5):
+            await going

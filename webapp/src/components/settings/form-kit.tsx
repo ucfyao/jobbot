@@ -1,7 +1,7 @@
 import { Loader2Icon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { ApiError, saveConfigSections } from '@/api/client'
+import { ApiError, saveConfigValues } from '@/api/client'
 import type { FieldProblem, FormFile } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,9 +13,19 @@ import { errorText } from '@/lib/format'
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const copy = <T,>(value: T): T => structuredClone(value)
 
+/** What changed between two versions of a section: single keys by path, or all of it when it is no plain object. */
+function changes(key: string, before: unknown, after: unknown): Record<string, unknown> {
+  const plain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+  if (!plain(before) || !plain(after)) return { [key]: after }
+  const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => !same(before[name], after[name]))
+  // A removed name cannot be sent alone, and a dot in one would read as a path.
+  if (names.some((name) => !(name in after) || name.includes('.'))) return { [key]: after }
+  return Object.fromEntries(names.map((name) => [`${key}.${name}`, after[name]]))
+}
+
 /**
- * A draft of some top-level sections of one config file. Saving sends the changed sections together;
- * the server validates the whole file and writes it once, keeping its comments, or not at all.
+ * A draft of some top-level sections of one config file. Saving sends the changed values together, so what
+ * was edited elsewhere since stays; the server writes the file once, keeping its comments, or not at all.
  */
 export function useConfigForm<T extends object, K extends keyof T & string>(
   file: FormFile,
@@ -46,7 +56,7 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
     setSaving(true)
     setProblems([])
     try {
-      const result = await saveConfigSections(file, Object.fromEntries(changed.map((key) => [key, toFile(key, draft[key])])))
+      const result = await saveConfigValues(file, Object.assign({}, ...changed.map((key) => changes(key, toFile(key, values?.[key]), toFile(key, draft[key])))))
       toast.success(`Saved ${file}`)
       for (const warning of result.warnings) toast.warning(warning)
       onSaved()

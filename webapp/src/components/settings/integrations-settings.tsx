@@ -9,7 +9,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText, formatDate } from '@/lib/format'
 import { Section } from './form-kit'
-import { DailyRun } from './daily-run'
 import { GmailSettings } from './gmail-settings'
 
 const PLATFORMS: Record<string, { title: string; why: string }> = {
@@ -94,7 +93,6 @@ export function IntegrationsSettings({ busy }: { busy: boolean }) {
 
       <GmailSettings busy={busy} />
 
-      <DailyRun />
     </div>
   )
 }

@@ -57,6 +57,7 @@ export interface JobSummary {
   closed: boolean
   discovered_at: string
   updated_at: string
+  waiting_for: string[] // stages that would take it now
 }
 
 export interface JobPage {
@@ -140,6 +141,7 @@ export interface Overview {
   calls_today: Record<string, number>
   caps: Record<string, number>
   limit_hit: boolean
+  waiting: Record<string, number> // applications waiting for each stage
 }
 
 export type ReviewDecision = 'ready' | 'skip' | 'draft' // draft: a ready one goes back to review
@@ -206,6 +208,7 @@ export interface TaskState {
   kind: 'run' | 'apply' | 'login' | 'mail'
   label: string
   running: boolean
+  stopping: boolean // a stop was asked for; it ends as soon as it can
   error: string | null
   decisions: Decision[]
   started_at: string
@@ -278,6 +281,7 @@ export interface SearchQuery {
   keywords: string
   location: string
   remote_ok: boolean
+  enabled: boolean
 }
 
 export interface SettingsValues {
@@ -291,8 +295,8 @@ export interface SettingsValues {
     location: { accept_patterns: string[]; reject_patterns: string[] }
   }
   platforms: Record<string, boolean>
-  gate: { match_threshold: number; max_drafts_per_run: number; drop_high_ghost_risk: boolean; baseline_master: string }
-  draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number }
+  gate: { match_threshold: number; max_drafts_per_run: number; approve_min_score: number; drop_high_ghost_risk: boolean; baseline_master: string }
+  draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; cover_on_ready: boolean }
   providers: {
     default: 'claude' | 'codex'
     claude_bin: string | null
@@ -301,7 +305,9 @@ export interface SettingsValues {
     stages: Record<string, { provider: 'claude' | 'codex' | null; model: string | null }>
   }
   quota: { daily_calls: Record<string, number>; agent_max_steps: number }
+  submit: { auto_submit: boolean; auto_min_score: number; auto_require_no_risk_flags: boolean; max_per_run: number }
   track: { follow_up_days: number; ghost_days: number }
+  mail: { search_days: number; max_messages: number; auto_confidence: number }
 }
 
 export interface Board {

@@ -7,8 +7,10 @@ Includes the absolute-path fallbacks that launchd needs
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import shutil
+import signal
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,6 +69,13 @@ class Completed:
 Runner = Callable[[list[str], str, dict[str, str], Path, float], Awaitable[Completed]]
 
 
+async def _kill(process: asyncio.subprocess.Process) -> None:
+    """End a CLI and everything it started: a child left behind would hold its output open, and the wait."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):  # ended already (macOS: EPERM)
+        os.killpg(process.pid, signal.SIGKILL)
+    await process.wait()
+
+
 async def run_process(
     command: list[str], stdin: str, env: dict[str, str], cwd: Path, timeout: float
 ) -> Completed:
@@ -78,17 +87,15 @@ async def run_process(
         stderr=asyncio.subprocess.PIPE,
         env=env,
         cwd=cwd,
+        process_group=0,  # its own group, so that ending it also ends what it started
     )
     try:
         out, err = await asyncio.wait_for(process.communicate(stdin.encode()), timeout=timeout)
     except TimeoutError as error:
-        process.kill()
-        await process.wait()
+        await _kill(process)
         raise ProviderError(f"{Path(command[0]).name} timed out after {timeout:.0f}s") from error
     except asyncio.CancelledError:  # the run was stopped: do not leave the model working
-        if process.returncode is None:
-            process.kill()
-        await process.wait()
+        await _kill(process)
         raise
     return Completed(process.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace"))
 

@@ -12,7 +12,7 @@ experience, fills the applications, and tracks the replies. It sends nothing wit
 ![No API key](https://img.shields.io/badge/models-your%20Claude%20%2F%20Codex%20subscription-d97757)
 
 [Quick start](#quick-start) · [How it works](#how-it-works) · [Setup guide](#setup-guide) ·
-[Daily use](#daily-use) · [Commands](#commands) · [FAQ](#faq--troubleshooting) · [Development](#development)
+[Running](#running) · [Daily use](#daily-use) · [Commands](#commands) · [FAQ](#faq--troubleshooting) · [Development](#development)
 
 <img src="docs/images/review.png" width="900" alt="Reviewing a tailored application: score, reasons, history and the job description, with Ready and Skip">
 
@@ -56,7 +56,7 @@ work and leaves the decisions to you:
 <td width="50%"><img src="docs/images/run.png" alt="The run log: each stage and job as it happens, and the history of runs"></td>
 </tr>
 <tr>
-<td><img src="docs/images/settings.png" alt="Settings: searches as a form"></td>
+<td><img src="docs/images/run-dialog.png" alt="The Run dialog: steps on the left, their settings on the right"></td>
 <td><img src="docs/images/dry-run.png" alt="A dry run: an Ashby form filled by the agent, stopped at Submit"></td>
 </tr>
 </table>
@@ -79,12 +79,12 @@ flowchart LR
 | enrich | Full descriptions and apply links, ATS detection, closed postings | only when a page needs it |
 | score | A 0-100 fit score with reasons, a ghost-job check, and the master CV to tailor from | 1 call per job |
 | draft | A tailored CV, validated and checked for fabrication, as text and PDF | about 2-3 calls per CV |
-| review | You mark each draft ready or skip | none |
+| review | You mark each draft ready or skip, or the *Approve CV* step takes the high scores with nothing to check | none |
 | cover | A cover letter for each ready application | 1 call each |
 | apply | Checks the posting is open, fills the form, stops at submit | a few calls per form |
 | track | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
 
-Each stage stops at its own daily cap (Settings → Advanced), and the stages after it go on with theirs;
+Each stage stops at its own daily cap (set per step in **Run…**), and the stages after it go on with theirs;
 what is left carries over to the next run, and the run's summary says how many still wait. When your
 subscription's limit is reached, every model stage pauses until the next day. Jobs you add by hand go
 first. After them, enriching and scoring take the newest postings and tailoring the highest scores. After every run, and after every apply, jobbot writes a **brief**: what
@@ -108,20 +108,20 @@ uv run jobbot init                           # config/ from the examples, and th
 uv run jobbot serve                          # prints the address and opens it: http://127.0.0.1:8420
 ```
 
-`init` gives you a working example setup with "Alex Example" as the candidate. You can click **Run**
+`init` gives you a working example setup with "Alex Example" as the candidate. You can click **Run…**
 straight away to see the whole flow before you add your own details.
 
 A run uses your subscription, and the example settings search three titles in Sydney on LinkedIn,
 Indeed and a few company boards, so a first run finds a lot: often 100 to 200 postings. With the
 example's daily caps it would score up to 80 of them and tailor up to 15 CVs. For a first look, set
-lower caps on Settings → Advanced (or in `config/settings.yaml`):
+lower caps in **Run…** (or in `config/settings.yaml`):
 
 | Setting | First look | Why |
 |---|---|---|
-| *Calls a day* for Score | 15 | one call per job |
-| *Calls a day* for Draft | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
-| *Calls a day* for Judge | 4 | one call per draft that passes the fact check |
-| *CVs per run, at most* | 1 | |
+| Score → More → *Model calls a day* | 15 | one call per job |
+| Write CV → More → *Writing model calls a day* | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
+| Write CV → More → *Checking model calls a day* | 4 | one call per draft that passes the fact check |
+| Write CV → *CVs per run* | 1 | |
 
 A first run then looks something like this (your numbers will differ):
 
@@ -166,26 +166,25 @@ The example files explain every field. Delete `config/masters/` examples once yo
 
 ### 2. What to search for
 
-On Settings → Job search (or `config/settings.yaml`):
+In **Run… → Find jobs** (or `config/settings.yaml`):
 
-- **What to look for:** a job title and where, for example "Senior Backend Engineer" in "Sydney". Postings
+- **Searches:** a job title and where, for example "Senior Backend Engineer" in "Sydney". Postings
   elsewhere are left out unless they are remote; the places come from these searches.
-- **Where to look:** turn job sites on or off. Under each one, add the companies to watch (Greenhouse,
+  Untick a search to keep it without using it.
+- **Sites:** turn job sites on or off. Under *Companies you follow*, add the ones to watch (Greenhouse,
   Lever and Ashby board names, Workday tenants, or any careers page URL); they are kept in
   `config/employers.yaml`.
-- **Leave out:** titles, companies, description terms and sites.
-
-How far back to search, how many postings per search and a hand-written location list are under Advanced.
+- **Posted within** and **Postings per search:** how far back, and how many. Pick a common value or type your own.
+- **More:** titles, companies, description terms and sites to leave out, and a hand-written location list.
 
 ### 3. Models and limits
 
-The defaults work; change them on Settings → Advanced:
+The defaults work; change them in **Run…**, each under the step it belongs to:
 
-- The score threshold, and how many CVs to tailor per run.
-
-- The provider: `claude` or `codex`.
-- The model per stage. By default, sonnet for scoring and answers, and opus for tailoring.
-- The **daily call cap per stage**. Start low, and raise it once you have seen what a run uses.
+- The passing score (Score), and how many CVs to tailor per run (Write CV).
+- The provider: `claude` or `codex` (Models, or per step).
+- The model per step, under More. By default, sonnet for scoring and answers, and opus for tailoring.
+- The **model calls a day** per step, under More. Start low, and raise it once you have seen what a run uses.
 
 ### 4. Check it
 
@@ -246,13 +245,13 @@ each email to an application. The search terms cover the common ATS, plus SEEK, 
 
 ### 7. The daily run (optional)
 
-On Settings → Integrations → Daily run, pick a time and click **Turn on**. From a terminal:
+In **Run… → Daily run**, turn it on, pick a time and its steps, and click **Save**. From a terminal:
 
 ```bash
 uv run jobbot schedule install --at 08:00      # status, remove
 ```
 
-Every day it runs discover → enrich → score → draft → track, then writes the brief. **It never
+Every day it runs the steps you picked (from the terminal: discover → enrich → score → draft → track), then writes the brief. **It never
 applies.** On macOS it is a launch agent. Off macOS the command prints a crontab line to add instead.
 After upgrading jobbot, run `jobbot schedule install` again so the launch agent marks its runs as scheduled in the history.
 
@@ -260,6 +259,21 @@ After upgrading jobbot, run `jobbot schedule install` again so the launch agent 
 > macOS protects Desktop, Documents and Downloads from background jobs. If jobbot lives in one of
 > them, give its Python **Full Disk Access** (System Settings → Privacy & Security). The dashboard
 > shows the exact file. Otherwise, clone jobbot somewhere else, for example `~/code/jobbot`.
+
+## Running
+
+**Run…** opens a dialog and starts nothing by itself. Tick the steps this run should do, from Find jobs to
+Check replies; the button at the bottom runs them in order. The settings of each step are beside it and
+are saved as you change them.
+
+- **Hands off:** tick everything. *Approve CV* marks high scores with nothing to check as ready, and
+  *Apply* fills their forms. Each one still waits for your click before it is sent, unless you turn on
+  *Send without asking*.
+- **One step, or a few:** tick only those.
+- **Chosen applications:** tick them in the *Ready* or *All* list, then **Run step**.
+- **By hand:** the buttons on the open application do one thing to that one.
+
+**Stop** ends a run where it is. An application being sent is finished first, and what was done is kept.
 
 ## Daily use
 
@@ -271,7 +285,8 @@ After upgrading jobbot, run `jobbot schedule install` again so the launch agent 
    - Above the CV, **Edit** changes the CV text yourself and prints the PDF again, with no model call.
    - **Regenerate** tailors it again, from another master CV if you like, with what you want changed
      ("leave out the payments line"). It is checked as before; a ready one goes back to review.
-3. **Apply** to one application with the buttons on it under *Ready*, or to all of them from **Run**.
+3. **Apply** to one application with the buttons on it under *Ready*, to the ones you tick with **Run step**,
+   or to all of them with the Apply step in **Run…**.
    - A cover letter with a gap (`[TODO: …]`) is marked: **Fill in the letter** opens it at the gap. Until
      then the letter is left out of the form.
    - A **dry run** fills each form and stops at submit, so you can check what would be sent.
@@ -315,7 +330,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 | `init` | Create `config/` from the examples, and the database |
 | `serve [--no-open]` | Start the dashboard and print its address, http://127.0.0.1:8420 (`server.port` to change it) |
 | `status` | Count applications per status |
-| `run [stages…]` | Run stages in order. The default is `discover enrich score draft track`; `all` adds `cover`. It stops before starting if the config has errors, and writes the brief at the end |
+| `run [stages…]` | Run stages in order. The default is `discover enrich score draft track`; `all` adds `cover`; `approve` runs only when you name it. It stops before starting if the config has errors, and writes the brief at the end |
 | `discover` · `enrich` · `score` · `draft` · `cover` | Run one stage |
 | `review [--ready ID…] [--skip ID…]` | List drafts, or move them on |
 | `apply [--live] [--limit N]` | Fill ready applications. It is a dry run unless you pass `--live`, and `--live` asks before each send |
@@ -333,7 +348,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 - **Sending** happens only:
   - on your click on the dashboard;
   - after your yes in the terminal (`apply --live`);
-  - or, if you turn on `submit.auto_submit` in `settings.yaml` (off by default), for applications
+  - or, if you turn on *Send without asking* in **Run… → Apply** (`submit.auto_submit`, off by default), for applications
     scoring at least `auto_min_score` (85 by default) with no risk flags.
 
   A dry run never sends.
@@ -378,7 +393,7 @@ ready in the meantime. Jobs on company sites apply without it.
 <summary><b>"stopped early: daily cap of N calls for 'draft' reached"</b></summary>
 
 That is the cap working as intended. Only that stage stops; the others go on with their own caps, and
-the rest carries over to the next run. Raise the cap on Settings → Advanced if you want more per day.
+the rest carries over to the next run. Raise the cap in **Run…**, under that step's More, if you want more per day.
 Tailoring takes about 2-3 calls per CV, because of the fabrication check and its retries.
 </details>
 

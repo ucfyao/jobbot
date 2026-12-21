@@ -1,4 +1,4 @@
-import { ArrowDownUpIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ListFilterIcon, Loader2Icon, SearchIcon, TriangleAlertIcon, Undo2Icon, XIcon } from 'lucide-react'
+import { ArrowDownUpIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ListFilterIcon, Loader2Icon, SearchIcon, TriangleAlertIcon, Undo2Icon, XIcon } from 'lucide-react'
 import type { JobPage, ReviewDecision, Sort, Status } from '@/api/types'
 import { STATUSES } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
@@ -27,6 +27,7 @@ import { mustFix } from '@/lib/flags'
 import { sentence } from '@/lib/format'
 import type { LiveRow } from '@/lib/live'
 import { type Segment, segmentInfo } from '@/lib/segments'
+import { CHOSEN_STEPS, waitsFor } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
 const PLATFORMS = ['linkedin', 'seek', 'indeed', 'glassdoor', 'greenhouse', 'lever', 'ashby', 'workday', 'company_site', 'email', 'manual']
@@ -55,6 +56,9 @@ interface Props {
   openId: number | null
   onOpen: (id: number) => void
   onReview: (ids: number[], decision: ReviewDecision) => void
+  onRunStep: (stages: string[], ids: number[]) => void
+  busy: boolean // something runs: no other run can start
+  dryRun: boolean // what Apply does, as chosen in the Run dialog
   live: Map<number, LiveRow> // what the current or last run did, by application
   unseen: Set<number> // changed by it and not opened since
 }
@@ -108,7 +112,7 @@ function Flags({ flags }: { flags: string[] }) {
 }
 
 /** The left side of Applications: search and filters, then one short row per application. */
-export function JobList({ segment, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, live, unseen }: Props) {
+export function JobList({ segment, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, onRunStep, busy, dryRun, live, unseen }: Props) {
   const listRef = useOpenRowInView(openId)
   const rows = jobs?.items ?? []
   const total = jobs?.total ?? 0
@@ -122,6 +126,8 @@ export function JobList({ segment, jobs, loading, filters, onFilters, selected, 
   const everyRow = rows.length > 0 && rows.every((job) => selected.includes(job.application_id))
   const someRows = !everyRow && rows.some((job) => selected.includes(job.application_id))
   const selecting = selected.length > 0
+  const chosen = rows.filter((job) => selected.includes(job.application_id))
+  const canRun = segment === 'ready' || all // elsewhere what waits is the person
   const toggle = (id: number) => onSelect(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
 
   return (
@@ -196,18 +202,42 @@ export function JobList({ segment, jobs, loading, filters, onFilters, selected, 
         </span>
         {selecting ? (
           <>
-            <span className="mr-auto">{selected.length} selected</span>
-            <Button size="sm" variant="outline" onClick={() => onReview(selected, 'skip')}>
-              <XIcon /> Skip
+            <span className="mr-auto">{selected.length}
+              <span className={cn(canRun && 'sr-only')}> selected</span>
+            </span>
+            {/* In Ready and All the bar also holds Run step: the other buttons are icons there, to fit. */}
+            <Button size={canRun ? 'icon-sm' : 'sm'} variant="outline" aria-label="Skip" title="Skip" onClick={() => onReview(selected, 'skip')}>
+              <XIcon /> {!canRun && 'Skip'}
             </Button>
             {segment === 'ready' ? (
-              <Button size="sm" variant="outline" onClick={() => onReview(selected, 'draft')}>
-                <Undo2Icon /> Back to review
+              <Button size="icon-sm" variant="outline" aria-label="Back to review" title="Back to review" onClick={() => onReview(selected, 'draft')}>
+                <Undo2Icon />
               </Button>
             ) : (
-              <Button size="sm" onClick={() => onReview(selected, 'ready')}>
+              <Button size="sm" variant={canRun ? 'outline' : 'default'} onClick={() => onReview(selected, 'ready')}>
                 <CheckIcon /> {segment === 'needs' ? 'Try again' : 'Ready'}
               </Button>
+            )}
+            {canRun && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" disabled={busy}>
+                    Run step <ChevronDownIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64">
+                  {CHOSEN_STEPS.map(({ title, stages }) => {
+                    const ids = chosen.filter((job) => waitsFor(job, stages)).map((job) => job.application_id)
+                    return (
+                      <DropdownMenuItem key={title} disabled={ids.length === 0} onSelect={() => onRunStep(stages, ids)}>
+                        {title}
+                        {title === 'Apply' && dryRun && ' (dry run)'}
+                        <span className="ml-auto text-xs text-muted-foreground">{ids.length ? `${ids.length} of ${chosen.length}` : 'none waits for it'}</span>
+                      </DropdownMenuItem>
+                    )
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </>
         ) : (
