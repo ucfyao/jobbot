@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, restore, review, saveCover, saveCv, saveDescription, startRun } from '@/api/client'
 import type { JobDetail as Job, Lane, Outcome, ReviewDecision, SetupId } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
+import { FilterBar } from '@/components/filter-bar'
 import { JobDetail } from '@/components/job-detail'
-import { type Filters, JobList } from '@/components/job-list'
+import { JobList } from '@/components/job-list'
 import { MailBanner } from '@/components/mail/mail-dialog'
 import { RunConsole } from '@/components/run/run-console'
 import { RunDialog, type RunPane } from '@/components/run/run-dialog'
@@ -14,14 +16,16 @@ import { SettingsPage } from '@/components/settings/settings-page'
 import { ConfigErrors, SetupChecklist } from '@/components/setup-checklist'
 import { SiteHeader } from '@/components/site-header'
 import { StatsPage } from '@/components/stats-page'
+import { Button } from '@/components/ui/button'
 import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { useUnseen } from '@/hooks/useUnseen'
 import { useView } from '@/hooks/useView'
 import { useWide } from '@/hooks/useWide'
+import type { Filters } from '@/lib/filters'
 import { errorText } from '@/lib/format'
 import { liveRows } from '@/lib/live'
-import { type Segment, segmentInfo } from '@/lib/segments'
+import { countOf, type Segment, segmentInfo } from '@/lib/segments'
 import { sentOrder } from '@/lib/sent'
 import { DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
 import { mayLeave } from '@/lib/unsaved'
@@ -55,7 +59,9 @@ export default function App() {
   })
   const { tab, segment } = view
   const main = useRef<HTMLElement>(null)
-  useEffect(() => main.current?.scrollTo(0, 0), [tab, view.settings]) // another page starts at its top
+  useEffect(() => {
+    main.current?.scrollTo(0, 0) // another page starts at its top. Not returned: newer browsers give a promise, which React would call
+  }, [tab, view.settings])
 
   function changeFilters(change: Partial<Filters>) {
     // Any change but paging starts again from page 1 with nothing selected.
@@ -371,7 +377,6 @@ export default function App() {
           onRun={() => setRunOpen(true)}
           onShowConsole={() => setConsoleOpen(true)}
           onStopped={task.refresh}
-          onAddJob={() => setAddOpen(true)}
           onError={(m) => toast.error(m)}
         />
         <main ref={main} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:p-6">
@@ -380,12 +385,21 @@ export default function App() {
             <>
               <div className={cn('shrink-0 space-y-4 pb-4', openId !== null && 'max-lg:hidden')}>
                 <SetupChecklist setup={setup.data} onGo={goSetup} />
-                <SegmentTabs
-                  value={segment}
-                  onChange={goSegment}
-                  overview={overview.data}
-                  mailPending={mail.data?.account.connected ? mail.data.pending.length : 0}
-                />
+                <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
+                  <SegmentTabs
+                    value={segment}
+                    onChange={goSegment}
+                    overview={overview.data}
+                    mailPending={mail.data?.account.connected ? mail.data.pending.length : 0}
+                  />
+                  <div className="flex flex-1 gap-2">
+                    {segment !== 'sent' && <FilterBar segment={segment} filters={filters} onFilters={changeFilters} />}
+                    <Button variant="outline" className="ml-auto pointer-coarse:h-11 pointer-coarse:min-w-11" onClick={() => setAddOpen(true)} aria-label="Add job">
+                      <PlusIcon />
+                      <span className="hidden sm:inline">Add job</span>
+                    </Button>
+                  </div>
+                </div>
                 {sent && <MailBanner mail={mail.data} busy={running} onChange={refreshAll} />}
               </div>
               <div className="flex min-h-112 flex-1 overflow-hidden rounded-lg border">
@@ -399,6 +413,7 @@ export default function App() {
                     <JobList
                       segment={segment}
                       jobs={jobs.data?.page ?? null}
+                      count={countOf(overview.data, segment)}
                       loading={jobs.loading}
                       filters={filters}
                       onFilters={changeFilters}
