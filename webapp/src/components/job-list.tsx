@@ -1,28 +1,22 @@
-import { ArrowDownUpIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ListFilterIcon, Loader2Icon, SearchIcon, TriangleAlertIcon, Undo2Icon, XIcon } from 'lucide-react'
-import type { JobPage, ReviewDecision, Sort, Status } from '@/api/types'
-import { STATUSES } from '@/api/types'
+import { ArrowDownUpIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, TriangleAlertIcon, Undo2Icon, XIcon } from 'lucide-react'
+import type { JobPage, ReviewDecision, Sort } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
 import { Flash, LiveText, UnseenDot } from '@/components/run/live-mark'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useOpenRowInView } from '@/hooks/useOpenRowInView'
+import { activeCount, type Filters } from '@/lib/filters'
 import { mustFix } from '@/lib/flags'
 import { sentence } from '@/lib/format'
 import type { LiveRow } from '@/lib/live'
@@ -30,24 +24,13 @@ import { type Segment, segmentInfo } from '@/lib/segments'
 import { CHOSEN_STEPS, waitsFor } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
-const PLATFORMS = ['linkedin', 'seek', 'indeed', 'glassdoor', 'greenhouse', 'lever', 'ashby', 'workday', 'company_site', 'email', 'manual']
 const SORTS: Record<Sort, string> = { score: 'Best score', company: 'Company', discovered: 'Newest found', updated: 'Last updated' }
-const SCORES = [60, 75, 85]
 const PAGE_SIZES = [25, 50, 100, 200]
-
-export interface Filters {
-  status: Status[]
-  platform: string[]
-  minScore: number | null
-  search: string
-  sort: Sort
-  page: number
-  pageSize: number
-}
 
 interface Props {
   segment: Exclude<Segment, 'sent'> // Sent has its own list
   jobs: JobPage | null
+  count: number | null // how many the segment holds without the filters; null for All
   loading: boolean
   filters: Filters
   onFilters: (change: Partial<Filters>) => void
@@ -63,28 +46,7 @@ interface Props {
   unseen: Set<number> // changed by it and not opened since
 }
 
-/** One filter in the Filter menu where several values can be ticked. */
-function MultiFilter({ title, options, value, onChange }: { title: string; options: string[]; value: string[]; onChange: (v: string[]) => void }) {
-  return (
-    <DropdownMenuSub>
-      <DropdownMenuSubTrigger>{title}</DropdownMenuSubTrigger>
-      <DropdownMenuSubContent className="w-48">
-        {options.map((option) => (
-          <DropdownMenuCheckboxItem
-            key={option}
-            checked={value.includes(option)}
-            onSelect={(e) => e.preventDefault()}
-            onCheckedChange={() => onChange(value.includes(option) ? value.filter((x) => x !== option) : [...value, option])}
-          >
-            {sentence(option)}
-          </DropdownMenuCheckboxItem>
-        ))}
-      </DropdownMenuSubContent>
-    </DropdownMenuSub>
-  )
-}
-
-/** A filter that is on, under the search box. Clicking it takes it off. */
+/** A filter that is on, above the list where the filters share one menu (below xl). Clicking it takes it off. */
 function FilterChip({ text, onRemove }: { text: string; onRemove: () => void }) {
   return (
     <Button variant="secondary" size="xs" className="max-w-full font-normal" aria-label={`Remove filter: ${text}`} onClick={onRemove}>
@@ -111,8 +73,8 @@ function Flags({ flags }: { flags: string[] }) {
   )
 }
 
-/** The left side of Applications: search and filters, then one short row per application. */
-export function JobList({ segment, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, onRunStep, busy, dryRun, live, unseen }: Props) {
+/** The left side of Applications: the filters that are on, then one short row per application. */
+export function JobList({ segment, jobs, count, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, onRunStep, busy, dryRun, live, unseen }: Props) {
   const listRef = useOpenRowInView(openId)
   const rows = jobs?.items ?? []
   const total = jobs?.total ?? 0
@@ -120,9 +82,11 @@ export function JobList({ segment, jobs, loading, filters, onFilters, selected, 
   const all = segment === 'all' // only All has a Status filter: the other segments are a set of statuses
   const mixed = all || segment === 'needs' // the rows differ in status, so each shows its own
   const status = all ? filters.status : []
-  const active = status.length + filters.platform.length + (filters.minScore === null ? 0 : 1)
+  const active = activeCount(filters, segment)
   const filtered = active > 0 || filters.search !== ''
-  const clear = { ...(all ? { status: [] } : {}), platform: [], minScore: null }
+  // The tab counts the whole segment: say how many of those the filters leave.
+  const ofAll = filtered && count !== null && count >= total ? count : null
+  const shown = ofAll === null ? total : `${total} of ${ofAll}`
   const everyRow = rows.length > 0 && rows.every((job) => selected.includes(job.application_id))
   const someRows = !everyRow && rows.some((job) => selected.includes(job.application_id))
   const selecting = selected.length > 0
@@ -132,64 +96,17 @@ export function JobList({ segment, jobs, loading, filters, onFilters, selected, 
 
   return (
     <>
-      <div className="space-y-2 px-3 pt-3 pb-1">
-        <div className="flex gap-2">
-          <div className="relative min-w-0 flex-1">
-            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              className="h-8 pl-8"
-              aria-label="Search applications"
-              placeholder="Search company, role or place"
-              value={filters.search}
-              onChange={(e) => onFilters({ search: e.target.value })}
-            />
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" aria-label={active ? `Filter, ${active} on` : 'Filter'} title="Filter">
-                <ListFilterIcon />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              {all && <MultiFilter title="Status" options={STATUSES} value={filters.status} onChange={(v) => onFilters({ status: v as Status[] })} />}
-              <MultiFilter title="Source" options={PLATFORMS} value={filters.platform} onChange={(platform) => onFilters({ platform })} />
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>Score</DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-36">
-                  <DropdownMenuRadioGroup
-                    value={filters.minScore === null ? 'any' : String(filters.minScore)}
-                    onValueChange={(v) => onFilters({ minScore: v === 'any' ? null : Number(v) })}
-                  >
-                    <DropdownMenuRadioItem value="any">Any score</DropdownMenuRadioItem>
-                    {SCORES.map((n) => (
-                      <DropdownMenuRadioItem key={n} value={String(n)}>
-                        {n} and up
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              {active > 0 && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => onFilters(clear)}>Clear filters</DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
+      {active > 0 && (
+        <div className="flex flex-wrap gap-1.5 px-3 pt-3 pb-1 xl:hidden">
+          {status.map((s) => (
+            <FilterChip key={s} text={sentence(s)} onRemove={() => onFilters({ status: status.filter((x) => x !== s) })} />
+          ))}
+          {filters.platform.map((p) => (
+            <FilterChip key={p} text={sentence(p)} onRemove={() => onFilters({ platform: filters.platform.filter((x) => x !== p) })} />
+          ))}
+          {filters.minScore !== null && <FilterChip text={`Score ${filters.minScore} and up`} onRemove={() => onFilters({ minScore: null })} />}
         </div>
-        {active > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {status.map((s) => (
-              <FilterChip key={s} text={sentence(s)} onRemove={() => onFilters({ status: status.filter((x) => x !== s) })} />
-            ))}
-            {filters.platform.map((p) => (
-              <FilterChip key={p} text={sentence(p)} onRemove={() => onFilters({ platform: filters.platform.filter((x) => x !== p) })} />
-            ))}
-            {filters.minScore !== null && <FilterChip text={`Score ${filters.minScore} and up`} onRemove={() => onFilters({ minScore: null })} />}
-          </div>
-        )}
-      </div>
+      )}
 
       <div className="flex h-10 shrink-0 items-center gap-3 border-b px-3 text-xs text-muted-foreground">
         <span className="flex w-9 justify-center pointer-coarse:w-4">
@@ -242,7 +159,7 @@ export function JobList({ segment, jobs, loading, filters, onFilters, selected, 
           </>
         ) : (
           <>
-            <span className="mr-auto">{jobs ? `${total} application${total === 1 ? '' : 's'}` : ''}</span>
+            <span className="mr-auto">{jobs ? `${shown} application${(ofAll ?? total) === 1 ? '' : 's'}` : ''}</span>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 {/* Pulled right by its own padding, so the text ends in line with the Filter button. */}
