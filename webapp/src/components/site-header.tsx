@@ -1,6 +1,7 @@
 import { BriefcaseBusinessIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { PageLink } from '@/components/page-link'
+import { PAGE_X } from '@/lib/layout'
 import { cn } from '@/lib/utils'
 import { hashOf, type Tab, type View } from '@/lib/view'
 
@@ -19,7 +20,7 @@ interface Props {
 export function SiteHeader({ view, onGo, children }: Props) {
   const { tab } = view
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 sm:gap-3 lg:px-6">
+    <header className={cn('flex h-14 shrink-0 items-center gap-2 border-b bg-background sm:gap-3', PAGE_X)}>
       <div className="flex items-center gap-2 max-sm:hidden">
         <div className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
           <BriefcaseBusinessIcon className="size-4" />

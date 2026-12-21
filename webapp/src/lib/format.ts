@@ -51,3 +51,8 @@ export function scoreTone(score: number | null): string {
   if (score >= 60) return 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
   return 'bg-muted text-muted-foreground'
 }
+
+/** Some job sites run a bold heading into its text ("**The role**We are…"): puts the text in a paragraph of its own. */
+export function splitHeadings(markdown: string): string {
+  return markdown.replace(/^(\*\*[^*\n]+\*\*)(?=[A-Z])/gm, '$1\n\n')
+}

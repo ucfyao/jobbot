@@ -25,6 +25,7 @@ import { useView } from '@/hooks/useView'
 import { useWide } from '@/hooks/useWide'
 import type { Filters } from '@/lib/filters'
 import { errorText } from '@/lib/format'
+import { PAGE_X } from '@/lib/layout'
 import { liveRows } from '@/lib/live'
 import { countOf, type Segment, segmentInfo } from '@/lib/segments'
 import { sentOrder } from '@/lib/sent'
@@ -387,7 +388,7 @@ export default function App() {
         <SiteHeader view={view} onGo={go}>
           {running && !runInRow && runButton}
         </SiteHeader>
-        <main ref={main} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:p-6">
+        <main ref={main} className={cn('flex min-h-0 flex-1 flex-col overflow-y-auto py-4 lg:py-6', PAGE_X)}>
           {tab !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openBrokenFile(setup.data?.errors ?? [])} />}
           {tab === 'applications' && (
             <>
@@ -414,7 +415,7 @@ export default function App() {
               <div className="flex min-h-112 flex-1 overflow-hidden rounded-lg border">
                 <section
                   aria-label="Applications list"
-                  className={cn('flex w-full flex-col lg:w-88 lg:shrink-0 lg:border-r', openId !== null && 'max-lg:hidden')}
+                  className={cn('flex w-full flex-col lg:w-88 lg:shrink-0 lg:border-r 2xl:w-100', openId !== null && 'max-lg:hidden')}
                 >
                   {segment === 'sent' ? (
                     <SentList board={board.data} openId={openId} onOpen={setOpenId} closedOpen={closedOpen} onClosedOpen={setClosedOpen} live={live} unseen={unseen} />
