@@ -4,6 +4,7 @@ import { getConfig } from '@/api/client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
+import { mayLeave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { CONFIG_FILES, YOUR_FILES } from './file-groups'
@@ -58,7 +59,7 @@ export function SettingsPage({ busy, tab: asked, onTab: setTab, file, onFile }: 
             key={t.id}
             type="button"
             aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => setTab(t.id)}
+            onClick={() => t.id !== tab && mayLeave() && setTab(t.id)}
             className={cn(
               'flex shrink-0 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap hover:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground',
               tab === t.id && 'bg-muted font-medium',

@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { errorText } from '@/lib/format'
+import { useUnsaved } from '@/lib/unsaved'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const copy = <T,>(value: T): T => structuredClone(value)
@@ -33,12 +34,16 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
   keys: K[],
   onSaved: () => void,
   toFile: (key: string, value: unknown) => unknown = (_key, value) => value, // the shape written to the file
+  check: (draft: Pick<T, K>) => FieldProblem[] = () => [], // what must be fixed before the draft can be written
 ) {
   const pick = (v: T | null): Pick<T, K> | null => (v ? (Object.fromEntries(keys.map((k) => [k, copy(v[k])])) as Pick<T, K>) : null)
   const [draft, setDraft] = useState(() => pick(values))
   const [saving, setSaving] = useState(false)
   const [problems, setProblems] = useState<FieldProblem[]>([])
-  const changed = values && draft ? keys.filter((k) => !same(values[k], draft[k])) : []
+  const changed = values && draft ? keys.filter((k) => !same(toFile(k, values[k]), toFile(k, draft[k]))) : []
+  const blocking = draft ? check(draft) : []
+  const all = [...blocking, ...problems]
+  useUnsaved(file, changed.length > 0 || blocking.length > 0)
 
   // The config is fetched on demand only (on opening and after a save), so new values replace the draft.
   const valuesKey = JSON.stringify(values ? keys.map((k) => values[k]) : null)
@@ -52,7 +57,7 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
   }
 
   async function save() {
-    if (!draft || changed.length === 0) return
+    if (!draft || changed.length === 0 || blocking.length > 0) return
     setSaving(true)
     setProblems([])
     try {
@@ -74,6 +79,7 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
     draft,
     set,
     dirty: changed.length > 0,
+    blocked: blocking.length > 0,
     saving,
     save,
     reset: () => {
@@ -82,10 +88,10 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
     },
     /** Messages for fields at `path` (e.g. "search.queries") or inside it. */
     problemsAt: (path: string) =>
-      problems.filter((p) => inside(p.loc, path)).map((p) => ({ message: `${p.message}${p.loc !== path ? ` (${p.loc.slice(path.length + 1)})` : ''}` })),
+      all.filter((p) => inside(p.loc, path)).map((p) => ({ message: `${p.message}${p.loc !== path ? ` (${p.loc.slice(path.length + 1)})` : ''}` })),
     /** Whether a field at `path` or inside it has a problem: marks its input in red. */
-    invalid: (path: string) => problems.some((p) => inside(p.loc, path)),
-    problems,
+    invalid: (path: string) => all.some((p) => inside(p.loc, path)),
+    problems: all,
   }
 }
 
@@ -204,7 +210,7 @@ export function NumberInput({
   )
 }
 
-type Savable = Pick<ConfigForm, 'dirty' | 'saving' | 'save' | 'reset' | 'problems'> & { file: string }
+type Savable = Pick<ConfigForm, 'dirty' | 'blocked' | 'saving' | 'save' | 'reset' | 'problems'> & { file: string }
 
 /** Sticks to the bottom of the page while one of the page's forms has something to save. */
 export function SaveBar({ forms }: { forms: Savable[] }) {
@@ -240,7 +246,7 @@ export function SaveBar({ forms }: { forms: Savable[] }) {
           onClick={async () => {
             for (const f of dirty) await f.save()
           }}
-          disabled={saving || dirty.length === 0}
+          disabled={saving || dirty.length === 0 || forms.some((f) => f.blocked)}
         >
           {saving && <Loader2Icon className="animate-spin" />} Save
         </Button>

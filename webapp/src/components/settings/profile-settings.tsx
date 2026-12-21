@@ -1,5 +1,6 @@
 import { PlusIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
-import type { ProfileValues } from '@/api/types'
+import { useMemo } from 'react'
+import type { FieldProblem, ProfileValues } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
@@ -28,11 +29,55 @@ const KNOWN: Record<FactKey, [string, string, string][]> = {
   availability: [['notice_period', 'Notice period', 'e.g. 2 weeks']],
 }
 
-// A fact or skill group still waiting for its name stays out of the file.
-const withoutBlankKeys = (key: string, value: unknown) =>
-  ['work_authorization', 'availability', 'skills_boundary'].includes(key)
-    ? Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([k]) => k.trim()))
+// Facts and skill groups are edited as rows: in an object, a name typed past an existing one ("backend" on the
+// way to "backend_extra") would replace that entry. `field` marks the rows that have a labelled field.
+type FactRow = { name: string; value: string; field: boolean }
+type SkillRow = { name: string; value: string[] }
+type Draft = Omit<ProfileValues, FactKey | 'skills_boundary'> & Record<FactKey, FactRow[]> & { skills_boundary: SkillRow[] }
+
+const factRows = (group: FactKey, facts: Record<string, string>): FactRow[] => {
+  const fields = KNOWN[group].map(([key]) => key)
+  return [
+    ...Object.entries(facts).map(([name, value]) => ({ name, value, field: fields.includes(name) })),
+    ...fields.filter((key) => !(key in facts)).map((name) => ({ name, value: '', field: true })),
+  ]
+}
+
+const toDraft = (v: ProfileValues): Draft => ({
+  ...v,
+  work_authorization: factRows('work_authorization', v.work_authorization),
+  availability: factRows('availability', v.availability),
+  skills_boundary: Object.entries(v.skills_boundary).map(([name, value]) => ({ name, value })),
+})
+
+const ROWS = ['work_authorization', 'availability', 'skills_boundary'] as const
+
+/** Rows back to the file's shape, without unnamed rows and emptied fields. */
+const toFile = (key: string, value: unknown) =>
+  (ROWS as readonly string[]).includes(key)
+    ? Object.fromEntries(
+        (value as (FactRow | SkillRow)[])
+          .filter((row) => row.name.trim() && !('field' in row && row.field && !row.value.trim()))
+          .map((row) => [row.name.trim(), row.value]),
+      )
     : value
+
+/** What is wrong with the name of row `i`: used twice, or missing while the row holds something. */
+function nameProblem(rows: (FactRow | SkillRow)[], i: number): string | null {
+  const name = rows[i].name.trim()
+  if (!name) return rows[i].value.length > 0 ? 'Give this row a name' : null
+  if ('field' in rows[i] && (rows[i] as FactRow).field) return null // the row that repeats its name is the one to change
+  const taken = rows.some((row, j) => j !== i && row.name.trim() === name)
+  return taken ? `"${name}" is already used` : null
+}
+
+const nameProblems = (draft: Pick<Draft, (typeof ROWS)[number]>): FieldProblem[] =>
+  ROWS.flatMap((key) =>
+    draft[key].flatMap((_, i) => {
+      const message = nameProblem(draft[key], i)
+      return message ? [{ loc: `${key}#${i}`, message, line: null }] : []
+    }),
+  )
 
 interface Props {
   values: ProfileValues | null
@@ -41,7 +86,8 @@ interface Props {
 }
 
 export function ProfileSettings({ values, onSaved, onOpenFile }: Props) {
-  const form = useConfigForm('profile.yaml', values, [...KEYS], onSaved, withoutBlankKeys)
+  const rows = useMemo(() => values && toDraft(values), [values])
+  const form = useConfigForm('profile.yaml', rows, [...KEYS], onSaved, toFile, nameProblems)
   const d = form.draft
   if (!values || !d)
     return (
@@ -126,65 +172,68 @@ export function ProfileSettings({ values, onSaved, onOpenFile }: Props) {
   )
 }
 
-type ProfileForm = ReturnType<typeof useConfigForm<ProfileValues, (typeof KEYS)[number]>>
+type ProfileForm = ReturnType<typeof useConfigForm<Draft, (typeof KEYS)[number]>>
 
 /** The known keys of one fact group as labelled fields; an emptied field leaves the file. */
 function Facts({ form, name }: { form: ProfileForm; name: FactKey }) {
-  const group = form.draft?.[name] ?? {}
-  const setKey = (key: string, value: string) => {
-    const next = { ...group }
-    if (value.trim()) next[key] = value
-    else delete next[key]
-    form.set(name, next)
-  }
+  const rows = form.draft?.[name] ?? []
   return (
     <>
       {KNOWN[name].map(([key, label, placeholder]) => (
         <Field key={key}>
           <FieldLabel htmlFor={`p-${key}`}>{label}</FieldLabel>
-          <Input id={`p-${key}`} placeholder={placeholder} value={group[key] ?? ''} onChange={(e) => setKey(key, e.target.value)} />
+          <Input
+            id={`p-${key}`}
+            placeholder={placeholder}
+            value={rows.find((row) => row.field && row.name === key)?.value ?? ''}
+            onChange={(e) => form.set(name, rows.map((row) => (row.field && row.name === key ? { ...row, value: e.target.value } : row)))}
+          />
         </Field>
       ))}
     </>
   )
 }
 
-/** Fact keys the form has no field for, as name / value rows (kept in work_authorization). */
+/** Fact keys the form has no field for, as name / value rows (new ones go in work_authorization). */
 function OtherFacts({ form }: { form: ProfileForm }) {
   const d = form.draft
   if (!d) return null
-  const known = new Set(Object.values(KNOWN).flatMap((rows) => rows.map(([key]) => key)))
-  const rows: [FactKey, string, string][] = (['work_authorization', 'availability'] as const).flatMap((group) =>
-    Object.entries(d[group])
-      .filter(([key]) => !known.has(key))
-      .map(([key, value]): [FactKey, string, string] => [group, key, value]),
-  )
-  const rename = (group: FactKey, from: string, to: string) =>
-    form.set(group, Object.fromEntries(Object.entries(d[group]).map(([k, v]) => [k === from ? to : k, v])))
+  const groups = ['work_authorization', 'availability'] as const
+  const change = (group: FactKey, i: number, to: Partial<FactRow>) => form.set(group, d[group].map((row, j) => (j === i ? { ...row, ...to } : row)))
   return (
     <Field>
       <FieldLabel>Other facts</FieldLabel>
       <FieldDescription>Anything else a posting may ask about, such as a security clearance or salary expectation.</FieldDescription>
-      {rows.map(([group, key, value], i) => (
-        <div key={i} className="flex gap-2">
-          <Input aria-label="Fact" placeholder="e.g. clearance" value={key} onChange={(e) => rename(group, key, e.target.value)} />
-          <Input aria-label="Value" placeholder="e.g. Baseline" value={value} onChange={(e) => form.set(group, { ...d[group], [key]: e.target.value })} />
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Remove fact"
-            onClick={() => form.set(group, Object.fromEntries(Object.entries(d[group]).filter(([k]) => k !== key)))}
-          >
-            <Trash2Icon />
-          </Button>
-        </div>
-      ))}
+      {groups.flatMap((group) =>
+        d[group].map((row, i) => {
+          if (row.field) return null
+          const problem = nameProblem(d[group], i)
+          return (
+            <div key={`${group}-${i}`} className="space-y-1">
+              <div className="flex gap-2">
+                <Input
+                  aria-label="Fact"
+                  placeholder="e.g. clearance"
+                  aria-invalid={problem !== null || undefined}
+                  value={row.name}
+                  onChange={(e) => change(group, i, { name: e.target.value })}
+                />
+                <Input aria-label="Value" placeholder="e.g. Baseline" value={row.value} onChange={(e) => change(group, i, { value: e.target.value })} />
+                <Button variant="ghost" size="icon" aria-label="Remove fact" onClick={() => form.set(group, d[group].filter((_, j) => j !== i))}>
+                  <Trash2Icon />
+                </Button>
+              </div>
+              {problem && <Problems errors={[{ message: problem }]} />}
+            </div>
+          )
+        }),
+      )}
       <div>
         <Button
           variant="outline"
           size="sm"
-          disabled={'' in d.work_authorization}
-          onClick={() => form.set('work_authorization', { ...d.work_authorization, '': '' })}
+          disabled={d.work_authorization.some((row) => !row.name)}
+          onClick={() => form.set('work_authorization', [...d.work_authorization, { name: '', value: '', field: false }])}
         >
           <PlusIcon /> Add a fact
         </Button>
@@ -195,31 +244,38 @@ function OtherFacts({ form }: { form: ProfileForm }) {
 
 /** skills_boundary: one row per group, its name and its skills. */
 function Skills({ form }: { form: ProfileForm }) {
-  const skills = form.draft?.skills_boundary ?? {}
-  const entries = Object.entries(skills)
-  const write = (next: [string, string[]][]) => form.set('skills_boundary', Object.fromEntries(next))
+  const rows = form.draft?.skills_boundary ?? []
+  const write = (next: SkillRow[]) => form.set('skills_boundary', next)
+  const change = (i: number, to: Partial<SkillRow>) => write(rows.map((row, j) => (j === i ? { ...row, ...to } : row)))
   return (
     <div className="space-y-3">
-      {entries.map(([group, items], i) => (
-        <div key={i} className="grid gap-2 sm:grid-cols-[11rem_1fr_2.25rem] sm:items-start">
-          <Input
-            aria-label="Group"
-            placeholder="e.g. languages"
-            value={group}
-            onChange={(e) => write(entries.map((entry, j) => (j === i ? [e.target.value, entry[1]] : entry)))}
-          />
-          <TagInput
-            placeholder="e.g. Python, TypeScript"
-            invalid={form.invalid(`skills_boundary.${group}`)}
-            value={items}
-            onChange={(v) => write(entries.map((entry, j) => (j === i ? [entry[0], v] : entry)))}
-          />
-          <Button variant="ghost" size="icon" aria-label={`Remove ${group || 'group'}`} onClick={() => write(entries.filter((_, j) => j !== i))}>
-            <Trash2Icon />
-          </Button>
-        </div>
-      ))}
-      <Button variant="outline" size="sm" disabled={'' in skills} onClick={() => write([...entries, ['', []]])}>
+      {rows.map((row, i) => {
+        const problem = nameProblem(rows, i)
+        return (
+          <div key={i} className="space-y-1">
+            <div className="grid gap-2 sm:grid-cols-[11rem_1fr_2.25rem] sm:items-start">
+              <Input
+                aria-label="Group"
+                placeholder="e.g. languages"
+                aria-invalid={problem !== null || undefined}
+                value={row.name}
+                onChange={(e) => change(i, { name: e.target.value })}
+              />
+              <TagInput
+                placeholder="e.g. Python, TypeScript"
+                invalid={form.invalid(`skills_boundary.${row.name}`)}
+                value={row.value}
+                onChange={(value) => change(i, { value })}
+              />
+              <Button variant="ghost" size="icon" aria-label={`Remove ${row.name || 'group'}`} onClick={() => write(rows.filter((_, j) => j !== i))}>
+                <Trash2Icon />
+              </Button>
+            </div>
+            {problem && <Problems errors={[{ message: problem }]} />}
+          </div>
+        )
+      })}
+      <Button variant="outline" size="sm" disabled={rows.some((row) => !row.name)} onClick={() => write([...rows, { name: '', value: [] }])}>
         <PlusIcon /> Add a group
       </Button>
       <Problems errors={form.problemsAt('skills_boundary')} />
