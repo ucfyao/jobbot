@@ -190,3 +190,25 @@ def test_config_check_reports_what_would_not_load(config_dir: Path) -> None:
     bad = runner.invoke(cli, ["config", "check"])
     assert bad.exit_code == 1
     assert "gate.match_threshold" in bad.output and "plugin acme" in bad.output
+
+
+def test_a_master_cv_is_deleted_unless_it_is_needed(client: TestClient, config_dir: Path) -> None:
+    def delete(name: str) -> int:
+        return client.delete("/api/config/file", params={"name": name}).status_code
+
+    masters = config_dir / "masters"
+    client.put("/api/config/file", json={"name": "masters/go.md", "text": "# Go\n"})
+    client.patch(
+        "/api/config/values", json={"name": "settings.yaml", "values": {"gate.baseline_master": "go"}}
+    )
+    assert delete("masters/go.md") == 409  # scoring compares jobs with it
+    client.patch("/api/config/values", json={"name": "settings.yaml", "values": {"gate.baseline_master": ""}})
+    assert delete("masters/go.md") == 204
+    assert not (masters / "go.md").exists() and (masters / "go.md.bak").read_text() == "# Go\n"
+    assert (
+        delete("masters/go.md") == 404 and delete("profile.yaml") == 404 and delete("masters/../x.md") == 404
+    )
+
+    left = sorted(masters.glob("*.md"))
+    codes = [delete(f"masters/{path.name}") for path in left]
+    assert codes == [204] * (len(left) - 1) + [409]  # tailoring needs one

@@ -87,6 +87,8 @@ export const getStats = (days: number | null) => request<StatsView>(days ? `/api
 export const getConfig = () => request<ConfigView>('/api/config')
 export const getConfigFile = (name: string) => request<ConfigText>(`/api/config/file?name=${encodeURIComponent(name)}`)
 export const saveConfigFile = (name: string, text: string) => post<ConfigSaved>('/api/config/file', { name, text }, 'PUT')
+/** Only a master CV can be deleted. */
+export const deleteMaster = (name: string) => request<void>(`/api/config/file?name=${encodeURIComponent(name)}`, { method: 'DELETE' })
 /** Set single values by path ("gate.match_threshold"); null unsets one. The rest of the file stays as it is. */
 export const saveConfigValues = (name: FormFile, values: Record<string, unknown>) =>
   post<ConfigSaved>('/api/config/values', { name, values }, 'PATCH')

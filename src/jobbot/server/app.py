@@ -28,7 +28,7 @@ from jobbot.db.connect import connect
 from jobbot.domain.models import Actor, ApplyRun, Note, Platform, Status
 from jobbot.domain.state import InvalidTransition
 from jobbot.pipeline import progress
-from jobbot.server.config import ConfigDir, Invalid
+from jobbot.server.config import ConfigDir, InUse, Invalid
 from jobbot.server.contracts import (
     Account,
     Added,
@@ -727,6 +727,15 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         except Invalid as error:
             raise _invalid(error) from error
         return _saved(config, body.name)
+
+    @api.delete("/api/config/file", status_code=204)
+    def delete_master(name: str) -> None:
+        try:
+            config.delete_master(name)
+        except KeyError as error:
+            raise HTTPException(404, f"{name} is not a master CV") from error
+        except InUse as error:
+            raise HTTPException(409, str(error)) from error
 
     @api.patch("/api/config/values")
     def save_config_values(body: ValueSave) -> ConfigSaved:

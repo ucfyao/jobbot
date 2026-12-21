@@ -47,6 +47,10 @@ class Invalid(Exception):
         self.errors = errors
 
 
+class InUse(Exception):
+    """A file that cannot be deleted, with the reason to show."""
+
+
 class _SitesDomains(BaseModel):
     domains: list[str] = Field(default_factory=list)
 
@@ -200,6 +204,23 @@ class ConfigDir:
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
         self.on_saved(name)
+
+    def delete_master(self, name: str) -> None:
+        """Remove a master CV; its text stays beside the others as <file>.bak. Raises InUse for the last
+        one and for the one scoring compares jobs with."""
+        path = self.path(name)
+        if not _MASTER.match(name) or not path.is_file():
+            raise KeyError(name)
+        with self._writing:
+            if sum(f.name.startswith("masters/") for f in self.files()) < 2:
+                raise InUse("this is your only master CV, and tailoring needs one: add another first")
+            try:
+                baseline = self.check("settings.yaml", self.read("settings.yaml")).gate.baseline_master
+            except Invalid:
+                baseline = ""
+            if baseline == path.stem:
+                raise InUse("scoring compares jobs with this CV: pick another in Run → Score first")
+            os.replace(path, path.with_name(path.name + ".bak"))
 
     def update_values(self, name: str, values: dict[str, Any]) -> None:
         """Set single values from a form ("gate.match_threshold": 73) in one write. Everything else in the

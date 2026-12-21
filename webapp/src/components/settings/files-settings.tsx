@@ -1,11 +1,11 @@
 import { markdown } from '@codemirror/lang-markdown'
 import { yaml } from '@codemirror/lang-yaml'
 import CodeMirror, { EditorView } from '@uiw/react-codemirror'
-import { FilePlusIcon, Loader2Icon } from 'lucide-react'
+import { FilePlusIcon, Loader2Icon, Trash2Icon } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { ApiError, getConfigFile, saveConfigFile } from '@/api/client'
+import { ApiError, deleteMaster, getConfigFile, saveConfigFile } from '@/api/client'
 import type { ConfigFileInfo, FieldProblem } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -41,6 +41,7 @@ export function FilesSettings({ files: all, groups, onSaved, name: requested, on
   const name = files.some((f) => f.name === requested)
     ? requested
     : (files.find((f) => f.name.startsWith(requested))?.name ?? files.find((f) => groups[0].match(f.name))?.name ?? '')
+  const masters = files.map((f) => f.name).filter((n) => n.startsWith('masters/'))
   const { resolvedTheme } = useTheme()
   const [saved, setSaved] = useState<string | null>(null) // text on disk; null while loading
   const [text, setText] = useState('')
@@ -106,6 +107,29 @@ export function FilesSettings({ files: all, groups, onSaved, name: requested, on
     }
   }
 
+  async function removeMaster() {
+    if (saved === null || (dirty && !window.confirm(`Delete ${name} with your unsaved changes?`))) return
+    const next = masters[masters.indexOf(name) + 1] ?? masters[masters.indexOf(name) - 1]
+    try {
+      await deleteMaster(name)
+    } catch (error) {
+      toast.error(errorText(error))
+      return
+    }
+    setName(next)
+    onSaved()
+    toast(`Deleted ${name}`, { duration: 10000, action: { label: 'Undo', onClick: () => restoreMaster(name, saved) } })
+  }
+
+  async function restoreMaster(path: string, was: string) {
+    try {
+      await saveConfigFile(path, was)
+      onSaved()
+    } catch (error) {
+      toast.error(errorText(error))
+    }
+  }
+
   return (
     <div className="grid gap-6 lg:grid-cols-[14rem_1fr]">
       <nav className="space-y-4" aria-label="Config files">
@@ -154,6 +178,18 @@ export function FilesSettings({ files: all, groups, onSaved, name: requested, on
             <p className="text-sm text-muted-foreground">{ABOUT[name] ?? 'A master CV: tailoring starts from it, and never adds what it lacks.'}</p>
           </div>
           <div className="ml-auto flex gap-2">
+            {masters.includes(name) && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Delete ${name}`}
+                title={masters.length > 1 ? 'Delete this master CV' : 'Your only master CV: add another before you delete it'}
+                disabled={masters.length < 2 || saved === null || saving}
+                onClick={removeMaster}
+              >
+                <Trash2Icon />
+              </Button>
+            )}
             <Button variant="ghost" size="sm" disabled={!dirty || saving} onClick={() => saved !== null && setText(saved)}>
               Discard
             </Button>
