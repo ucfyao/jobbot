@@ -64,8 +64,8 @@ export function DailyRun({ schedule, onChange }: { schedule: ScheduleView | null
   }
 
   return (
-    <div className="divide-y">
-      <Row title="Run every day" hint={schedule.installed && schedule.last_exit ? `Only while you are logged in · ${schedule.last_exit}` : 'Only while you are logged in to this Mac'}>
+    <div>
+      <Row title="Run every day" hint={schedule.installed && schedule.last_exit ? schedule.last_exit : undefined}>
         <Switch checked={draft.on} onCheckedChange={(on) => setDraft({ ...draft, on })} aria-label="Run every day" />
       </Row>
       {draft.on && (
@@ -73,7 +73,7 @@ export function DailyRun({ schedule, onChange }: { schedule: ScheduleView | null
           <Row title="Time">
             <Input type="time" aria-label="Time" value={draft.at} onChange={(e) => e.target.value && setDraft({ ...draft, at: e.target.value })} />
           </Row>
-          <Row title="Steps" hint="The daily run's own, apart from the ticks for a run you start." wide>
+          <Row title="Steps" wide>
             <div className="grid gap-x-4 sm:grid-cols-2">
               {DAILY.map((step) => (
                 <Label key={step.id} className="min-h-9 cursor-pointer gap-3 font-normal">
@@ -90,9 +90,7 @@ export function DailyRun({ schedule, onChange }: { schedule: ScheduleView | null
       )}
       <div className="flex flex-wrap items-center gap-3 py-3">
         <p className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground">
-          Saving installs a macOS launch agent (<code>com.jobbot.run</code>). It uses your subscription within the daily limits.
-          <br />
-          Logs: <span className="break-all">{schedule.logs}</span>
+          {draft.on && 'Saving adds a background item to this Mac. It runs only while you are logged in.'}
         </p>
         <Button size="sm" disabled={!dirty || saving || (draft.on && draft.steps.length === 0)} onClick={() => save(draft)}>
           {saving && <Loader2Icon className="animate-spin" />} Save
@@ -103,10 +101,7 @@ export function DailyRun({ schedule, onChange }: { schedule: ScheduleView | null
           <ShieldAlertIcon />
           <AlertTitle>macOS needs your permission for this</AlertTitle>
           <AlertDescription className="min-w-0 space-y-2 break-words text-amber-900/80 dark:text-amber-200/80">
-            <p className="[overflow-wrap:anywhere]">
-              jobbot lives in a folder macOS protects ({schedule.guarded.map((g) => g.replace(/^\/Users\/[^/]+/, '~')).join(', ')}). A scheduled run cannot read it until you give Full Disk Access to its Python: System
-              Settings → Privacy &amp; Security → Full Disk Access → + → this file.
-            </p>
+            <p>jobbot is in a folder macOS protects. Add this file under System Settings → Privacy &amp; Security → Full Disk Access.</p>
             <div className="flex w-full min-w-0 items-center gap-2">
               <code className="min-w-0 flex-1 truncate rounded bg-background/60 px-2 py-1 text-xs">{schedule.python}</code>
               <Button size="icon-sm" variant="ghost" aria-label="Copy path" onClick={() => navigator.clipboard.writeText(schedule.python).then(() => toast.success('Path copied'))}>

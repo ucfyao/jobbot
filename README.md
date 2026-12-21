@@ -118,9 +118,9 @@ lower caps in **Run…** (or in `config/settings.yaml`):
 
 | Setting | First look | Why |
 |---|---|---|
-| Score → More → *Model calls a day* | 15 | one call per job |
-| Write CV → More → *Writing model calls a day* | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
-| Write CV → More → *Checking model calls a day* | 4 | one call per draft that passes the fact check |
+| Score → More → *Model*, calls a day | 15 | one call per job |
+| Write CV → More → *Writing model*, calls a day | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
+| Write CV → More → *Checking model*, calls a day | 4 | one call per draft that passes the fact check |
 | Write CV → *CVs per run* | 1 | |
 
 A first run then looks something like this (your numbers will differ):
@@ -170,11 +170,11 @@ In **Run… → Find jobs** (or `config/settings.yaml`):
 
 - **Searches:** a job title and where, for example "Senior Backend Engineer" in "Sydney". Postings
   elsewhere are left out unless they are remote; the places come from these searches.
-  Untick a search to keep it without using it.
-- **Sites:** turn job sites on or off. Under *Companies you follow*, add the ones to watch (Greenhouse,
+  Click a search to edit it; untick it to keep it without using it.
+- **Sites:** turn job sites on or off. Under More → *Companies you follow*, add the ones to watch (Greenhouse,
   Lever and Ashby board names, Workday tenants, or any careers page URL); they are kept in
   `config/employers.yaml`.
-- **Posted within** and **Postings per search:** how far back, and how many. Pick a common value or type your own.
+- **Posted within** (LinkedIn and Indeed), and **Postings per search** under More. Pick a common value or type your own.
 - **More:** titles, companies, description terms and sites to leave out, and a hand-written location list.
 
 ### 3. Models and limits
@@ -184,7 +184,7 @@ The defaults work; change them in **Run…**, each under the step it belongs to:
 - The passing score (Score), and how many CVs to tailor per run (Write CV).
 - The provider: `claude` or `codex` (Models, or per step).
 - The model per step, under More. By default, sonnet for scoring and answers, and opus for tailoring.
-- The **model calls a day** per step, under More. Start low, and raise it once you have seen what a run uses.
+- The **calls a day** of each model, under More. Start low, and raise it once you have seen what a run uses.
 
 ### 4. Check it
 

@@ -6,18 +6,18 @@ export interface Step {
   id: StepId
   title: string
   stages: string[] // the pipeline stages it runs
-  about: string
+  about?: string // only when the title does not say it
 }
 
 /** What a run can do, in the order it does it. */
 export const STEPS: Step[] = [
-  { id: 'find', title: 'Find jobs', stages: ['discover', 'enrich'], about: 'Searches your sites and reads each new posting.' },
-  { id: 'score', title: 'Score', stages: ['score'], about: 'Compares each job with your CV. Low scores are left out.' },
-  { id: 'draft', title: 'Write CV', stages: ['draft'], about: 'Tailors your CV to each job that passed.' },
-  { id: 'approve', title: 'Approve CV', stages: ['approve'], about: 'Ticked: good CVs move to Ready on their own. Not ticked: you review each one.' },
-  { id: 'cover', title: 'Cover letter', stages: ['cover'], about: 'Writes a letter for each application marked Ready that has none.' },
-  { id: 'apply', title: 'Apply', stages: ['apply'], about: 'Fills in the form of each application marked Ready.' },
-  { id: 'track', title: 'Check replies', stages: ['track'], about: 'Reads recruiting emails and flags applications with no answer.' },
+  { id: 'find', title: 'Find jobs', stages: ['discover', 'enrich'] },
+  { id: 'score', title: 'Score', stages: ['score'] },
+  { id: 'draft', title: 'Write CV', stages: ['draft'] },
+  { id: 'approve', title: 'Approve CV', stages: ['approve'], about: 'Moves good CVs to Ready for you. One with something to check always waits for your review.' },
+  { id: 'cover', title: 'Cover letter', stages: ['cover'] },
+  { id: 'apply', title: 'Apply', stages: ['apply'] },
+  { id: 'track', title: 'Check replies', stages: ['track'] },
 ]
 
 /** What the Run dialog remembers in this browser. The daily run has steps of its own. */
@@ -35,10 +35,11 @@ const WAITS: Partial<Record<StepId, [stage: string, text: string]>> = {
   apply: ['apply', 'ready'],
 }
 
-/** "3 to score": what waits for a step. */
-export function waitingText(id: StepId, overview: Overview | null) {
+/** What waits for a step: how many, and in words ("3 to score"). */
+export function waiting(id: StepId, overview: Overview | null) {
   const waits = WAITS[id]
-  return waits && overview ? `${overview.waiting[waits[0]] ?? 0} ${waits[1]}` : ''
+  const count = (waits && overview?.waiting[waits[0]]) ?? 0
+  return { count, text: waits ? `${count} ${waits[1]}` : '' }
 }
 
 /** Steps that can run on chosen applications. Score reads the posting first when that is still to do. */

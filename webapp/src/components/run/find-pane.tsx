@@ -1,8 +1,8 @@
-import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { Board, EmployersValues, Overview, SearchQuery, SettingsValues } from '@/api/types'
-import { CallsRow, More, NumberRow, Row, TextSave } from '@/components/run/run-fields'
+import { CallsRow, More, NumberRow, Row } from '@/components/run/run-fields'
 import { Problems, Rows, TagInput } from '@/components/settings/form-kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -10,6 +10,7 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { RunConfig } from '@/hooks/useRunConfig'
+import { cn } from '@/lib/utils'
 
 // SEEK stays out: it is blocked for automated browsers and finds nothing (settings.yaml can still turn it on).
 export const SITES: { id: string; title: string; description: string }[] = [
@@ -38,99 +39,150 @@ export function FindPane({ config, settings, overview }: Props) {
   const sites = config.view?.sites ?? null
   const save = (path: string, value: unknown) => config.save('settings.yaml', path, value)
   const places = [...new Set(search.queries.filter((q) => q.enabled).flatMap((q) => q.location.split(',').map((p) => p.trim())).filter(Boolean))]
-  const lists = (title: string, path: string, value: string[], placeholder: string, hint?: string) => (
-    <Row title={title} hint={hint} wide errors={config.problemsAt(path)}>
+  const lists = (title: string, path: string, value: string[], placeholder: string) => (
+    <Row title={title} wide errors={config.problemsAt(path)}>
       <TagInput aria-label={title} placeholder={placeholder} value={value} onChange={(v) => save(path, v)} />
     </Row>
   )
 
   return (
-    <div className="divide-y">
+    <div>
       <Searches config={config} queries={search.queries} />
       <Row title="Sites" wide errors={config.problemsAt('platforms')}>
-        <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
-          {SITES.map((site) => (
-            <Label key={site.id} className="min-h-10 cursor-pointer gap-3 font-normal">
-              <Checkbox checked={Boolean(platforms[site.id])} onCheckedChange={(on) => save(`platforms.${site.id}`, on === true)} />
-              <span>
-                {site.title}
-                <span className="block text-xs text-muted-foreground">{site.description}</span>
-              </span>
-            </Label>
-          ))}
+        <div className="flex flex-wrap gap-2">
+          {SITES.map((site) => {
+            const on = Boolean(platforms[site.id])
+            return (
+              <Button key={site.id} size="sm" variant={on ? 'secondary' : 'outline'} aria-pressed={on} title={site.description} className={cn('rounded-full', !on && 'text-muted-foreground')} onClick={() => save(`platforms.${site.id}`, !on)}>
+                {on && <CheckIcon />} {site.title}
+              </Button>
+            )
+          })}
         </div>
       </Row>
-      <NumberRow config={config} path="search.max_age_days" value={search.max_age_days} title="Posted within" hint="LinkedIn and Indeed only" options={[1, 3, 7, 14, 30]} min={1} max={90} text={(n) => (n === 1 ? 'Last day' : `Last ${n} days`)} />
-      <NumberRow config={config} path="search.max_per_query" value={search.max_per_query} title="Postings per search" hint="On each site" options={[25, 50, 100]} min={1} max={500} text={(n) => `Up to ${n}`} />
-      {employers && <Companies config={config} employers={employers} platforms={platforms} />}
+      <NumberRow config={config} path="search.max_age_days" value={search.max_age_days} title="Posted within" options={[1, 3, 7, 14, 30]} min={1} max={90} text={(n) => (n === 1 ? 'Last day' : `Last ${n} days`)} />
       <More>
+        <NumberRow config={config} path="search.max_per_query" value={search.max_per_query} title="Postings per search" options={[25, 50, 100]} min={1} max={500} text={(n) => `Up to ${n}`} />
+        {employers && <Companies config={config} employers={employers} platforms={platforms} />}
         {lists('Leave out titles with', 'search.exclude_titles', search.exclude_titles, 'e.g. intern')}
         {lists('Leave out companies', 'search.exclude_companies', search.exclude_companies, 'e.g. Acme Recruitment')}
         {lists('Leave out descriptions with', 'search.exclude_description_terms', search.exclude_description_terms, 'e.g. security clearance')}
-        {lists('Places to keep', 'search.location.accept_patterns', search.location.accept_patterns, places.length ? `From your searches: ${places.join(', ')}` : 'e.g. Sydney', 'Empty: the places your searches name. Remote and unlisted places always pass.')}
+        {lists('Places to keep', 'search.location.accept_patterns', search.location.accept_patterns, places.length ? `From your searches: ${places.join(', ')}` : 'e.g. Sydney')}
         {lists('Places to drop', 'search.location.reject_patterns', search.location.reject_patterns, 'e.g. Melbourne')}
         {sites && (
-          <Row title="Blocked sites" hint="Never searched and never applied to" wide errors={config.problemsAt('blocked')}>
+          <Row title="Blocked sites" wide errors={config.problemsAt('blocked')}>
             <TagInput aria-label="Blocked sites" placeholder="e.g. example-recruiter.com" value={sites.blocked.domains} onChange={(v) => config.save('sites.yaml', 'blocked.domains', v)} />
           </Row>
         )}
-        <CallsRow config={config} settings={settings} overview={overview} stage="discover" title="Model calls a day to find" />
-        <CallsRow config={config} settings={settings} overview={overview} stage="enrich" title="Model calls a day to read" />
+        <CallsRow config={config} settings={settings} overview={overview} stage="discover" title="Model calls to find" />
+        <CallsRow config={config} settings={settings} overview={overview} stage="enrich" title="Model calls to read" />
       </More>
     </div>
   )
 }
 
+/** One line per search; the one that is clicked opens for editing. */
 function Searches({ config, queries }: { config: RunConfig; queries: SearchQuery[] }) {
-  const [title, setTitle] = useState('')
-  const [place, setPlace] = useState<string | null>(null) // null: the place of the last search
-  const where = place ?? queries.at(-1)?.location ?? ''
+  const [open, setOpen] = useState<number | 'new' | null>(null)
   const save = (next: SearchQuery[]) => config.save('settings.yaml', 'search.queries', next)
   const change = (i: number, part: Partial<SearchQuery>) => save(queries.map((q, j) => (j === i ? { ...q, ...part } : q)))
 
-  function add() {
-    if (!title.trim()) return
-    save([...queries, { keywords: title.trim(), location: where.trim(), remote_ok: true, enabled: true }])
-    setTitle('')
-    setPlace(null)
-  }
-
   function remove(i: number) {
+    setOpen(null)
     save(queries.filter((_, j) => j !== i))
     toast(`Deleted “${queries[i].keywords}”`, { duration: 8000, action: { label: 'Undo', onClick: () => save(queries) } })
   }
 
   return (
-    <Row title="Searches" hint="Untick one to keep it without searching for it." wide errors={config.problemsAt('search.queries')}>
-      <ul className="space-y-2">
+    <div className="py-2">
+      <div className="mb-1 flex items-center justify-between">
+        <span className="text-sm">Searches</span>
+        <Button variant="ghost" size="sm" className="-mr-2" onClick={() => setOpen('new')}>
+          <PlusIcon /> Add
+        </Button>
+      </div>
+      <ul>
         {queries.map((query, i) => (
-          <li key={i} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto_auto]">
-            <Checkbox checked={query.enabled} onCheckedChange={(on) => change(i, { enabled: on === true })} aria-label={`Search for ${query.keywords}`} />
-            <TextSave label="Job title" value={query.keywords} required onSave={(keywords) => change(i, { keywords })} />
-            <TextSave label="Place" value={query.location} placeholder="Place" className="max-sm:col-start-2 max-sm:row-start-2" onSave={(location) => change(i, { location })} />
-            <Label className="gap-1.5 text-xs font-normal text-muted-foreground max-sm:col-start-3 max-sm:row-start-2">
-              <Checkbox checked={query.remote_ok} onCheckedChange={(on) => change(i, { remote_ok: on === true })} /> Remote
-            </Label>
-            <Button variant="ghost" size="icon-sm" className="max-sm:col-start-3 max-sm:row-start-1 max-sm:justify-self-end" aria-label={`Delete the search ${query.keywords}`} onClick={() => remove(i)}>
-              <Trash2Icon />
-            </Button>
+          <li key={i}>
+            {open === i ? (
+              <SearchFields
+                query={query}
+                onSave={(next) => {
+                  setOpen(null)
+                  if (JSON.stringify(next) !== JSON.stringify(query)) save(queries.map((q, j) => (j === i ? next : q)))
+                }}
+                onCancel={() => setOpen(null)}
+                onDelete={() => remove(i)}
+              />
+            ) : (
+              <div className="flex items-center gap-3">
+                <Checkbox checked={query.enabled} onCheckedChange={(on) => change(i, { enabled: on === true })} aria-label={`Search for ${query.keywords}`} />
+                <button
+                  type="button"
+                  aria-label={`Edit the search ${query.keywords}`}
+                  onClick={() => setOpen(i)}
+                  className={cn('flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring', !query.enabled && 'text-muted-foreground')}
+                >
+                  <span className="min-w-0 flex-1 truncate">{query.keywords}</span>
+                  <span className="max-w-1/2 truncate text-xs text-muted-foreground" title={query.location}>
+                    {[query.location.split(',')[0].trim(), query.remote_ok && 'remote'].filter(Boolean).join(' or ')}
+                  </span>
+                  <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>
-      <form
-        className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:pl-6"
-        onSubmit={(e) => {
-          e.preventDefault()
-          add()
-        }}
-      >
-        <Input aria-label="New search: job title" placeholder="Add a job title" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <Input aria-label="New search: place" placeholder="Place" value={where} onChange={(e) => setPlace(e.target.value)} />
-        <Button type="submit" variant="outline" disabled={!title.trim()}>
-          <PlusIcon /> Add
+      {open === 'new' && (
+        <SearchFields
+          query={{ keywords: '', location: queries.at(-1)?.location ?? '', remote_ok: true, enabled: true }}
+          onSave={(next) => {
+            setOpen(null)
+            save([...queries, next])
+          }}
+          onCancel={() => setOpen(null)}
+        />
+      )}
+      <Problems errors={config.problemsAt('search.queries')} />
+    </div>
+  )
+}
+
+function SearchFields({ query, onSave, onCancel, onDelete }: { query: SearchQuery; onSave: (q: SearchQuery) => void; onCancel: () => void; onDelete?: () => void }) {
+  const [draft, setDraft] = useState(query)
+  const keywords = draft.keywords.trim()
+  return (
+    <form
+      data-escape="own"
+      className="my-1 space-y-3 rounded-lg border p-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (keywords) onSave({ ...draft, keywords, location: draft.location.trim() })
+      }}
+      onKeyDown={(e) => e.key === 'Escape' && onCancel()}
+    >
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Input autoFocus aria-label="Job title" placeholder="Job title" value={draft.keywords} onChange={(e) => setDraft({ ...draft, keywords: e.target.value })} />
+        <Input aria-label="Place" placeholder="Place" value={draft.location} onChange={(e) => setDraft({ ...draft, location: e.target.value })} />
+      </div>
+      <div className="flex items-center gap-2">
+        <Label className="mr-auto cursor-pointer gap-2 font-normal">
+          <Checkbox checked={draft.remote_ok} onCheckedChange={(on) => setDraft({ ...draft, remote_ok: on === true })} /> Remote too
+        </Label>
+        {onDelete && (
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete the search ${query.keywords}`} title="Delete" onClick={onDelete}>
+            <Trash2Icon />
+          </Button>
+        )}
+        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+          Cancel
         </Button>
-      </form>
-    </Row>
+        <Button type="submit" size="sm" disabled={!keywords}>
+          {onDelete ? 'Save' : 'Add'}
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -146,7 +198,7 @@ function Companies({ config, employers, platforms }: { config: RunConfig; employ
   const off = (id: string) => !platforms[id] && <FieldDescription>Not searched: the site is off above.</FieldDescription>
   return (
     <>
-      <Row title="Companies you follow" hint="Their own job boards and career pages">
+      <Row title="Companies you follow">
         <Button variant="outline" className="w-full" aria-expanded={shown} onClick={() => setShown(!shown)}>
           {shown ? 'Done' : `Edit ${count}`}
         </Button>

@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 /** One setting: what it is on the left, its control on the right (or under it, when `wide`). */
 export function Row({ title, hint, wide, errors = [], children }: { title: string; hint?: React.ReactNode; wide?: boolean; errors?: { message: string }[]; children: React.ReactNode }) {
   return (
-    <div className={cn('py-3', !wide && 'grid grid-cols-[minmax(0,1fr)_10.5rem] items-center gap-4')}>
+    <div className={cn('py-2', !wide && 'grid grid-cols-[minmax(0,1fr)_10.5rem] items-center gap-4')}>
       <div className={cn(wide && 'mb-2')}>
         <div className="text-sm">{title}</div>
         {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
@@ -27,10 +27,10 @@ export function Row({ title, hint, wide, errors = [], children }: { title: strin
 export function More({ children }: { children: React.ReactNode }) {
   return (
     <details className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-1 rounded-md py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        <ChevronRightIcon className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" /> More
+      <summary className="flex cursor-pointer list-none items-center gap-1 rounded-md py-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRightIcon className="size-4 transition-transform group-open:rotate-90 motion-reduce:transition-none" /> More
       </summary>
-      <div className="divide-y border-t">{children}</div>
+      <div>{children}</div>
     </details>
   )
 }
@@ -159,44 +159,62 @@ export function SwitchRow({ config, path, value, title, hint }: { config: RunCon
   )
 }
 
-export function CallsRow({ config, settings, overview, stage, title = 'Model calls a day' }: { config: RunConfig; settings: SettingsValues; overview: Overview | null; stage: string; title?: string }) {
+interface StageProps {
+  config: RunConfig
+  settings: SettingsValues
+  overview: Overview | null
+  stage: string
+  title: string
+}
+
+const perDay = (n: number) => `${n} a day`
+
+function Calls({ config, settings, stage, title }: Omit<StageProps, 'overview'>) {
   return (
-    <NumberRow
-      config={config}
-      path={`quota.daily_calls.${stage}`}
+    <NumberPick
+      label={`${title}: calls a day`}
       value={settings.quota.daily_calls[stage] ?? 0}
-      title={title}
-      hint={`${overview?.calls_today[stage] ?? 0} used today`}
       options={[10, 20, 50, 80, 100]}
       min={0}
       max={1000}
-      text={(n) => `Up to ${n}`}
+      text={perDay}
+      onChange={(n) => config.save('settings.yaml', `quota.daily_calls.${stage}`, n)}
     />
   )
 }
 
-/** The CLI and model a stage uses, and its calls a day. */
-export function ModelRows({ config, settings, overview, stage, what = 'Model' }: { config: RunConfig; settings: SettingsValues; overview: Overview | null; stage: string; what?: string }) {
+const usedToday = (overview: Overview | null, stage: string) => (overview?.calls_today[stage] ? `${overview.calls_today[stage]} calls used today` : undefined)
+
+/** How many model calls a stage may make a day. */
+export function CallsRow({ overview, ...stage }: StageProps) {
+  return (
+    <Row title={stage.title} hint={usedToday(overview, stage.stage)} errors={stage.config.problemsAt(`quota.daily_calls.${stage.stage}`)}>
+      <Calls {...stage} />
+    </Row>
+  )
+}
+
+/** The CLI, the model and the calls a day of a stage, on one line. */
+export function ModelRow({ overview, ...of }: StageProps) {
+  const { config, settings, stage, title } = of
   const path = `providers.stages.${stage}`
   const { provider = null, model = null } = settings.providers.stages[stage] ?? {}
   return (
-    <>
-      <Row title={what} hint="Empty: the CLI's own default" wide errors={config.problemsAt(path)}>
-        <div className="grid grid-cols-2 gap-2">
-          <Pick
-            label={`${what}: CLI`}
-            value={provider ?? 'default'}
-            options={[
-              ['default', `Default (${settings.providers.default === 'codex' ? 'Codex' : 'Claude'})`],
-              ['claude', 'Claude'],
-              ['codex', 'Codex'],
-            ]}
-            onChange={(v) => config.save('settings.yaml', `${path}.provider`, v === 'default' ? null : v)}
-          />
-          <TextSave label={`${what}: name`} value={model ?? ''} placeholder="e.g. sonnet" onSave={(v) => config.save('settings.yaml', `${path}.model`, v || null)} />
-        </div>
-      </Row>
-      <CallsRow config={config} settings={settings} overview={overview} stage={stage} title={`${what} calls a day`} />
-    </>
+    <Row title={title} hint={usedToday(overview, stage)} wide errors={[...config.problemsAt(path), ...config.problemsAt(`quota.daily_calls.${stage}`)]}>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <Pick
+          label={`${title}: CLI`}
+          value={provider ?? 'default'}
+          options={[
+            ['default', `${settings.providers.default === 'codex' ? 'Codex' : 'Claude'} (default)`],
+            ['claude', 'Claude'],
+            ['codex', 'Codex'],
+          ]}
+          onChange={(v) => config.save('settings.yaml', `${path}.provider`, v === 'default' ? null : v)}
+        />
+        <TextSave label={`${title}: name`} value={model ?? ''} placeholder="Its default model" className="max-sm:order-last max-sm:col-span-2" onSave={(v) => config.save('settings.yaml', `${path}.model`, v || null)} />
+        <Calls {...of} />
+      </div>
+    </Row>
   )
 }
