@@ -151,8 +151,9 @@ Then make it yours by following the setup checklist on the first page, or the [s
 
 ### 1. Your facts
 
-jobbot tailors only from what you give it. Fill them in on Settings → Profile (answers and the cover
-letter template are under Advanced → Files), or edit the files in any editor, or ask Claude (see [Claude Code skills](#claude-code-skills)):
+jobbot tailors only from what you give it. Fill them in on Settings → Profile and Settings →
+CVs & preferences (answers and the cover letter template are under Config files), or edit the files in
+any editor, or ask Claude (see [Claude Code skills](#claude-code-skills)):
 
 | File | What goes in it | |
 |---|---|---|
@@ -162,7 +163,7 @@ letter template are under Advanced → Files), or edit the files in any editor, 
 | `config/answers.yaml` | Fixed answers for application forms: salary, visa, notice period, where you heard about the job | recommended |
 | `config/cover_template.md` | A cover letter template | optional |
 
-The example files explain every field. Delete the example master CVs once yours are in (Settings → Profile).
+The example files explain every field. Delete the example master CVs once yours are in (Settings → CVs & preferences).
 
 ### 2. What to search for
 
