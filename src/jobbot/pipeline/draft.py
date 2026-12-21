@@ -19,6 +19,7 @@ from pathlib import Path
 
 from jobbot.db import repo
 from jobbot.domain.models import Actor, Application, Job, Status
+from jobbot.domain.state import EDITABLE, REDRAFTABLE, InvalidTransition
 from jobbot.facts.profile import Material
 from jobbot.facts.resume import TailoredResume, assemble_resume_text
 from jobbot.facts.validate import BANNED_WORDS, validate_resume
@@ -37,8 +38,6 @@ JUDGE_STAGE = "judge"
 
 PdfRenderer = Callable[[str, Path], Awaitable[Path]]
 
-# A CV can be changed by hand while it waits to be sent; once a form is being filled it is fixed.
-EDITABLE = frozenset({Status.DRAFTED, Status.READY, Status.NEEDS_MANUAL, Status.BLOCKED})
 EDITED = "edited by you: the checks above ran on the CV before your edit"
 
 
@@ -233,7 +232,12 @@ async def draft(
             progress.item("draft", "error", why, application_id=app.id, label=label)
             continue
         await _save(conn, app.id, output / str(job.id), master, tailored, to_pdf)
-        repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM, note=f"{master}: {tailored.status}")
+        try:
+            note = f"{master}: {tailored.status}"
+            repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM, note=note)
+        except InvalidTransition:  # skipped by the person while the CV was written
+            progress.item("draft", "skip", progress.MOVED_ON, application_id=app.id, label=label)
+            continue
         report.drafted += 1
         report.flagged += bool(tailored.risk_flags)
         flags = len(tailored.risk_flags)
@@ -268,7 +272,7 @@ def editable(conn: sqlite3.Connection, app_id: int, *, redraft: bool = False) ->
     app = repo.get_application(conn, app_id)
     if app is None:
         raise KeyError(app_id)
-    if app.status not in EDITABLE or (redraft and app.status not in (Status.DRAFTED, Status.READY)):
+    if app.status not in (REDRAFTABLE if redraft else EDITABLE):
         raise NotEditable(
             f"the CV of a {app.status} application cannot be {'redrafted' if redraft else 'changed'}"
         )

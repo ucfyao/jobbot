@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from jobbot.db import repo
 from jobbot.domain.models import Actor, Evaluation, GhostRisk, Job, Status
+from jobbot.domain.state import InvalidTransition
 from jobbot.facts.profile import Material, candidate_context
 from jobbot.llm import prompts
 from jobbot.llm.client import LLM
@@ -144,7 +145,11 @@ async def score(
                 prompt_version=version,
             ),
         )
-        repo.transition(conn, app.id, Status.SCORED, actor=Actor.SYSTEM, note=f"score {assessment.score}")
+        try:
+            repo.transition(conn, app.id, Status.SCORED, actor=Actor.SYSTEM, note=f"score {assessment.score}")
+        except InvalidTransition:  # skipped by the person while it was scored
+            progress.item(STAGE, "skip", progress.MOVED_ON, application_id=app.id, label=label)
+            continue
         if gated(assessment, gate):
             repo.transition(conn, app.id, Status.GATED_OUT, actor=Actor.SYSTEM, note=assessment.reason)
             repo.mark_company(conn, job.company, "gated_out")

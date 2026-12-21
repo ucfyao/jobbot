@@ -63,8 +63,9 @@ class ApplyReport:
 
     def summary(self, dry_run: bool) -> str:
         return (
-            f"submitted {self.submitted}, filled {self.filled}, needs you {self.needs_manual}, "
-            f"blocked {self.blocked}, skipped {self.skipped}, closed {self.closed}, failed {self.failed}"
+            f"applied {self.submitted}, filled in {self.filled}, "
+            f"your turn {self.needs_manual + self.blocked}, "
+            f"skipped {self.skipped}, closed {self.closed}, failed {self.failed}"
             + (" (dry run: nothing sent)" if dry_run else "")
         )
 
@@ -202,14 +203,26 @@ async def fill(
     report = ApplyReport()
     apps = repo.pending(conn, repo.Stage.APPLY, limit, only=only)
     progress.expect("apply", len(apps))
-    for app in apps:
-        job = repo.get_job(conn, app.job_id)
-        if job is None or app.cv_path is None:
+    for listed in apps:
+        # The list was read before the first form, and a form takes minutes: the person may have skipped
+        # this one since, or changed its letter.
+        app = repo.get_application(conn, listed.id)
+        job = repo.get_job(conn, listed.job_id)
+        if app is None or job is None or app.cv_path is None:
+            continue
+        if app.status != Status.READY:
+            who = progress.job_label(job.company, job.title)
+            progress.item("apply", "skip", progress.MOVED_ON, application_id=app.id, label=who)
             continue
         label = f"{app.id} {job.company} — {job.title}"
         who = progress.job_label(job.company, job.title)
         target = job.apply_url or job.url
-        if target and await check(target) == Liveness.CLOSED:
+        closed = bool(target) and await check(target) == Liveness.CLOSED
+        now = repo.get_application(conn, app.id)
+        if now is None or now.status != Status.READY:  # the check took a moment too
+            progress.item("apply", "skip", progress.MOVED_ON, application_id=app.id, label=who)
+            continue
+        if closed:
             repo.mark_closed(conn, job.id)
             _move(conn, app.id, Status.SKIPPED, note="the posting is closed")
             report.closed += 1
@@ -236,7 +249,7 @@ async def fill(
                 why = f"{job.ats} form: no applier for it"
             _move(conn, app.id, Status.NEEDS_MANUAL, note=why)
             report.needs_manual += 1
-            _said(report, "warn", app.id, label, who, f"needs you ({why}) {target}".rstrip())
+            _said(report, "warn", app.id, label, who, f"your turn ({why}) {target}".rstrip())
             continue
 
         sending = False

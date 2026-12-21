@@ -43,6 +43,7 @@ class Filled(BaseModel):
     submit_selector: str
     summary: str = ""
     fields: dict[str, str] = Field(default_factory=dict)
+    sources: dict[str, str] = Field(default_factory=dict)  # where each answer came from, by question
     screenshot: Path | None = None
     steps: int = 0
 

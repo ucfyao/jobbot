@@ -1,16 +1,15 @@
 import { ExternalLinkIcon, PencilIcon, RefreshCwIcon } from 'lucide-react'
 import { useState } from 'react'
 import { cvUrl } from '@/api/client'
-import type { JobDetail, Status } from '@/api/types'
+import type { JobDetail } from '@/api/types'
+import { UnsavedNote } from '@/components/unsaved-note'
 import { SectionTitle } from '@/components/section-title'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { useDraft } from '@/lib/drafts'
 
-// The server's rules: a CV or cover letter can be edited until a form is being filled, and redrafted before it is sent.
-export const EDITABLE: Status[] = ['drafted', 'ready', 'needs_manual', 'blocked']
-const REDRAFTABLE: Status[] = ['drafted', 'ready']
 
 // It fills its column, which has the job beside it when there is room.
 const SECTION = 'flex min-w-0 max-w-3xl flex-1 flex-col gap-2 @4xl:max-w-none'
@@ -23,36 +22,42 @@ interface Props {
 }
 
 export function CvSection({ job, busy, onSave, onRedraft }: Props) {
-  const [text, setText] = useState<string | null>(null) // the text being edited, or null
+  const draft = useDraft(job.application_id, 'cv', job.cv_text ?? '')
+  const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState(false) // the Regenerate form is open
-  const canEdit = EDITABLE.includes(job.status) && job.cv_text !== null
-  const canRedraft = REDRAFTABLE.includes(job.status)
+  const canEdit = job.can_edit && job.cv_text !== null
+  const canRedraft = job.can_redraft
 
   async function save() {
-    if (text === null) return
     setSaving(true)
-    if (await onSave(text)) setText(null)
+    if (await onSave(draft.text)) close()
     setSaving(false)
   }
 
-  if (text !== null) {
+  function close() {
+    draft.drop()
+    setEditing(false)
+  }
+
+  if (canEdit && (editing || draft.dirty)) {
     return (
       <section className={SECTION}>
         <div className="flex flex-1 flex-col overflow-hidden rounded-lg border">
           <Textarea
             aria-label="CV text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="field-sizing-fixed h-[70vh] flex-1 resize-none rounded-none border-0 px-4 py-3 font-mono text-xs leading-relaxed shadow-none focus-visible:ring-0 @4xl:h-auto @4xl:min-h-96"
+            autoFocus={editing}
+            value={draft.text}
+            onChange={(e) => draft.change(e.target.value)}
+            className="field-sizing-fixed h-[70vh] flex-1 resize-none rounded-none border-0 px-4 py-3 font-mono text-xs leading-relaxed shadow-none focus-visible:ring-0 lg:h-auto lg:min-h-96"
           />
           <div className="flex items-center gap-2 border-t px-4 py-2">
-            <p className="mr-auto text-xs text-muted-foreground">Keep the header lines first and the section titles (SUMMARY, EXPERIENCE…) in capitals.</p>
-            <Button variant="ghost" size="sm" disabled={saving} onClick={() => setText(null)}>
-              Cancel
+            <UnsavedNote draft={draft} what="CV" otherwise="Keep the header lines first and the section titles (SUMMARY, EXPERIENCE…) in capitals." />
+            <Button variant="ghost" size="sm" disabled={saving} onClick={close}>
+              {draft.dirty ? 'Discard changes' : 'Cancel'}
             </Button>
-            <Button size="sm" disabled={saving || !text.trim()} onClick={save}>
-              {saving ? 'Saving…' : 'Save'}
+            <Button size="sm" disabled={saving || !draft.text.trim()} onClick={save}>
+              {saving ? 'Saving…' : 'Save CV'}
             </Button>
           </div>
         </div>
@@ -65,9 +70,9 @@ export function CvSection({ job, busy, onSave, onRedraft }: Props) {
   return (
     <section className={SECTION}>
       <SectionTitle>
-        <span className="mr-auto" />
+        <span className="mr-auto text-sm font-semibold text-foreground normal-case">Your CV for this job</span>
         {canEdit && (
-          <Button variant="ghost" size="sm" onClick={() => setText(job.cv_text)}>
+          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
             <PencilIcon /> Edit
           </Button>
         )}
@@ -78,12 +83,12 @@ export function CvSection({ job, busy, onSave, onRedraft }: Props) {
         )}
         <Button variant="ghost" size="sm" asChild>
           <a href={src} target="_blank" rel="noreferrer">
-            Open in a new tab <ExternalLinkIcon />
+            Full size <ExternalLinkIcon />
           </a>
         </Button>
       </SectionTitle>
       {asking && canRedraft && <RedraftForm job={job} busy={busy} onClose={() => setAsking(false)} onRedraft={onRedraft} />}
-      <iframe title="Tailored CV" src={`${src}#view=FitH&navpanes=0`} className="h-[70vh] w-full rounded-lg border bg-muted @4xl:h-auto @4xl:min-h-96 @4xl:flex-1" />
+      <iframe title="Tailored CV" src={`${src}#view=FitH&navpanes=0`} className="h-[70vh] w-full rounded-lg border bg-muted lg:h-auto lg:min-h-96 lg:flex-1" />
     </section>
   )
 }
@@ -107,7 +112,7 @@ function RedraftForm({ job, busy, onClose, onRedraft }: { job: JobDetail; busy: 
     <div className="space-y-4 rounded-lg border bg-muted/30 p-4">
       <p className="text-sm text-muted-foreground">
         jobbot tailors it again and checks it as before, in about two model calls.
-        {job.status === 'ready' && ' It goes back to To review, and gets a new cover letter when you mark it ready.'}
+        {job.status === 'ready' && ' It goes back to New, and gets a new cover letter when you say Apply.'}
       </p>
       {job.masters.length > 1 && (
         <div className="space-y-2">

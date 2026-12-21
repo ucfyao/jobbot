@@ -144,7 +144,7 @@ def build_stages(
 
     async def run_score() -> StageResult:
         got = await score.score(conn, llm, load_material(), settings.gate, only=only)
-        summary = f"{got.scored + got.gated_out} scored: {got.scored} passed, {got.gated_out} gated out"
+        summary = f"{got.scored + got.gated_out} scored: {got.scored} a match, {got.gated_out} not a match"
         if got.waiting:
             summary += f"; {got.waiting} still waiting"
         return StageResult("score", summary, got.errors, got.stopped, data=got)
@@ -185,7 +185,7 @@ def build_stages(
     async def run_track() -> StageResult:
         mail, mail_errors, mail_stopped = await _read_mail(conn, llm, settings)
         got = track.track(conn, settings.track)
-        summary = f"{len(got.follow_ups)} to follow up, {got.ghosted} marked ghosted"
+        summary = f"{len(got.follow_ups)} to follow up, {got.ghosted} without a reply"
         return StageResult("track", f"{mail}{summary}", mail_errors, mail_stopped, data=got)
 
     return {

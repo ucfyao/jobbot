@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from jobbot.db import repo
-from jobbot.domain.models import Actor, CandidateProfile, GhostRisk, Platform, RawJob, Status
+from jobbot.domain.models import Actor, CandidateProfile, Evaluation, GhostRisk, Platform, RawJob, Status
 from jobbot.facts.profile import Material, candidate_context, load_material, master_warnings
 from jobbot.facts.resume import Entry, SkillRow, TailoredResume, assemble_resume_text
 from jobbot.facts.validate import sanitize_text, validate_cover_letter, validate_resume
@@ -240,8 +240,6 @@ def scored(conn: sqlite3.Connection, master: str = "fullstack") -> int:
     app_id = add_job(conn, "Backend Engineer", "Good Co")
     app = repo.get_application(conn, app_id)
     assert app is not None
-    from jobbot.domain.models import Evaluation
-
     repo.add_evaluation(
         conn,
         Evaluation(
@@ -531,3 +529,48 @@ async def test_score_reports_a_provider_error_after_the_busy_item(
         await score(conn, llm, MATERIAL, GateSettings(match_threshold=70))
     items = [(e.result, e.application_id) for e in seen if e.kind == "item"]
     assert items == [("busy", app_id), ("error", app_id)]
+
+
+async def test_one_skipped_while_its_cv_is_written_does_not_end_the_run(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    first, second = scored(conn), add_job(conn, "Platform Engineer", "Other Co")
+    repo.transition(conn, second, Status.SCORED, actor=Actor.SYSTEM)
+    passed = "VERDICT: PASS\nISSUES: none"
+    llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), passed] * 2)
+    skipped: list[int] = []
+
+    async def print_and_skip(html: str, out: Path) -> Path:
+        if not skipped:
+            app = repo.pending(conn, repo.Stage.DRAFT)[0]
+            skipped.append(app.id)
+            repo.transition(conn, app.id, Status.SKIPPED, actor=Actor.HUMAN)
+        return await pdf_stub(html, out)
+
+    report = await draft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", render=print_and_skip)
+    assert report.drafted == 1 and report.errors == []
+    states = {app_id: repo.get_application(conn, app_id).status for app_id in (first, second)}  # type: ignore[union-attr]
+    assert states.pop(skipped[0]) == Status.SKIPPED  # the person's decision counts
+    assert list(states.values()) == [Status.DRAFTED]
+
+
+async def test_one_skipped_while_it_is_scored_does_not_end_the_run(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for company in ("Good Co", "Other Co"):
+        add_job(conn, "Backend Engineer", company)
+    llm, _ = make_llm(conn, tmp_path, ["MATCH: 85|fit\nMASTER: fullstack\nLEGIT: likely-real|ok"] * 2)
+    skipped: list[int] = []
+    keep = repo.add_evaluation
+
+    def keep_and_skip(conn: sqlite3.Connection, evaluation: Evaluation) -> None:
+        keep(conn, evaluation)
+        app = repo.application_for_job(conn, evaluation.job_id)
+        if app is not None and not skipped:
+            skipped.append(app.id)
+            repo.transition(conn, app.id, Status.SKIPPED, actor=Actor.HUMAN)
+
+    monkeypatch.setattr(repo, "add_evaluation", keep_and_skip)
+    report = await score(conn, llm, MATERIAL, GateSettings(match_threshold=70))
+    assert report.scored == 1
+    assert repo.count_by_status(conn) == {Status.SKIPPED: 1, Status.SCORED: 1}

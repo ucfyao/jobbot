@@ -50,12 +50,12 @@ def application(
 
 
 def sent(conn: sqlite3.Connection, n: int, days_ago: int, **kwargs: object) -> int:
-    """An application sent `days_ago` days before NOW (moved by hand: needs_manual → submitted)."""
+    """An application sent `days_ago` days before NOW (by hand)."""
     app_id = application(conn, n, **kwargs)  # type: ignore[arg-type]
     for status in (Status.SCORED, Status.DRAFTED):
         repo.transition(conn, app_id, status, actor=Actor.SYSTEM)
     repo.update_application(conn, app_id, cv_path=Path("/tmp/cv.pdf"))
-    for status in (Status.READY, Status.NEEDS_MANUAL, Status.SUBMITTED):
+    for status in (Status.READY, Status.SUBMITTED):
         repo.transition(conn, app_id, status, actor=Actor.HUMAN)
     stamp = (NOW - timedelta(days=days_ago)).isoformat(timespec="seconds")
     conn.execute("UPDATE applications SET submitted_at = ? WHERE id = ?", (stamp, app_id))
@@ -146,7 +146,7 @@ def test_brief_lists_what_waits_and_is_sent_to_every_channel(
         conn, settings, ["score: 1 scored"], report.follow_ups, stopped="score: limit", now=NOW
     )
     assert "## This run\n- score: 1 scored" in text and "**Stopped early:** score: limit" in text
-    assert f"- {due} Company 2 — Engineer 2: sent 15 days ago" in text
+    assert f"- {due} Company 2 — Engineer 2: applied 15 days ago" in text
     assert summary == "stopped early; 1 to follow up"
     assert "## Model calls today" not in text
     assert send(settings, text, summary) == []
@@ -161,7 +161,7 @@ def test_reporting_a_run_writes_the_brief(conn: sqlite3.Connection, tmp_path: Pa
     assert problems == [] and summary == "1 to follow up"
     text = (tmp_path / "data/brief.md").read_text()
     assert "## This run\n- track: 1 to follow up" in text
-    assert f"- {due} Company 2 — Engineer 2: sent 15 days ago" in text
+    assert f"- {due} Company 2 — Engineer 2: applied 15 days ago" in text
     assert not (tmp_path / "data/last_run.json").exists()  # the run itself is in the runs table now
 
 
@@ -232,7 +232,7 @@ def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> N
     assert runner.invoke(app, ["run", "bogus"]).exit_code == 1
     result = runner.invoke(app, ["run", "track"])
     assert result.exit_code == 0, result.output
-    assert "track     done: 0 to follow up, 0 marked ghosted" in result.output
+    assert "track     done: 0 to follow up, 0 without a reply" in result.output
     assert "nothing waiting" in result.output
     assert "# jobbot" in (tmp_path / "data" / "brief.md").read_text()
     conn = connect(tmp_path / "data" / "jobbot.db")
@@ -252,7 +252,7 @@ def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> N
     assert result.exit_code == 1 and "cannot move interview -> submitted" in result.output
     result = runner.invoke(app, ["stats"])
     assert result.exit_code == 0, result.output
-    assert "Sent" in result.output and "Answered" in result.output and "by source" in result.output
+    assert "Applied" in result.output and "Answered" in result.output and "by source" in result.output
     assert runner.invoke(app, ["stats", "--by", "colour"]).exit_code != 0
 
 

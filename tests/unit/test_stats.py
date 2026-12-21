@@ -110,7 +110,7 @@ def test_the_funnel_follows_every_job_found_and_nests(conn: sqlite3.Connection) 
         "interview": 1,
         "offer": 0,
     }
-    assert [s.label for s in result.funnel][:2] == ["Found", "Passed the gate"]
+    assert [s.label for s in result.funnel][:2] == ["Found", "A match"]
 
 
 def test_each_step_says_why_applications_stopped_there(conn: sqlite3.Connection) -> None:
@@ -126,7 +126,8 @@ def test_each_step_says_why_applications_stopped_there(conn: sqlite3.Connection)
     move(conn, waiting, Status.DRAFTED)
     skipped = job(conn, 5)
     scored(conn, skipped)
-    move(conn, skipped, Status.DRAFTED, Status.SKIPPED)
+    move(conn, skipped, Status.DRAFTED)
+    repo.transition(conn, skipped, Status.SKIPPED, actor=Actor.HUMAN)
     stuck = job(conn, 6)
     scored(conn, stuck)
     move(conn, stuck, Status.DRAFTED, Status.READY, Status.NEEDS_MANUAL)
@@ -142,13 +143,13 @@ def test_each_step_says_why_applications_stopped_there(conn: sqlite3.Connection)
     result = stats(conn, now=NOW)
     reasons = lambda key: {(r.text, r.count, r.waiting) for r in step(result, key).reasons}  # noqa: E731
     assert reasons("passed") == {
-        ("score below the threshold", 1, False),
+        ("score too low", 1, False),
         ("high ghost risk", 1, False),
         ("not scored yet", 1, True),
     }
-    assert reasons("approved") == {("waiting for your review", 1, True), ("skipped", 1, False)}
-    assert reasons("sent") == {("needs you: captcha", 1, False)}
-    assert reasons("answered") == {("ghosted", 1, False), ("no answer yet", 1, True)}
+    assert reasons("approved") == {("new, waiting for you", 1, True), ("skipped", 1, False)}
+    assert reasons("sent") == {("your turn: captcha", 1, True)}
+    assert reasons("answered") == {("no reply", 1, False), ("no reply yet", 1, True)}
     assert step(result, "found").reasons == []
 
 
@@ -162,8 +163,8 @@ def test_a_long_apply_reason_is_cut_to_its_first_sentence(conn: sqlite3.Connecti
     move(conn, long, Status.DRAFTED, Status.READY, Status.NEEDS_MANUAL)
     blocked(conn, long, "x" * 80)
     texts = {r.text for r in step(stats(conn, now=NOW), "sent").reasons}
-    assert "needs you: The site asks for an account" in texts
-    assert f"needs you: {'x' * 59}…" in texts
+    assert "your turn: The site asks for an account" in texts
+    assert f"your turn: {'x' * 59}…" in texts
 
 
 def test_reasons_beyond_the_top_three_are_summed_as_other(conn: sqlite3.Connection) -> None:
@@ -175,7 +176,7 @@ def test_reasons_beyond_the_top_three_are_summed_as_other(conn: sqlite3.Connecti
             conn, ApplyRun(application_id=app_id, applier="agent", result="blocked", reason=reason)
         )
     reasons = step(stats(conn, now=NOW), "sent").reasons
-    assert [(r.text, r.count) for r in reasons][0] == ("needs you: unknown field", 2)
+    assert [(r.text, r.count) for r in reasons][0] == ("your turn: unknown field", 2)
     assert len(reasons) == 4 and reasons[-1].text == "other" and reasons[-1].count == 1
 
 

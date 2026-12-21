@@ -51,8 +51,8 @@ export function Breakdown({ dimension, onDimension, rows }: Props) {
             <TableRow className="hover:bg-transparent">
               <TableHead />
               <TableHead className="text-right">Found</TableHead>
-              <TableHead className="text-right">Passed the gate</TableHead>
-              <TableHead className="text-right">Sent</TableHead>
+              <TableHead className="text-right">A match</TableHead>
+              <TableHead className="text-right">Applied</TableHead>
               <TableHead className="text-right">Answered</TableHead>
               <TableHead className="text-right">Interview</TableHead>
             </TableRow>

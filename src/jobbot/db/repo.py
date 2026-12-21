@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Collection
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
@@ -26,6 +26,7 @@ from jobbot.domain.models import (
     RawJob,
     Status,
 )
+from jobbot.domain.state import WORDS
 
 
 class Stage(StrEnum):
@@ -163,9 +164,9 @@ def add_discovered(
 
 
 def known_job_note(conn: sqlite3.Connection, job: Job) -> str:
-    """Where a job added again already stands, e.g. "gated out, score 38; applies via ashby"."""
+    """Where a job added again already stands, e.g. "not a match, score 38; applies via ashby"."""
     app = application_for_job(conn, job.id)
-    parts = [app.status.value.replace("_", " ") if app else "no application"]
+    parts = [WORDS[app.status].lower() if app else "no application"]
     evaluation = latest_evaluation(conn, job.id)
     if evaluation is not None:
         parts[0] += f", score {evaluation.score}"
@@ -310,11 +311,11 @@ def count_pending(conn: sqlite3.Connection, stage: Stage) -> int:
     return row[0]
 
 
-_EDITABLE = {"cv_path", "cover_path", "risk_flags", "outcome"}
+_EDITABLE = {"cv_path", "cover_path", "risk_flags"}
 
 
 def update_application(conn: sqlite3.Connection, app_id: int, **fields: Any) -> Application:
-    """Change materials or outcome. Status changes go through `transition` only."""
+    """Change materials. Status changes go through `transition` only."""
     unknown = set(fields) - _EDITABLE
     if unknown:
         raise ValueError(f"not editable here: {sorted(unknown)}")
@@ -335,30 +336,69 @@ def update_application(conn: sqlite3.Connection, app_id: int, **fields: Any) -> 
     return app
 
 
+RUN_LASTS = timedelta(hours=6)  # an unfinished run older than this was interrupted
+
+
+def at_work(conn: sqlite3.Connection, *, dashboard: bool = True) -> bool:
+    """Whether a run is going, which may have a form open. The dashboard's server knows its own runs, so it
+    asks for the others only (`dashboard=False`): one it left unfinished when it was closed is over."""
+    since = (datetime.now(UTC) - RUN_LASTS).isoformat(timespec="seconds")
+    row = conn.execute(
+        """SELECT 1 FROM runs WHERE finished_at IS NULL AND started_at > ?
+           AND (? OR trigger != 'dashboard') LIMIT 1""",
+        (since, dashboard),
+    ).fetchone()
+    return row is not None
+
+
+def _set_status(conn: sqlite3.Connection, app: Application, target: Status, actor: Actor, note: str) -> None:
+    """The only place a status is written, always with its event and what hangs on it: when it was sent
+    (only while it is), what they answered, and the interview round. Call it in a transaction."""
+    stamp = now()
+    sent_at = app.submitted_at.isoformat() if app.submitted_at else stamp
+    conn.execute(
+        """UPDATE applications SET status = ?, updated_at = ?, submitted_at = ?, outcome = ?,
+               stage = CASE WHEN ? THEN stage ELSE NULL END
+           WHERE id = ?""",
+        (
+            target,
+            stamp,
+            sent_at if target in state.SENT else None,
+            target.value if target in state.ANSWERED else None,
+            target in (Status.INTERVIEW, Status.OFFER, Status.REJECTED),  # so an undo finds it again
+            app.id,
+        ),
+    )
+    conn.execute(
+        """INSERT INTO events (application_id, from_status, to_status, actor, note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (app.id, app.status, target, actor, note, stamp),
+    )
+
+
+def _get(conn: sqlite3.Connection, app_id: int) -> Application:
+    app = get_application(conn, app_id)
+    if app is None:
+        raise KeyError(app_id)
+    return app
+
+
 def transition(
-    conn: sqlite3.Connection, app_id: int, target: Status, *, actor: Actor, note: str = ""
+    conn: sqlite3.Connection,
+    app_id: int,
+    target: Status,
+    *,
+    actor: Actor,
+    note: str = "",
+    held: bool | None = None,
 ) -> Application:
-    """Move an application to `target` if the state machine allows it, and record the event atomically."""
+    """Move an application to `target` if the state machine allows it to `actor`, and record the event
+    atomically. `held`: whether a run is going; read from the run history when not given."""
     with transaction(conn):
-        app = get_application(conn, app_id)
-        if app is None:
-            raise KeyError(app_id)
-        state.check(app, target)
-        stamp = now()
-        submitted = stamp if target == Status.SUBMITTED else None
-        conn.execute(
-            """UPDATE applications SET status = ?, updated_at = ?, submitted_at = COALESCE(?, submitted_at)
-               WHERE id = ?""",
-            (target, stamp, submitted, app_id),
-        )
-        conn.execute(
-            """INSERT INTO events (application_id, from_status, to_status, actor, note, created_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (app_id, app.status, target, actor, note, stamp),
-        )
-    updated = get_application(conn, app_id)
-    assert updated is not None
-    return updated
+        app = _get(conn, app_id)
+        state.check(app, target, actor, held=at_work(conn) if held is None else held)
+        _set_status(conn, app, target, actor, note)
+    return _get(conn, app_id)
 
 
 def log_event(conn: sqlite3.Connection, app_id: int, note: str, *, actor: Actor) -> None:
@@ -375,43 +415,29 @@ def set_stage(conn: sqlite3.Connection, app_id: int, stage: str, *, note: str | 
     """Set the interview round. With a note, record it as an event: a move between rounds is not a
     status change, so `transition` writes nothing for it."""
     with transaction(conn):
+        app = _get(conn, app_id)
+        if app.status != Status.INTERVIEW:
+            raise state.InvalidTransition(app.status, Status.INTERVIEW, ["only an interview has a round"])
         conn.execute("UPDATE applications SET stage = ?, updated_at = ? WHERE id = ?", (stage, now(), app_id))
         if note is not None:
             log_event(conn, app_id, note, actor=Actor.HUMAN)
 
 
-def undo_event(conn: sqlite3.Connection, event_id: int, *, note: str = "") -> Application:
-    """Take back an application's latest status change (one jobbot made from an email, say).
+def undo(conn: sqlite3.Connection, app_id: int, *, note: str, event_id: int | None = None) -> Application:
+    """Take back an application's latest status change, if `state.undo_target` allows it.
+    `event_id`: the change an email made, which must still be the latest one.
 
-    Outside the state machine on purpose: it restores what was, it does not move forward. Only the
-    latest event can be taken back, so history stays a straight line; the undo is itself recorded.
-    """
+    History stays a straight line: the undo is itself recorded."""
     with transaction(conn):
-        event = conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
-        if event is None or event["from_status"] is None:
-            raise ValueError("nothing to undo")
-        app_id = event["application_id"]
-        latest = conn.execute("SELECT MAX(id) FROM events WHERE application_id = ?", (app_id,)).fetchone()[0]
-        if latest != event_id:
+        app = _get(conn, app_id)
+        last = events_for(conn, app_id)[-1]
+        if event_id is not None and last.id != event_id:
             raise ValueError("the application has moved on since: change its status by hand")
-        previous = Status(event["from_status"])
-        stamp = now()
-        answered = {Status.REPLIED, Status.INTERVIEW, Status.REJECTED, Status.OFFER}
-        conn.execute(
-            """UPDATE applications SET status = ?, updated_at = ?,
-                   submitted_at = CASE WHEN ? THEN NULL ELSE submitted_at END,
-                   outcome = CASE WHEN ? THEN outcome ELSE NULL END
-               WHERE id = ?""",
-            (previous, stamp, event["to_status"] == Status.SUBMITTED, previous in answered, app_id),
-        )
-        conn.execute(
-            """INSERT INTO events (application_id, from_status, to_status, actor, note, created_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (app_id, event["to_status"], previous, Actor.HUMAN, note or "undone", stamp),
-        )
-    updated = get_application(conn, app_id)
-    assert updated is not None
-    return updated
+        target = state.undo_target(last, from_mail=event_id is not None)
+        if target is None:
+            raise ValueError("the latest change cannot be taken back")
+        _set_status(conn, app, target, Actor.HUMAN, note)
+    return _get(conn, app_id)
 
 
 def events_for(conn: sqlite3.Connection, app_id: int) -> list[Event]:

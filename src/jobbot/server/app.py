@@ -8,7 +8,6 @@ an apply whose every send waits for a click in the browser (dry run unless asked
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import sqlite3
 import sys
 from collections.abc import Callable, Iterator
@@ -25,6 +24,7 @@ from jobbot import paths
 from jobbot.apply.base import Filled
 from jobbot.db import repo
 from jobbot.db.connect import connect
+from jobbot.domain import state
 from jobbot.domain.models import Actor, ApplyRun, Note, Platform, Status
 from jobbot.domain.state import InvalidTransition
 from jobbot.pipeline import progress
@@ -81,11 +81,15 @@ SORTS = {
     "discovered": "j.discovered_at DESC",
     "score": "e.score IS NULL, e.score DESC, a.updated_at DESC",
     "company": "j.company COLLATE NOCASE, j.title COLLATE NOCASE",
+    # The sent ones: the furthest along first, those that are over last.
+    "progress": """CASE a.status WHEN 'offer' THEN 0 WHEN 'interview' THEN 1 WHEN 'replied' THEN 2
+        WHEN 'submitted' THEN 3 WHEN 'ghosted' THEN 4 WHEN 'rejected' THEN 5 ELSE 6 END,
+        a.submitted_at DESC, a.id DESC""",
 }
 
 _LIST_SQL = f"""
 SELECT a.id AS application_id, a.status, a.risk_flags_json, a.updated_at, a.cv_path, a.cover_path,
-       a.outcome, a.stage, j.*, e.score, e.ghost_risk, e.reasons_json, e.master,
+       a.outcome, a.stage, a.submitted_at, j.*, e.score, e.ghost_risk, e.reasons_json, e.master,
        (SELECT text FROM notes WHERE application_id = a.id ORDER BY id DESC LIMIT 1) AS last_note,
        {repo.WAITING_COLUMNS}
 FROM applications a
@@ -145,7 +149,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         platform: Annotated[list[Platform] | None, Query()] = None,
         min_score: int | None = None,
         q: str = "",
-        sort: Literal["updated", "discovered", "score", "company"] = "updated",
+        sort: Literal["updated", "discovered", "score", "company", "progress"] = "updated",
         page: Annotated[int, Query(ge=1)] = 1,
         page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     ) -> JobPage:
@@ -169,7 +173,10 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                 f"{_LIST_SQL}{clause} ORDER BY {SORTS[sort]} LIMIT ? OFFSET ?",
                 [*params, page_size, (page - 1) * page_size],
             ).fetchall()
-        return JobPage(items=[_summary(row) for row in rows], total=total, page=page, page_size=page_size)
+            held = _at_work(conn)
+        return JobPage(
+            items=[_summary(row, held) for row in rows], total=total, page=page, page_size=page_size
+        )
 
     @api.get("/api/jobs/{application_id}")
     def job(application_id: int) -> JobDetail:
@@ -181,14 +188,13 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             notes = repo.notes_for(conn, application_id)
             runs = repo.apply_runs_for(conn, application_id)[-5:]
             tries = [_try(conn, run, settings.data.traces) for run in reversed(runs)]
+            held = _at_work(conn)
         cover = Path(row["cover_path"]).with_suffix(".txt") if row["cover_path"] else None
         cv = Path(row["cv_path"]).with_name("cv.txt") if row["cv_path"] else None
         return JobDetail(
-            **_summary(row).model_dump(),
+            **_summary(row, held).model_dump(),
             description=row["description"],
             enriched=bool(row["enriched_at"]),
-            salary=row["salary"],
-            reasons=_json(row["reasons_json"]),
             master=row["master"] or "",
             has_cv=bool(row["cv_path"] and Path(row["cv_path"]).is_file()),
             has_cover=bool(row["cover_path"] and Path(row["cover_path"]).is_file()),
@@ -196,7 +202,9 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             cv_text=cv.read_text(encoding="utf-8") if cv and cv.is_file() else None,
             masters=sorted(p.stem for p in (config.folder / "masters").glob("*.md")),
             outcome=row["outcome"],
-            stage=row["stage"],
+            undo=state.undo_target(events[-1]),
+            can_edit=row["status"] in state.EDITABLE,
+            can_redraft=row["status"] in state.REDRAFTABLE,
             events=events,
             notes=notes,
             tries=tries,
@@ -289,7 +297,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             task.say(
                 f"new CV ({tailored.status}), " + (f"{len(flags)} to check" if flags else "nothing flagged")
             )
-            task.say("back in To review" if row["status"] == "ready" else "still in To review")
+            task.say("back in New" if row["status"] == "ready" else "still in New")
 
         return _start(tasks, "run", f"redraft {row['company']}", work)
 
@@ -365,26 +373,53 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
     @api.post("/api/review")
     def review(body: ReviewDecision) -> list[Moved]:
-        target = {"ready": Status.READY, "skip": Status.SKIPPED, "draft": Status.DRAFTED}[body.decision]
+        target = {
+            "ready": Status.READY,
+            "skip": Status.SKIPPED,
+            "draft": Status.DRAFTED,
+            "rescue": Status.SCORED,
+        }[body.decision]
         moved: list[Moved] = []
         with db() as conn:
+            held = _at_work(conn)
             for app_id in body.application_ids:
                 try:
-                    repo.transition(conn, app_id, target, actor=Actor.HUMAN)
+                    repo.transition(conn, app_id, target, actor=Actor.HUMAN, held=held)
                     moved.append(Moved(application_id=app_id, status=target))
                 except (InvalidTransition, KeyError) as error:
                     moved.append(Moved(application_id=app_id, error=str(error)))
-            letters = repo.count_pending(conn, repo.Stage.COVER)
-        if (
-            settings.draft.cover_on_ready
-            and target == Status.READY
-            and letters
-            and any(m.status for m in moved)
-        ):
-            # Ready applications get their cover letter now, as `jobbot review --ready` does.
-            with contextlib.suppress(Busy):  # if a run is going, the next `cover` stage writes them
-                tasks.start("run", "cover letters", _stages_work(settings, ["cover"]))
+        done = [m.application_id for m in moved if m.status]
+        # What they need next is made now, or once the current run has ended: a cover letter for one to
+        # apply to (as `jobbot review --ready` does), a CV for one that was not a match.
+        if done and target == Status.READY and settings.draft.cover_on_ready:
+            tasks.follow(
+                "cover letters",
+                lambda: _stages_work(settings, ["cover"]),
+                lambda: _waits(repo.Stage.COVER),
+            )
+        if done and target == Status.SCORED:
+            tasks.follow(
+                f"CV for {_names(done)}",
+                lambda: _stages_work(settings, ["draft"], only=done),
+                lambda: _waits(repo.Stage.DRAFT, done),
+            )
         return moved
+
+    def _waits(stage: repo.Stage, only: list[int] | None = None) -> bool:
+        with db() as conn:
+            return bool(repo.pending(conn, stage, 1, only=only))
+
+    def _names(ids: list[int]) -> str:
+        if len(ids) > 1:
+            return f"{len(ids)} applications"
+        with db() as conn:
+            app = repo.get_application(conn, ids[0])
+            job = repo.get_job(conn, app.job_id) if app else None
+        return job.company if job else str(ids[0])
+
+    def _at_work(conn: sqlite3.Connection) -> bool:
+        """Whether a run is going, here or from the terminal: it may have a form open."""
+        return _running_id() is not None or repo.at_work(conn, dashboard=False)
 
     @api.post("/api/applications/{application_id}/restore")
     def restore(application_id: int) -> Moved:
@@ -396,7 +431,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             if app.status != Status.SKIPPED:
                 raise HTTPException(409, f"it is {app.status}, not skipped")
             try:
-                app = repo.undo_event(conn, repo.events_for(conn, application_id)[-1].id, note="skip undone")
+                app = repo.undo(conn, application_id, note="skip undone")
             except ValueError as error:
                 raise HTTPException(409, str(error)) from error
         return Moved(application_id=application_id, status=app.status)
@@ -407,8 +442,20 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
         with db() as conn:
             try:
-                status = record(conn, application_id, body.outcome, body.note)
+                status = record(conn, application_id, body.outcome, body.note, held=_at_work(conn))
             except (InvalidTransition, KeyError) as error:
+                raise HTTPException(409, str(error)) from error
+        return Moved(application_id=application_id, status=status)
+
+    @api.post("/api/applications/{application_id}/undo")
+    def undo(application_id: int) -> Moved:
+        """Take back the news recorded last: sent by hand, or a stage."""
+        with db() as conn:
+            try:
+                status = repo.undo(conn, application_id, note="undone by you").status
+            except KeyError as error:
+                raise HTTPException(404, f"no application {application_id}") from error
+            except ValueError as error:
                 raise HTTPException(409, str(error)) from error
         return Moved(application_id=application_id, status=status)
 
@@ -919,7 +966,9 @@ def _apply_stage(  # noqa: ANN202
     async def approve(filled: Filled) -> bool:
         if dry_run:  # nothing is sent in a dry run: no need to ask
             return False
-        decision = Decision(id=0, kind="send", summary=filled.summary, fields=filled.fields)
+        decision = Decision(
+            id=0, kind="send", summary=filled.summary, fields=filled.fields, sources=filled.sources
+        )
         return await task.ask(decision, filled.screenshot) == "send"
 
     async def manual(question: str) -> Literal["continue", "later", "skip"]:
@@ -953,7 +1002,7 @@ def _json(text: str | None) -> list[str]:
     return json.loads(text) if text else []
 
 
-def _summary(row: sqlite3.Row) -> JobSummary:
+def _summary(row: sqlite3.Row, held: bool) -> JobSummary:
     return JobSummary(
         application_id=row["application_id"],
         job_id=row["id"],
@@ -973,6 +1022,12 @@ def _summary(row: sqlite3.Row) -> JobSummary:
         updated_at=row["updated_at"],
         waiting_for=repo.waiting_for(row),
         last_note=row["last_note"],
+        salary=row["salary"],
+        posted_at=row["posted_at"],
+        reasons=_json(row["reasons_json"]),
+        submitted_at=row["submitted_at"],
+        stage=row["stage"],
+        moves=state.moves(Status(row["status"]), has_cv=bool(row["cv_path"]), held=held),
     )
 
 

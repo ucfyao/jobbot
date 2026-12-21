@@ -1,104 +1,99 @@
-import {
-  BanIcon,
-  CheckIcon,
-  ChevronRightIcon,
-  CircleDotIcon,
-  FileTextIcon,
-  GaugeIcon,
-  type LucideIcon,
-  MessageSquareIcon,
-  PencilIcon,
-  PlayIcon,
-  SearchIcon,
-  SendIcon,
-  StarIcon,
-  Trash2Icon,
-  TriangleAlertIcon,
-} from 'lucide-react'
+import { ChevronDownIcon, ChevronRightIcon, type LucideIcon, MessageSquareIcon, PencilIcon, PlusIcon, SendIcon, StarIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { JobDetail, Note } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { Kbd } from '@/components/ui/kbd'
 import { Textarea } from '@/components/ui/textarea'
+import { useDraft } from '@/lib/drafts'
 import { type Activity as Item, type ActivityKind, activity, dayTitle } from '@/lib/activity'
 import { formatTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const ICON: Record<ActivityKind, LucideIcon> = {
-  found: SearchIcon,
-  scored: GaugeIcon,
-  out: BanIcon,
-  written: FileTextIcon,
-  ready: CheckIcon,
-  form: PlayIcon,
-  problem: TriangleAlertIcon,
-  sent: SendIcon,
-  news: MessageSquareIcon,
-  good: StarIcon,
-  moved: CircleDotIcon,
-}
-
-// Colour only for what matters later: news, what went out, and what went wrong.
-const TONE: Partial<Record<ActivityKind, string>> = {
-  problem: 'bg-red-500/10 text-red-700 dark:text-red-300',
-  sent: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  news: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-  good: 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-200',
+// What matters later has a coloured mark: what went out, what came back, what went wrong. The rest are dots on the line.
+const MARK: Partial<Record<ActivityKind, { icon: LucideIcon; tone: string }>> = {
+  problem: { icon: TriangleAlertIcon, tone: 'bg-red-500/10 text-red-700 dark:text-red-300' },
+  sent: { icon: SendIcon, tone: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300' },
+  news: { icon: MessageSquareIcon, tone: 'bg-sky-500/15 text-sky-800 dark:text-sky-300' },
+  good: { icon: StarIcon, tone: 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950' },
 }
 
 const SHORT_DETAIL = 140 // characters: up to here it is shown, not folded
 
-/** What happened to an application, newest first. */
-export function ActivityLog({ job }: { job: JobDetail }) {
-  const days: { title: string; items: Item[] }[] = []
-  for (const item of activity(job)) {
-    const title = dayTitle(item.at)
-    if (days.at(-1)?.title === title) days.at(-1)?.items.push(item)
-    else days.push({ title, items: [item] })
-  }
-  return (
-    <section className="space-y-3">
-      {days.map((day) => (
-        <div key={day.title} className="space-y-1">
-          <h4 className="text-xs font-medium text-muted-foreground">{day.title}</h4>
-          <ul>
-            {day.items.map((item) => (
-              <li key={item.key}>
-                <Row item={item} />
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </section>
-  )
-}
-
-interface NotesProps {
-  notes: Note[]
+interface NoteActions {
   onAdd: (text: string) => Promise<boolean>
   onEdit: (noteId: number, text: string) => Promise<boolean>
   onDelete: (noteId: number) => void
 }
 
-/** What the person writes down about an application, newest first. */
-export function Notes({ notes, onAdd, onEdit, onDelete }: NotesProps) {
+/** What happened to an application, newest first, along one line. Closed, it says the last thing. What the person
+ * wrote down about it belongs to that, and always shows. */
+export function History({ job, onAdd, onEdit, onDelete }: { job: JobDetail } & NoteActions) {
+  const [open, setOpen] = useState(false)
+  const [writing, setWriting] = useState(false)
+  const draft = useDraft(job.application_id, 'note', '')
+  const items = activity(job)
+  const box = writing || draft.text !== '' // one left half-written is still there
   return (
-    <section className="space-y-2">
-      <h3 className="text-sm font-semibold">Notes</h3>
-      <NewNote onAdd={onAdd} />
-      {notes.map((note) => (
+    <section className="space-y-3">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-expanded={open}
+          disabled={items.length === 0}
+          onClick={() => setOpen(!open)}
+          className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
+        >
+          <span className="font-semibold">History</span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{!open && items.length > 0 && `${items[0].text} · ${dayTitle(items[0].at)}`}</span>
+          <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground motion-reduce:transition-none', open && 'rotate-180')} />
+        </button>
+        {!box && (
+          <Button variant="ghost" size="sm" className="-mr-2 shrink-0 text-muted-foreground pointer-coarse:h-11" onClick={() => setWriting(true)}>
+            <PlusIcon /> Add a note
+          </Button>
+        )}
+      </div>
+      {box && <NewNote draft={draft} focus={writing} onAdd={onAdd} onClose={() => setWriting(false)} />}
+      {job.notes.map((note) => (
         <NoteRow key={note.id} note={note} onEdit={onEdit} onDelete={onDelete} />
       ))}
+      {open && (
+        <ol>
+          {items.map((item, i) => {
+            const day = dayTitle(item.at)
+            const first = i === 0
+            const last = i === items.length - 1
+            return (
+              <li key={item.key} className="relative">
+                {/* The line runs from the first mark to the last one. */}
+                {!first && <span aria-hidden className="absolute top-0 left-3 h-full w-px -translate-x-1/2 bg-border" />}
+                {(first || day !== dayTitle(items[i - 1].at)) && <h4 className={cn('pb-1 pl-9 text-xs font-medium text-muted-foreground', !first && 'pt-2')}>{day}</h4>}
+                <div className="relative">
+                  {first && !last && <span aria-hidden className="absolute top-3 bottom-0 left-3 w-px -translate-x-1/2 bg-border" />}
+                  {last && !first && <span aria-hidden className="absolute top-3 bottom-0 left-0 w-6 bg-background" />}
+                  <Row item={item} latest={first} />
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      )}
     </section>
   )
 }
 
-function Mark({ kind }: { kind: ActivityKind }) {
-  const Icon = ICON[kind]
+function Mark({ kind, latest }: { kind: ActivityKind; latest: boolean }) {
+  const mark = MARK[kind]
   return (
-    <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full', TONE[kind] ?? 'bg-muted text-muted-foreground')}>
-      <Icon className="size-3.5" aria-hidden />
+    <span aria-hidden className="relative flex size-6 shrink-0 items-center justify-center">
+      {mark ? (
+        <span className="rounded-full bg-background">
+          <span className={cn('flex size-6 items-center justify-center rounded-full', mark.tone)}>
+            <mark.icon className="size-3.5" />
+          </span>
+        </span>
+      ) : (
+        <span className={cn('size-2.5 rounded-full border-2 bg-background ring-4 ring-background', latest ? 'border-foreground bg-foreground' : 'border-muted-foreground/60')} />
+      )}
     </span>
   )
 }
@@ -111,14 +106,14 @@ function Time({ at }: { at: string }) {
   )
 }
 
-function Row({ item }: { item: Item }) {
+function Row({ item, latest }: { item: Item; latest: boolean }) {
   const [open, setOpen] = useState(false)
   const folded = (item.detail?.length ?? 0) > SHORT_DETAIL
   return (
-    <div className="flex gap-3 py-1">
-      <Mark kind={item.kind} />
+    <div className="flex gap-3 pb-3">
+      <Mark kind={item.kind} latest={latest} />
       <div className="min-w-0 flex-1 text-sm leading-6">
-        <span className={cn(item.kind === 'problem' && 'font-medium')}>{item.text}</span>
+        <span className={cn((latest || MARK[item.kind]) && 'font-medium')}>{item.text}</span>
         {folded && (
           <button
             type="button"
@@ -145,7 +140,7 @@ function keys(save: () => void, leave?: () => void) {
   }
 }
 
-function NoteRow({ note, onEdit, onDelete }: { note: Note } & Pick<NotesProps, 'onEdit' | 'onDelete'>) {
+function NoteRow({ note, onEdit, onDelete }: { note: Note } & Pick<NoteActions, 'onEdit' | 'onDelete'>) {
   const [draft, setDraft] = useState<string | null>(null) // null: not being edited
   const [busy, setBusy] = useState(false)
   async function save() {
@@ -187,37 +182,38 @@ function NoteRow({ note, onEdit, onDelete }: { note: Note } & Pick<NotesProps, '
   )
 }
 
-/** One line until there is something in it. */
-function NewNote({ onAdd }: { onAdd: NotesProps['onAdd'] }) {
-  const [text, setText] = useState('')
+function NewNote({ draft, focus, onAdd, onClose }: { draft: ReturnType<typeof useDraft>; focus: boolean; onAdd: NoteActions['onAdd']; onClose: () => void }) {
+  const { text, change, drop } = draft
   const [busy, setBusy] = useState(false)
+  function close() {
+    drop()
+    onClose()
+  }
   async function add() {
     if (!text.trim() || busy) return
     setBusy(true)
-    if (await onAdd(text.trim())) setText('')
+    if (await onAdd(text.trim())) close()
     setBusy(false)
   }
   return (
     <div className="space-y-2">
       <Textarea
+        autoFocus={focus}
         aria-label="New note"
-        rows={1}
-        className="min-h-9 resize-none focus:min-h-16"
-        placeholder="A call, a question, a salary…"
+        className="min-h-16 resize-none"
+        placeholder="Only you see this. For example: HR calls on Wednesday"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={keys(add)}
+        onChange={(e) => change(e.target.value)}
+        onKeyDown={keys(add, () => !text.trim() && close())}
       />
-      {text.trim() && (
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" disabled={busy} onClick={add}>
-            Add note
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            <Kbd>⌘</Kbd> <Kbd>Enter</Kbd>
-          </span>
-        </div>
-      )}
+      <div className="flex items-center justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={close}>
+          Cancel
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy || !text.trim()} onClick={add}>
+          Save note
+        </Button>
+      </div>
     </div>
   )
 }

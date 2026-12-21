@@ -40,7 +40,7 @@ def test_a_pasted_job_needs_a_title_and_company_and_is_added_once(client: TestCl
     assert added["created"] is True and added["application_id"] is not None
     assert client.get(f"/api/jobs/{added['application_id']}").json()["status"] == "discovered"
     again = client.post("/api/jobs", json=body).json()
-    assert again["created"] is False and again["note"] == "discovered"
+    assert again["created"] is False and again["note"] == "getting ready"
     assert client.post("/api/jobs", json={}).status_code == 422
 
 

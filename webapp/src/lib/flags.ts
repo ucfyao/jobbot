@@ -30,7 +30,21 @@ export function checksFailed(job: JobDetail): boolean {
   return drafted !== undefined && /judge_warning|failed_validation|exhausted_retries/.test(drafted.note)
 }
 
+// Reasons jobbot writes for its log, in words for the person.
+const PLAIN: [RegExp, string][] = [
+  [/^sites\.yaml: manual only$/, 'You chose to apply on this site yourself.'],
+  [/^no link to apply to$/, 'jobbot found no link to apply with.'],
+  [/form: no applier for it$/, 'jobbot cannot fill in the forms of this site.'],
+]
+
+/** The form was sent, or was being sent, and no confirmation was seen: applying again could apply twice. */
+export function mayBeSent(job: JobDetail): boolean {
+  const last = job.events.findLast((e) => e.from_status !== e.to_status)
+  return job.status === 'needs_manual' && last?.to_status === 'needs_manual' && (last.from_status === 'awaiting_submit' || last.note.startsWith('stopped while sending'))
+}
+
 /** Why the application is where it is: the note on its latest move there. */
 export function whyHere(job: JobDetail): string {
-  return job.events.findLast((e) => e.to_status === job.status && e.from_status !== e.to_status)?.note ?? ''
+  const note = job.events.findLast((e) => e.to_status === job.status && e.from_status !== e.to_status && !/\bundone\b/.test(e.note))?.note ?? ''
+  return PLAIN.find(([said]) => said.test(note))?.[1] ?? note
 }

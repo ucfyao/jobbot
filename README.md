@@ -46,13 +46,13 @@ work and leaves the decisions to you:
 | **Tailor** | Rewrites the chosen master for the job, checks it for fabrication, and prints a clean PDF. Writes a cover letter for each application you approve |
 | **Apply** | LinkedIn Easy Apply, email applications, and any other ATS form through a browser agent that drives a real Chrome. Standard answers come from your `answers.yaml`. Closed postings are skipped before anything is filled |
 | **Track** | Reads replies from Gmail (read-only) and moves applications to received, interview, offer or rejected. Sure answers apply at once and can be undone; the rest wait for you. Marks silent applications ghosted and lists follow-ups |
-| **Dashboard** | One page for your applications (to review, ready, needs you, sent, all) with keyboard shortcuts, a live run log with the history of every run, stats (a funnel from found to offer with why jobs stopped, a weekly trend, and a breakdown by source, ATS, score, master CV, location, work mode or search), and settings forms plus an editor for every config file |
+| **Dashboard** | One page for your applications (new, applying, applied, all) with keyboard shortcuts, a live run log with the history of every run, stats (a funnel from found to offer with why jobs stopped, a weekly trend, and a breakdown by source, ATS, score, master CV, location, work mode or search), and settings forms plus an editor for every config file |
 | **Schedule** | A daily run through launchd (or cron) that finds, scores and tailors, reads email, and leaves you a brief |
 | **Claude Code skills** | Lets you drive it in plain words: "what's new today", "mark 12 ready", "fix my profile from this old CV" |
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/applications.png" alt="The applications page: segments for what to review, what is ready, what needs you and what was sent"></td>
+<td width="50%"><img src="docs/images/applications.png" alt="The applications page: lists for what is new, what you are applying to and what was sent"></td>
 <td width="50%"><img src="docs/images/run.png" alt="The run log: each stage and job as it happens, and the history of runs"></td>
 </tr>
 <tr>
@@ -128,11 +128,11 @@ A first run then looks something like this (your numbers will differ):
 ```
 discover: 188 new postings
 enrich: 188 enriched
-score: 15 scored: 2 passed, 13 gated out; 173 still waiting
+score: 15 scored: 2 a match, 13 not a match; 173 still waiting
 draft: 1 drafted, 0 with risk flags
-track: 0 to follow up, 0 marked ghosted
+track: 0 to follow up, 0 without a reply
 stopped early: score: daily cap of 15 calls for 'score' reached
-stopped early; 1 to review
+stopped early; 1 new
 ```
 
 "Stopped early" means a cap was reached, not that something failed. What is left waits for the next
@@ -239,9 +239,9 @@ Once connected, every `track` stage looks for new recruiting email over the last
 each email to an application. The search terms cover the common ATS, plus SEEK, Indeed and LinkedIn.
 
 - If the model is at least 95% sure (`mail.auto_confidence`), the status changes at once, and the
-  email is recorded in the application's history. You can **undo** it from Applications → *Sent* →
+  email is recorded in the application's history. You can **undo** it from Applications → *Applied* →
   **Emails**.
-- Anything less waits for you to confirm or dismiss, with the model's guess: Applications → *Sent*
+- Anything less waits for you to confirm or dismiss, with the model's guess: Applications → *Applied*
   shows "N emails to confirm".
 
 ### 7. The daily run (optional)
@@ -271,7 +271,7 @@ are saved as you change them.
   *Apply* fills their forms. Each one still waits for your click before it is sent, unless you turn on
   *Send without asking*.
 - **One step, or a few:** tick only those.
-- **Chosen applications:** tick them in the *Ready* or *All* list, then **Run step**.
+- **Chosen applications:** tick them in the *Applying* or *All* list, then **Run step**.
 - **By hand:** the buttons on the open application do one thing to that one.
 
 **Stop** ends a run where it is. An application being sent is finished first, and what was done is kept.
@@ -279,25 +279,25 @@ are saved as you change them.
 ## Daily use
 
 1. **Open the dashboard** (`uv run jobbot serve`). The run log at the bottom shows what the last run did.
-2. **Review** under Applications → *To review*. The list is on the left; the open draft is on the
-   right: whether it fits you, the posting, and under *What you send* a row for the CV, the letter and the
-   form answers, each with what is left to do. A row opens its part beside the posting. Press **R** for
-   ready, **S** for skip (it can be undone), and **J**/**K** to move. Ready applications get a cover
-   letter.
+2. **Review** under Applications → *New*. The list is on the left, with the pay, the place and why each
+   scored as it did. The open one is on the right: the fit and the posting, with
+   the CV beside them (on a small screen, in a tab). **Apply** (**R**) moves it to *Applying* and has its cover letter written;
+   nothing is sent yet. **Skip** (**S**) drops it. Both can be undone. **J**/**K** move through the list,
+   **←**/**→** through the tabs, **Space** reads on.
    - Above the CV, **Edit** changes the CV text yourself and prints the PDF again, with no model call.
+     What you type is kept in the browser until you save or discard it.
    - **Regenerate** tailors it again, from another master CV if you like, with what you want changed
-     ("leave out the payments line"). It is checked as before; a ready one goes back to review.
-3. **Apply** to one application with the buttons on it under *Ready*, to the ones you tick with **Run step**,
-   or to all of them with the Apply step in **Run…**.
-   - A cover letter with a gap (`[TODO: …]`) is marked: **Fill in** opens it at the gap. Until
-     then the letter is left out of the form.
-   - A **dry run** fills each form and stops at submit, so you can check what would be sent.
-   - **Apply** sends for real. Each form is filled, then waits for you, with a screenshot
-     of the filled page.
-   - Forms jobbot could not finish appear under **Needs you**, with the reason. Open the form and send
-     it yourself (**I sent it**), try again, or skip it.
-4. **Track** under Applications → *Sent*. Sent applications are grouped by where they stand: In
-   interviews, Offer, Replied, Waiting and Closed. Change the open one's stage as it progresses
+     ("leave out the payments line"). It is checked as before; one in *Applying* goes back to review.
+3. **Send** under *Applying*. The button at the top right is the next thing to do for that one:
+   - **Fill the gap in the letter** when it has one (`[TODO: …]`). Until then the letter is left out of the form.
+   - **Fill in the form**, then **Check and send**: the **Form** tab lists the answers, those that are not from
+     your files first. Only **Send** there sends it.
+   - The **⋯** menu has the rest: try the form without ever sending, record that you sent it yourself, go back.
+   - For several, tick them and use **Run step**, or use the Apply step in **Run…**. Each still waits for you.
+   - Forms jobbot could not finish stay here, marked **Your turn**, with the reason and what you need to apply
+     yourself: the CV, the letter to copy, the form. Then press **I applied**.
+4. **Track** under Applications → *Applied*. The furthest along come first (offers, interviews, replies),
+   and those that are over last. Change the open one's stage as it progresses
    (Screening, Assessment, Interviews, Final round…), or record replies with `jobbot track`.
    - With Gmail connected, "N emails to confirm" above the list opens what jobbot was not sure about.
    - Each application has **notes** for calls, interview questions and salary talks. The latest shows
@@ -416,7 +416,7 @@ dashboard shows which file), or move the clone elsewhere. Logs are in `~/Library
 <details>
 <summary><b>The form agent got stuck on a site</b></summary>
 
-The run is listed under **Needs you**, with its reason and a trace in `data/traces/`. Finish that one by
+The application stays under **Applying**, marked **Your turn**, with its reason and a trace in `data/traces/`. Finish that one by
 hand, then ask Claude to write a plugin for the site from the trace (the `jobbot-plugin` skill), so the
 next form on that ATS goes through.
 </details>

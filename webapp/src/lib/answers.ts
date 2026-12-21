@@ -18,7 +18,7 @@ export interface SortedAnswers {
 }
 
 /** The answers of one go at a form, by how much they need the person. */
-export function sortAnswers(item: ApplyTry): SortedAnswers {
+export function sortAnswers(item: Pick<ApplyTry, 'answers'>): SortedAnswers {
   const sorted: SortedAnswers = { check: [], key: [], rest: [] }
   for (const given of item.answers) {
     const answer = given.answer.trim()

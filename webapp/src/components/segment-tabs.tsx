@@ -10,7 +10,7 @@ interface Props {
   mailPending: number // emails to confirm, shown on Sent
 }
 
-/** One of To review, Ready, Needs you (things to act on), Sent (follow-up) or All. On a phone the row scrolls sideways. */
+/** One of New, Applying, Applied or All. On a phone the row scrolls sideways. */
 export function SegmentTabs({ value, onChange, overview, mailPending }: Props) {
   const current = useRef<HTMLButtonElement>(null)
   // Again when the counts arrive: they make the row wider.
@@ -42,11 +42,7 @@ export function SegmentTabs({ value, onChange, overview, mailPending }: Props) {
             {s.title}
             {n !== null && (
               <span
-                className={cn(
-                  'text-xs tabular-nums',
-                  n === 0 && 'font-normal text-foreground/60',
-                  s.id === 'needs' && n > 0 && 'font-medium text-amber-700 dark:text-amber-300',
-                )}
+                className={cn('text-xs tabular-nums', n === 0 && 'font-normal text-foreground/60')}
               >
                 {n}
               </span>

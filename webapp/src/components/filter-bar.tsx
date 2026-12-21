@@ -1,6 +1,4 @@
 import { ChevronDownIcon, ListFilterIcon, SearchIcon } from 'lucide-react'
-import type { Status } from '@/api/types'
-import { STATUSES } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -18,14 +16,14 @@ import {
 import { Input } from '@/components/ui/input'
 import { activeCount, type Filters } from '@/lib/filters'
 import { sentence } from '@/lib/format'
-import type { Segment } from '@/lib/segments'
+import { groupsOn, type Segment, STATUS_GROUPS } from '@/lib/segments'
 import { cn } from '@/lib/utils'
 
 const PLATFORMS = ['linkedin', 'seek', 'indeed', 'glassdoor', 'greenhouse', 'lever', 'ashby', 'workday', 'company_site', 'email', 'manual']
 const SCORES = [60, 75, 85]
 
 interface Props {
-  segment: Exclude<Segment, 'sent'> // Sent has its own list, without filters
+  segment: Segment
   filters: Filters
   onFilters: (change: Partial<Filters>) => void
 }
@@ -70,9 +68,15 @@ export function FilterBar({ segment, filters, onFilters }: Props) {
       ? [
           {
             title: 'Status',
-            on: filters.status.length || null,
+            on: groupsOn(filters.status).length || null,
             width: 'w-48',
-            options: <ManyOptions options={STATUSES} value={filters.status} onChange={(v) => onFilters({ status: v as Status[] })} />,
+            options: (
+              <ManyOptions
+                options={STATUS_GROUPS.map((g) => g.title)}
+                value={groupsOn(filters.status).map((g) => g.title)}
+                onChange={(titles) => onFilters({ status: STATUS_GROUPS.filter((g) => titles.includes(g.title)).flatMap((g) => g.statuses) })}
+              />
+            ),
           },
         ]
       : []),

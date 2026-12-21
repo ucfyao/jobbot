@@ -431,7 +431,7 @@ async def test_apply_reports_each_application(conn: sqlite3.Connection, tmp_path
     assert seen[0].kind == "start" and seen[0].total == 2
     done = {e.application_id: e.result for e in seen if e.kind == "item" and e.result != "busy"}
     assert done == {sent_id: "ok", manual_id: "warn"}
-    assert seen[-1].kind == "end" and seen[-1].text.startswith("submitted 0, filled 1")
+    assert seen[-1].kind == "end" and seen[-1].text.startswith("applied 0, filled in 1")
 
 
 async def test_an_unconfirmed_send_is_a_warning_because_it_needs_the_person(
@@ -577,3 +577,21 @@ async def test_an_error_after_the_send_leaves_it_to_the_person(
     assert run.result == "unconfirmed" and "check whether it went" in run.reason
     if error == "usage limit":  # the run still ends there
         assert "5pm" in report.stopped and status(conn, second) == Status.READY
+
+
+async def test_one_skipped_while_another_is_filled_is_left_alone(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    first, second = (ready(conn, tmp_path, job(conn, source_id=str(n), company=f"C{n}")) for n in (1, 2))
+    filled: list[int] = []
+
+    class SkipsTheOther(FakeApplier):
+        async def apply(self, ctx, approve):  # noqa: ANN001, ANN202
+            filled.append(ctx.application.id)
+            repo.transition(conn, second, Status.SKIPPED, actor=Actor.HUMAN)
+            return await super().apply(ctx, approve)
+
+    fake = SkipsTheOther(ApplyOutcome(kind=OutcomeKind.FAILED, evidence="crash"))
+    report = await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    assert filled == [first] and report.failed == 1
+    assert status(conn, second) == Status.SKIPPED

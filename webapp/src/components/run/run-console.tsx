@@ -1,9 +1,10 @@
 import { ChevronDownIcon, ChevronUpIcon, TerminalIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { answer, getRun, getRuns } from '@/api/client'
-import type { RunDetail, RunOutcome, RunSummary, TaskState } from '@/api/types'
+import type { Decision, RunDetail, RunOutcome, RunSummary, TaskState } from '@/api/types'
 import { DecisionCard } from '@/components/run/decision-card'
 import { clock, duration, EventLine, StageStrip } from '@/components/run/run-events'
+import { Button } from '@/components/ui/button'
 import { errorText, formatDate } from '@/lib/format'
 import { PAGE_X } from '@/lib/layout'
 import { cn } from '@/lib/utils'
@@ -33,13 +34,15 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   onOpenJob: (id: number) => void
+  check: Decision | null // a filled form that waits to be sent: it is checked in its application
+  onCheck: () => void
   onChange: () => void
   onError: (message: string) => void
   refreshKey: number // changes when the page refreshes, so runs made elsewhere (CLI, schedule) show up
 }
 
 /** Docked under the page: the latest run in one line, or its log and the history of runs. */
-export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onError, refreshKey }: Props) {
+export function RunConsole({ task, open, onOpenChange, onOpenJob, check, onCheck, onChange, onError, refreshKey }: Props) {
   const [runs, setRuns] = useState<RunSummary[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   const [detail, setDetail] = useState<RunDetail | null>(null)
@@ -116,7 +119,7 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
   }, [events.length, follow])
 
   const latest = runs[0]
-  const decisions = task?.decisions ?? []
+  const decisions = (task?.decisions ?? []).filter((d) => d.id !== check?.id)
 
   return (
     <section aria-label="Run log" className="shrink-0 border-t bg-zinc-950 text-zinc-300">
@@ -150,7 +153,7 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
       </button>
 
       {open && (
-        <div id="run-console-panel" className="grid h-[40vh] min-h-48 grid-cols-1 border-t border-zinc-800 px-[max(0rem,calc(50%-60rem))] md:grid-cols-[15rem_1fr]">
+        <div id="run-console-panel" className="grid h-[40vh] min-h-48 grid-cols-1 grid-rows-[minmax(0,1fr)] border-t border-zinc-800 px-[max(0rem,calc(50%-60rem))] md:grid-cols-[15rem_1fr]">
           <ol className="hidden overflow-y-auto border-r border-zinc-800 text-xs md:block">
             {runs.map((run) => (
               <li key={run.id}>
@@ -185,8 +188,16 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
             )}
           </ol>
           <div className="flex min-h-0 flex-col">
+            {task?.running && check && (
+              <div className="flex shrink-0 items-center gap-3 border-b border-zinc-800 bg-background px-4 py-2 text-sm text-foreground">
+                The form is filled in and waits for you.
+                <Button size="sm" className="ml-auto" onClick={onCheck}>
+                  Check and send
+                </Button>
+              </div>
+            )}
             {task?.running && decisions.length > 0 && (
-              <div className="space-y-2 border-b border-zinc-800 bg-background p-3 text-foreground">
+              <div className="max-h-full shrink-0 space-y-2 overflow-y-auto border-b border-zinc-800 bg-background p-3 text-foreground">
                 {decisions.map((d) => (
                   <DecisionCard
                     key={d.id}

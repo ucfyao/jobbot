@@ -1,12 +1,12 @@
 import { Badge } from '@/components/ui/badge'
 import type { Status } from '@/api/types'
-import { scoreTone, sentence, STATUS_TONE } from '@/lib/format'
+import { scoreTone, STATUS_TONE, statusText } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-export function StatusBadge({ status, className }: { status: Status; className?: string }) {
+export function StatusBadge({ status, text, className }: { status: Status; text?: string; className?: string }) {
   return (
     <Badge variant="secondary" className={cn('font-medium', STATUS_TONE[status], className)}>
-      {sentence(status)}
+      {text ?? statusText(status)}
     </Badge>
   )
 }

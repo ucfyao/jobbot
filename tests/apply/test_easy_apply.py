@@ -138,6 +138,7 @@ async def test_dry_run_fills_every_step_and_stops_at_the_send_button(page: Any, 
         "Why are you interested in this role?": "Your payments platform matches the billing systems I built.",
     }
     assert [given.source for given in easy.run.answers] == ["rule", "rule", "model"]
+    assert list(outcome.filled.sources.values()) == ["rule", "rule", "model"]
     assert "Payments platform." in llm.prompts[0]
     assert outcome.screenshot is not None and outcome.screenshot.exists()
     assert await page.get_by_role("button", name="Submit application").is_visible()  # not pressed

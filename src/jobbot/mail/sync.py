@@ -146,8 +146,6 @@ def apply_route(conn: sqlite3.Connection, mail_id: int, app_id: int, stage: str,
     subject = conn.execute("SELECT subject, sender FROM mail_messages WHERE id = ?", (mail_id,)).fetchone()
     note = f"email from {subject['sender']}: {subject['subject']}"[:300]
     repo.transition(conn, app_id, target, actor=actor, note=note)
-    if target != Status.SUBMITTED:
-        repo.update_application(conn, app_id, outcome=stage)
     event_id = conn.execute(
         "SELECT id FROM events WHERE application_id = ? ORDER BY id DESC LIMIT 1", (app_id,)
     ).fetchone()["id"]

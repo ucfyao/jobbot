@@ -93,7 +93,7 @@ export function ApprovePane({ config, settings, overview, ticked, onReview }: Pr
 export function CoverPane({ config, settings, overview }: Props) {
   return (
     <div>
-      <SwitchRow config={config} path="draft.cover_on_ready" value={settings.draft.cover_on_ready} title="Write it when I mark a CV Ready" />
+      <SwitchRow config={config} path="draft.cover_on_ready" value={settings.draft.cover_on_ready} title="Write it when I say Apply to a job" />
       <More>
         <ModelRow {...{ config, settings, overview }} stage="cover" title="Model" />
       </More>

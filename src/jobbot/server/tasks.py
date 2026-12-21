@@ -20,7 +20,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Coroutine
 from concurrent.futures import Future
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -152,6 +152,13 @@ class Task:
             self.state.finished_at = datetime.now(UTC)
 
 
+@dataclass(frozen=True)
+class _Follow:
+    label: str
+    make: Callable[[], Work]
+    needed: Callable[[], bool]
+
+
 class Tasks:
     """One task at a time; each is recorded in the run history of the database `db()` names."""
 
@@ -159,6 +166,29 @@ class Tasks:
         self._lock = threading.Lock()
         self._db = db
         self.current: Task | None = None
+        self._after: list[_Follow] = []
+
+    def follow(self, label: str, make: Callable[[], Work], needed: Callable[[], bool]) -> None:
+        """Do the work of `make` now, or as soon as the current task has ended, if it is still `needed` then.
+        A task stopped by the person takes what waits for it with it."""
+        with self._lock:
+            self._after.append(_Follow(label, make, needed))
+        self._next()
+
+    def _next(self) -> None:
+        while True:
+            with self._lock:
+                if not self._after or (self.current is not None and self.current.state.running):
+                    return
+                follow = self._after.pop(0)
+            if not follow.needed():
+                continue
+            try:
+                self.start("run", follow.label, follow.make())
+            except Busy:  # another was started this very moment
+                with self._lock:
+                    self._after.insert(0, follow)
+            return
 
     def start(self, kind: str, label: str, work: Work) -> Task:
         with self._lock:
@@ -177,12 +207,13 @@ class Tasks:
         ).start()
         return task
 
-    @staticmethod
-    def _run(task: Task, work: Work, conn: sqlite3.Connection | None) -> None:
+    def _run(self, task: Task, work: Work, conn: sqlite3.Connection | None) -> None:
         try:
             with progress.reporting(*([task.log] if task.log else [])):
                 asyncio.run(task.main(work))
         except asyncio.CancelledError:
+            with self._lock:
+                self._after.clear()
             task.finish(stopped=True)
         except Exception as error:  # noqa: BLE001 - shown on the dashboard, the server keeps going
             log.exception("%s failed", task.state.label)
@@ -192,3 +223,4 @@ class Tasks:
         finally:
             if conn is not None:
                 conn.close()
+            self._next()

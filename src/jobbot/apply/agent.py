@@ -235,6 +235,7 @@ class AgentApplier:
                 submit_selector=report.submit_selector,
                 summary=f"{ctx.job.company} — {ctx.job.title}: {brief(report.summary)}",
                 fields=report.fields,
+                sources={given.question: given.source for given in self.run.answers},
                 screenshot=shot,
                 steps=report.steps,
             )
