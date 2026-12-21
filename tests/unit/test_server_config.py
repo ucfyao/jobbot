@@ -212,3 +212,13 @@ def test_a_master_cv_is_deleted_unless_it_is_needed(client: TestClient, config_d
     left = sorted(masters.glob("*.md"))
     codes = [delete(f"masters/{path.name}") for path in left]
     assert codes == [204] * (len(left) - 1) + [409]  # tailoring needs one
+
+
+@pytest.mark.parametrize("answer", ["yes", "no", "Yes", "on", "2026-12-21", "90000", "null"])
+def test_a_text_that_yaml_reads_as_something_else_stays_text(client: TestClient, answer: str) -> None:
+    values = {"work_authorization.sponsorship_needed": answer, "availability.salary": answer}
+    saved = client.patch("/api/config/values", json={"name": "profile.yaml", "values": values})
+    assert saved.status_code == 200, saved.text
+    profile = client.get("/api/config").json()["profile"]
+    assert profile["work_authorization"]["sponsorship_needed"] == answer
+    assert profile["availability"]["salary"] == answer
