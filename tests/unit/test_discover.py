@@ -148,3 +148,16 @@ async def test_discover_warns_when_a_source_reports_a_warning(conn: sqlite3.Conn
         report = await discover(conn, [source], SEARCH)  # type: ignore[list-item]
     assert [e.result for e in seen[1:]] == ["warn", "warn"]
     assert report.sources[0].errors == ["note for engineer", "note for developer"]
+
+
+def test_a_search_that_is_off_is_not_made_and_its_place_not_accepted() -> None:
+    search = SearchSettings.model_validate(
+        {
+            "queries": [
+                {"keywords": "Engineer", "location": "Sydney"},
+                {"keywords": "Engineer", "location": "Perth", "enabled": False},
+            ]
+        }
+    )
+    assert [query.location for query in search.active] == ["Sydney"]
+    assert search.location_filter().accept_patterns == ["Sydney"]

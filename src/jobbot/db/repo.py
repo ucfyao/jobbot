@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Collection
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -33,6 +34,7 @@ class Stage(StrEnum):
     ENRICH = "enrich"
     SCORE = "score"
     DRAFT = "draft"
+    APPROVE = "approve"
     COVER = "cover"
     APPLY = "apply"
 
@@ -239,6 +241,7 @@ _PENDING_SQL: dict[Stage, str] = {
     Stage.SCORE: "a.status = 'discovered' AND j.enriched_at IS NOT NULL AND j.closed_at IS NULL"
     " AND length(j.description) > 0",
     Stage.DRAFT: "a.status = 'scored'",
+    Stage.APPROVE: "a.status = 'drafted'",
     Stage.COVER: "a.status = 'ready' AND a.cover_path IS NULL",
     Stage.APPLY: "a.status = 'ready' AND j.closed_at IS NULL",
 }
@@ -257,17 +260,28 @@ _ORDER_SQL: dict[Stage, str] = {
 
 
 def pending(
-    conn: sqlite3.Connection, stage: Stage, limit: int | None = 100, *, only: int | None = None
+    conn: sqlite3.Connection, stage: Stage, limit: int | None = 100, *, only: Collection[int] | None = None
 ) -> list[Application]:
     """The applications a stage should work on next, in the stage's order (`_ORDER_SQL`); None: all.
-    `only` narrows it to one application, if that one is waiting for the stage."""
+    `only` narrows it to these applications, those of them that wait for the stage."""
     order = _ORDER_SQL.get(stage, "a.updated_at, a.id")
+    ids = None if only is None else json.dumps(list(only))
     rows = conn.execute(
         f"""SELECT a.* FROM applications a JOIN jobs j ON j.id = a.job_id
-            WHERE {_PENDING_SQL[stage]} AND (? IS NULL OR a.id = ?) ORDER BY {order} LIMIT ?""",
-        (only, only, -1 if limit is None else limit),
+            WHERE {_PENDING_SQL[stage]} AND (? IS NULL OR a.id IN (SELECT value FROM json_each(?)))
+            ORDER BY {order} LIMIT ?""",
+        (ids, ids, -1 if limit is None else limit),
     )
     return [_application(r) for r in rows]
+
+
+# For a query over `applications a` and `jobs j`: a column per stage, whether the application waits for it.
+WAITING_COLUMNS = ", ".join(f"({condition}) AS waits_{stage}" for stage, condition in _PENDING_SQL.items())
+
+
+def waiting_for(row: sqlite3.Row) -> list[str]:
+    """The stages a row read with WAITING_COLUMNS waits for."""
+    return [stage.value for stage in _PENDING_SQL if row[f"waits_{stage}"]]
 
 
 def count_pending(conn: sqlite3.Connection, stage: Stage) -> int:

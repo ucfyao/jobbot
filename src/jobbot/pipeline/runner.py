@@ -3,15 +3,19 @@
 Stages are put in STAGE_ORDER whatever order they are named in. A stage that fails is recorded and the
 next one runs. A stage that reaches its own daily cap stops alone: the stages after it
 still use their own caps. When the subscription limit is hit, the quota guard pauses every stage for the
-day, so each one stops before calling the model. Applying is not a stage here: it needs the person (or
-`jobbot apply`), so it is never scheduled.
+day, so each one stops before calling the model.
+
+Two stages run only when asked for by name: `approve`, which stands in for the person's review, so `all`
+leaves it out; and `apply`, which needs the person and is a stage of dashboard runs only (`jobbot apply` in
+the terminal), so it is never scheduled.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -23,7 +27,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-STAGE_ORDER = ("discover", "enrich", "score", "draft", "cover", "track")
+STAGE_ORDER = ("discover", "enrich", "score", "draft", "approve", "cover", "track")
+DASHBOARD_ORDER = (*STAGE_ORDER[:-1], "apply", "track")
 DEFAULT_STAGES = ("discover", "enrich", "score", "draft", "track")
 
 
@@ -34,6 +39,7 @@ class StageResult:
     errors: list[str] = field(default_factory=list)
     stopped: str = ""  # the quota or subscription limit ended it
     data: object = None  # the stage's own report
+    details: list[str] = field(default_factory=list)  # more lines for the brief
 
 
 @dataclass
@@ -47,6 +53,7 @@ class RunReport:
             out.append(
                 f"{stage.name}: {stage.summary}" + (f" — {len(stage.errors)} errors" if stage.errors else "")
             )
+            out += stage.details
         return out
 
 
@@ -57,18 +64,17 @@ class UnknownStage(ValueError):
     pass
 
 
-def resolve(names: Sequence[str] | None) -> list[str]:
-    """The named stages in pipeline order; none named means the default set, `all` every stage."""
+def resolve(names: Sequence[str] | None, order: Sequence[str] = STAGE_ORDER) -> list[str]:
+    """The named stages in pipeline order; none named means the default set, `all` every stage but
+    `approve`, which has to be named."""
     if not names:
         return list(DEFAULT_STAGES)
     if "all" in names:
-        return list(STAGE_ORDER)
-    unknown = [name for name in names if name not in STAGE_ORDER]
+        return [name for name in STAGE_ORDER if name != "approve" or name in names]
+    unknown = [name for name in names if name not in order]
     if unknown:
-        raise UnknownStage(
-            f"unknown stage(s) {', '.join(unknown)}; choose from {', '.join(STAGE_ORDER)}, all"
-        )
-    return [name for name in STAGE_ORDER if name in names]
+        raise UnknownStage(f"unknown stage(s) {', '.join(unknown)}; choose from {', '.join(order)}, all")
+    return [name for name in order if name in names]
 
 
 async def run(names: Sequence[str], stages: Mapping[str, StageFn]) -> RunReport:
@@ -77,6 +83,9 @@ async def run(names: Sequence[str], stages: Mapping[str, StageFn]) -> RunReport:
         progress.stage_start(name)
         try:
             result = await stages[name]()
+        except asyncio.CancelledError:
+            progress.stage_end(name, "stopped", stopped="stopped by you")
+            raise
         except Exception as error:  # one stage failing must not lose the rest of the run
             log.exception("stage %s failed", name)
             result = StageResult(name, summary="failed", errors=[f"{type(error).__name__}: {error}"])
@@ -94,12 +103,15 @@ async def run(names: Sequence[str], stages: Mapping[str, StageFn]) -> RunReport:
     return report
 
 
-def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, StageFn]:
-    """Each stage wired as its CLI command wires it."""
+def build_stages(
+    settings: Settings, conn: sqlite3.Connection, only: Collection[int] | None = None
+) -> dict[str, StageFn]:
+    """Each stage wired as its CLI command wires it. With `only`, the stages that work on applications take
+    just those, and the limit per run does not count: the person chose them."""
     from jobbot.browser.render import render_page
     from jobbot.facts.profile import load_material
     from jobbot.llm.client import LLM
-    from jobbot.pipeline import cover, discover, draft, enrich, score, track
+    from jobbot.pipeline import approve, cover, discover, draft, enrich, score, track
     from jobbot.settings import load_employers
     from jobbot.sources.common import Http
     from jobbot.sources.registry import build_sources
@@ -122,7 +134,7 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
 
     async def run_enrich() -> StageResult:
         async with Http() as http:
-            got = await enrich.enrich(conn, http, render=render_page, llm=llm)
+            got = await enrich.enrich(conn, http, render=render_page, llm=llm, only=only)
         summary = f"{got.enriched} enriched"
         if got.waiting:
             summary += f", {got.waiting} still waiting"
@@ -131,7 +143,7 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
         return StageResult("enrich", summary, got.errors, data=got)
 
     async def run_score() -> StageResult:
-        got = await score.score(conn, llm, load_material(), settings.gate)
+        got = await score.score(conn, llm, load_material(), settings.gate, only=only)
         summary = f"{got.scored + got.gated_out} scored: {got.scored} passed, {got.gated_out} gated out"
         if got.waiting:
             summary += f"; {got.waiting} still waiting"
@@ -144,7 +156,8 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
             load_material(),
             settings.draft,
             settings.data.output,
-            limit=settings.gate.max_drafts_per_run,
+            limit=settings.gate.max_drafts_per_run if only is None else None,
+            only=only,
         )
         return StageResult(
             "draft",
@@ -154,8 +167,13 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
             data=got,
         )
 
+    async def run_approve() -> StageResult:
+        got = approve.approve(conn, settings.gate, only=only)
+        return StageResult("approve", f"{got.approved} approved, {got.kept} left for you", data=got)
+
     async def run_cover() -> StageResult:
-        got = await cover.cover(conn, llm, load_material(), settings.draft)
+        limit = 20 if only is None else None
+        got = await cover.cover(conn, llm, load_material(), settings.draft, limit=limit, only=only)
         return StageResult(
             "cover",
             f"{got.written} cover letter{'' if got.written == 1 else 's'}",
@@ -175,6 +193,7 @@ def build_stages(settings: Settings, conn: sqlite3.Connection) -> dict[str, Stag
         "enrich": run_enrich,
         "score": run_score,
         "draft": run_draft,
+        "approve": run_approve,
         "cover": run_cover,
         "track": run_track,
     }

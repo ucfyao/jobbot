@@ -8,9 +8,11 @@ in the YAML stay where they were.
 
 from __future__ import annotations
 
+import copy
 import io
 import os
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,10 +73,11 @@ _MODELS: dict[str, type[BaseModel]] = {
 }
 _TEXT = ("preferences.md", "cover_template.md")
 _MASTER = re.compile(r"^masters/[a-z0-9][a-z0-9_-]*\.md$")
-# Sections of settings.yaml the forms may change. `submit` (auto-send) and `data_dir` are left to the
-# file editor on purpose.
-FORM_SECTIONS = {
-    "settings.yaml": {"search", "platforms", "gate", "draft", "providers", "quota", "track", "mail"},
+# What the forms may change: whole sections, or single keys of one ("submit.auto_submit"). The rest of
+# `submit`, `notify`, `server` and `data_dir` are left to the file editor.
+FORM_KEYS = {
+    "settings.yaml": {"search", "platforms", "gate", "draft", "providers", "quota", "track", "mail"}
+    | {"submit.auto_submit", "submit.auto_min_score", "submit.max_per_run"},
     "employers.yaml": {"greenhouse", "lever", "ashby", "workday", "career_pages"},
     "sites.yaml": {"blocked", "manual_only"},
     "profile.yaml": {
@@ -113,6 +116,7 @@ class ConfigDir:
     def __init__(self, folder: Path, on_saved: Callable[[str], None] | None = None) -> None:
         self.folder = folder
         self.on_saved = on_saved or (lambda _name: None)
+        self._writing = threading.Lock()  # requests run on several threads
 
     def path(self, name: str) -> Path:
         if not allowed(name):
@@ -149,6 +153,10 @@ class ConfigDir:
             raise Invalid([FieldError(loc="", message=message, line=line)]) from error
         if not isinstance(data, dict):
             raise Invalid([FieldError(loc="", message="the file must hold key: value pairs at the top")])
+        return ConfigDir._valid(name, data)
+
+    @staticmethod
+    def _valid(name: str, data: dict[str, Any]) -> BaseModel:
         try:
             return _MODELS[name].model_validate(data)
         except ValidationError as error:
@@ -193,14 +201,39 @@ class ConfigDir:
         os.replace(tmp, path)
         self.on_saved(name)
 
-    def update_sections(self, name: str, sections: dict[str, Any]) -> None:
-        """Set top-level sections from a form in one write, keeping the file's comments and other keys.
+    def update_values(self, name: str, values: dict[str, Any]) -> None:
+        """Set single values from a form ("gate.match_threshold": 73) in one write. Everything else in the
+        file stays as it is now, comments and edits made since the form was opened included.
 
-        Either every section is saved or, when the result would not load, none is.
-        """
-        unknown = [key for key in sections if key not in FORM_SECTIONS.get(name, set())]
-        if unknown:
-            raise KeyError(", ".join(unknown))
+        Either every value is saved or, when the result would not load, none is. None unsets an optional
+        value; a list is replaced whole."""
+        may = FORM_KEYS.get(name, set())
+        for path in values:
+            section = path.split(".")[0]
+            if path not in may and section not in may:
+                raise KeyError(path)
+        with self._writing:
+            current = self.check(name, self.read(name)).model_dump(mode="json")
+            sections: dict[str, Any] = {}
+            for path, value in values.items():
+                section, *keys = path.split(".")
+                if not keys:
+                    sections[section] = value
+                    continue
+                at = sections.setdefault(section, copy.deepcopy(current.get(section)))
+                for key in keys[:-1]:
+                    at = at.setdefault(key, {}) if isinstance(at, dict) else None
+                if not isinstance(at, dict):
+                    raise KeyError(path)
+                at[keys[-1]] = value
+            meant = self._valid(name, {**current, **sections}).model_dump(mode="json")
+            for path, value in values.items():  # a key the model does not know is dropped by it
+                if value is not None and not _has(meant, path.split(".")):
+                    raise KeyError(path)
+            self._update_sections(name, sections)
+
+    def _update_sections(self, name: str, sections: dict[str, Any]) -> None:
+        """Write whole sections, keeping the file's comments and other keys."""
         rt = YAML()
         rt.preserve_quotes = True
         rt.width = 4096
@@ -233,6 +266,14 @@ class ConfigDir:
         if redo:
             merged = _dump(rt, doc)
         self.write(name, merged)
+
+
+def _has(data: Any, keys: list[str]) -> bool:
+    for key in keys:
+        if not isinstance(data, dict) or key not in data:
+            return False
+        data = data[key]
+    return True
 
 
 def _dump(rt: YAML, doc: Any) -> str:

@@ -17,6 +17,7 @@ class SearchQuery(BaseModel):
     keywords: str
     location: str = "Sydney, New South Wales, Australia"
     remote_ok: bool = True
+    enabled: bool = True  # off: kept, but not searched
 
 
 class LocationFilters(BaseModel):
@@ -37,12 +38,17 @@ class SearchSettings(BaseModel):
     exclude_description_terms: list[str] = Field(default_factory=list)
     location: LocationFilters = Field(default_factory=lambda: LocationFilters())
 
+    @property
+    def active(self) -> list[SearchQuery]:
+        """The searches a run makes."""
+        return [query for query in self.queries if query.enabled]
+
     def location_filter(self) -> LocationFilters:
         """The filter in effect. With no accept patterns set, the places the searches name are accepted
         ("Sydney, New South Wales, Australia" gives each part), so a location is written only once."""
         if self.location.accept_patterns:
             return self.location
-        places = [part.strip() for query in self.queries for part in query.location.split(",")]
+        places = [part.strip() for query in self.active for part in query.location.split(",")]
         accept = list(dict.fromkeys(place for place in places if place))
         return LocationFilters(accept_patterns=accept, reject_patterns=self.location.reject_patterns)
 
@@ -62,6 +68,7 @@ class GateSettings(BaseModel):
     match_threshold: int = Field(default=70, ge=0, le=100)
     max_drafts_per_run: int = 15
     drop_high_ghost_risk: bool = True
+    approve_min_score: int = Field(default=85, ge=0, le=100)  # what the `approve` stage lets through
     baseline_master: str = ""  # the master CV that stands for the candidate when scoring; empty: the first
 
 
@@ -73,6 +80,7 @@ class DraftSettings(BaseModel):
 
     validation_mode: Literal["strict", "normal", "lenient"] = "normal"
     max_retries: int = Field(default=3, ge=0, le=5)
+    cover_on_ready: bool = True  # marking a CV ready writes its cover letter at once
 
 
 class StageModel(BaseModel):
@@ -111,6 +119,7 @@ class SubmitSettings(BaseModel):
     auto_submit: bool = False
     auto_min_score: int = Field(default=85, ge=0, le=100)
     auto_require_no_risk_flags: bool = True
+    max_per_run: int = Field(default=5, ge=1, le=50)  # applications in one run from the dashboard
 
 
 class TrackSettings(BaseModel):

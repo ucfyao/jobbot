@@ -284,7 +284,7 @@ def review(
             typer.echo(f"{app_id} -> {target}")
         except (InvalidTransition, KeyError) as error:
             typer.secho(f"{app_id}: {error}", fg=typer.colors.RED)
-    if any(target == Status.READY for _, target in moves):
+    if settings.draft.cover_on_ready and any(target == Status.READY for _, target in moves):
         _write_covers(settings, conn)
     if not moves:
         for app in repo.list_applications(conn, [Status.DRAFTED]):

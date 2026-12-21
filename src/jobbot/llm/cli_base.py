@@ -85,6 +85,11 @@ async def run_process(
         process.kill()
         await process.wait()
         raise ProviderError(f"{Path(command[0]).name} timed out after {timeout:.0f}s") from error
+    except asyncio.CancelledError:  # the run was stopped: do not leave the model working
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
     return Completed(process.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace"))
 
 

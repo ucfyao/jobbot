@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -120,12 +121,13 @@ async def cover(
     cfg: DraftSettings,
     *,
     render: PdfRenderer | None = None,
-    limit: int = 20,
+    limit: int | None = 20,
+    only: Collection[int] | None = None,
 ) -> CoverReport:
     to_pdf = render or render_pdf
     report = CoverReport()
     name = material.profile.personal.full_name
-    apps = repo.pending(conn, repo.Stage.COVER, limit)
+    apps = repo.pending(conn, repo.Stage.COVER, limit, only=only)
     progress.expect("cover", len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)

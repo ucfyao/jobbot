@@ -51,7 +51,7 @@ def test_runs_do_not_start_on_config_that_would_fail(client: TestClient, config_
     refused = client.post("/api/runs", json={"stages": ["score"]})
     assert refused.status_code == 422
     assert refused.json()["detail"]["message"].startswith("Fix the config first")
-    assert client.post("/api/apply", json={"dry_run": True, "limit": 1}).status_code == 422
+    assert client.post("/api/runs", json={"stages": ["apply"]}).status_code == 422
     assert client.get("/api/task").json() is None
 
 

@@ -14,9 +14,10 @@ run stops.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -42,6 +43,7 @@ from jobbot.sources.liveness import Liveness
 log = logging.getLogger(__name__)
 
 Check = Callable[[str], Awaitable[Liveness]]
+Hold = Callable[[bool], bool]
 Appliers = Callable[[Route, Job, Application], Applier | None]
 WALLS = (BlockReason.CAPTCHA, BlockReason.LOGIN, BlockReason.BROKEN_PAGE)
 
@@ -145,12 +147,12 @@ async def apply(
     check: Check,
     submit: SubmitSettings,
     dry_run: bool = True,
-    limit: int = 20,
-    only: int | None = None,
+    limit: int | None = 20,
+    only: Collection[int] | None = None,
 ) -> ApplyReport:
-    # apply runs outside runner.run, so it ends its own stage, also when something raises
+    """`fill` on its own, outside runner.run: it ends its own stage, also when something raises."""
     try:
-        report = await _apply(
+        report = await fill(
             conn,
             appliers,
             approve,
@@ -168,7 +170,11 @@ async def apply(
     return report
 
 
-async def _apply(
+def _never_held(_on: bool) -> bool:
+    return False
+
+
+async def fill(
     conn: sqlite3.Connection,
     appliers: Appliers,
     approve: Approve,
@@ -177,9 +183,15 @@ async def _apply(
     check: Check,
     submit: SubmitSettings,
     dry_run: bool,
-    limit: int,
-    only: int | None,
+    limit: int | None,
+    only: Collection[int] | None,
+    hold: Hold = _never_held,
 ) -> ApplyReport:
+    """Every ready application (or those of `only`) through its applier.
+
+    `hold(True)` is called once a send is approved and `hold(False)` once its outcome is recorded: a stop
+    waits in between, as nobody could tell afterwards whether the application went. Each returns whether a
+    stop is wanted; the run then ends with CancelledError, as a stop at any other point does."""
     report = ApplyReport()
     apps = repo.pending(conn, repo.Stage.APPLY, limit, only=only)
     progress.expect("apply", len(apps))
@@ -220,13 +232,20 @@ async def _apply(
             _said(report, "warn", app.id, label, who, f"needs you ({why}) {target}".rstrip())
             continue
 
+        sending = False
         evaluation = repo.latest_evaluation(conn, job.id)
         score = evaluation.score if evaluation else None
 
         async def decide(
             filled: Filled, score: int | None = score, flags: list[str] = app.risk_flags
         ) -> bool:
-            return auto_approves(submit, score, flags) or await approve(filled)
+            nonlocal sending
+            if not (auto_approves(submit, score, flags) or await approve(filled)):
+                return False
+            if hold(True):  # stopped at the very moment it was approved
+                raise asyncio.CancelledError
+            sending = True
+            return True
 
         letter = finished_cover(app.cover_path)
         if app.cover_path and letter is None:
@@ -248,7 +267,15 @@ async def _apply(
             _move(conn, app.id, Status.READY, note="quota reached")
             report.stopped = str(error)
             _said(report, "warn", app.id, label, who, f"kept ready ({error})")
+            if sending and hold(False):
+                raise asyncio.CancelledError from error
             break
+        except asyncio.CancelledError:
+            if sending:  # Ctrl-C in the terminal: a stop from the dashboard waits
+                _move(conn, app.id, Status.NEEDS_MANUAL, note="stopped while sending: check whether it went")
+            else:
+                _move(conn, app.id, Status.READY, note="stopped")
+            raise
         except Exception as error:  # a browser crash must not lose the application's place
             log.exception("applier %s failed", applier.name)
             outcome = ApplyOutcome(kind=OutcomeKind.FAILED, evidence=str(error)[:300])
@@ -277,4 +304,6 @@ async def _apply(
             who,
             settle(conn, app, outcome, report),
         )
+        if sending and hold(False):
+            raise asyncio.CancelledError
     return report

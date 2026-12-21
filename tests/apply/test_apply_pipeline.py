@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import email
 import sqlite3
 from pathlib import Path
@@ -25,7 +26,8 @@ from jobbot.domain.models import (
     Status,
 )
 from jobbot.pipeline import progress
-from jobbot.pipeline.apply import apply, auto_approves
+from jobbot.pipeline.apply import apply, auto_approves, fill
+from jobbot.server.tasks import Task
 from jobbot.settings import SubmitSettings
 from jobbot.sources.liveness import Liveness
 
@@ -248,7 +250,7 @@ async def test_a_letter_with_a_gap_is_left_out_and_one_application_can_be_picked
     for app_id in ids:
         fake = FakeApplier(ApplyOutcome(kind=OutcomeKind.DRY_RUN))
         await apply(
-            conn, lambda *_, f=fake: f, no, sites=Sites(), check=open_, submit=SubmitSettings(), only=app_id
+            conn, lambda *_, f=fake: f, no, sites=Sites(), check=open_, submit=SubmitSettings(), only=[app_id]
         )
         [ctx] = fake.contexts
         assert ctx.application.id == app_id
@@ -453,3 +455,93 @@ async def test_apply_ends_its_stage_when_something_raises(conn: sqlite3.Connecti
         await apply(conn, lambda *_: None, no, sites=Sites(), check=broken, submit=SubmitSettings())
     assert (seen[-1].stage, seen[-1].kind, seen[-1].result) == ("apply", "end", "error")
     assert seen[-1].errors == ("RuntimeError: no network",)
+
+
+# ── stopping ─────────────────────────────────────────────────────────────────
+
+
+class SlowApplier(FakeApplier):
+    """Stops for a moment while filling, and again after the send is approved."""
+
+    def __init__(self) -> None:
+        super().__init__(ApplyOutcome(kind=OutcomeKind.SUBMITTED, evidence="confirmed"))
+        self.filling, self.sending, self.sent = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        self.filled = asyncio.Event()
+
+    async def apply(self, ctx: ApplyContext, approve: object) -> ApplyOutcome:
+        self.filling.set()
+        await self.filled.wait()
+        if await approve(Filled(submit_selector="#send")):  # type: ignore[operator]
+            self.sending.set()
+            await self.sent.wait()
+        return self.outcome
+
+
+async def test_a_stop_while_filling_puts_the_application_back(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    app_id = ready(conn, tmp_path, job(conn))
+    slow = SlowApplier()
+    rules = SubmitSettings()
+    going = asyncio.create_task(
+        apply(conn, lambda *_: slow, no, sites=Sites(), check=open_, submit=rules, dry_run=False)
+    )
+    await slow.filling.wait()
+    assert status(conn, app_id) == Status.FILLING
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    assert status(conn, app_id) == Status.READY
+
+
+@pytest.mark.parametrize("auto", [True, False])
+async def test_a_stop_while_sending_waits_until_it_is_recorded(
+    conn: sqlite3.Connection, tmp_path: Path, auto: bool
+) -> None:
+    first = ready(conn, tmp_path, job(conn), score=90)
+    second = ready(conn, tmp_path, job(conn, source_id="2", company="Beta"), score=90)
+    slow = SlowApplier()
+    slow.filled.set()
+
+    async def yes(filled: Filled) -> bool:
+        return True
+
+    async def work(task: Task) -> None:
+        await fill(
+            conn,
+            lambda *_: slow,
+            no if auto else yes,
+            sites=Sites(),
+            check=open_,
+            submit=SubmitSettings(auto_submit=auto),
+            dry_run=False,
+            limit=None,
+            only=None,
+            hold=task.hold,
+        )
+
+    task = Task("apply", "apply")
+    going = asyncio.create_task(task.main(work))
+    await slow.sending.wait()
+    assert task.stop()
+    await asyncio.sleep(0.05)
+    assert not going.done()  # it waits for the send
+    slow.sent.set()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    assert status(conn, first) == Status.SUBMITTED and status(conn, second) == Status.READY
+
+
+async def test_ctrl_c_while_sending_leaves_it_to_the_person(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    app_id = ready(conn, tmp_path, job(conn), score=90)
+    slow = SlowApplier()
+    slow.filled.set()
+    rules = SubmitSettings(auto_submit=True)
+    going = asyncio.create_task(
+        apply(conn, lambda *_: slow, no, sites=Sites(), check=open_, submit=rules, dry_run=False)
+    )
+    await slow.sending.wait()
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    assert status(conn, app_id) == Status.NEEDS_MANUAL  # it may have gone: never sent a second time

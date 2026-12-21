@@ -1,6 +1,6 @@
 # Run dialog: choose the steps, configure them in one place, stop a run
 
-Date: 2026-12-21. Status: design agreed in brainstorming; this document awaits review.
+Date: 2026-12-21. Status: approved.
 
 ## Why
 
@@ -214,8 +214,5 @@ tabs. Runs that are tested use fake data and dry run, never a real send.
 
 ## 9. Delivery
 
-1. **Engine**: `approve`, the new keys, chosen ids, `apply` inside a run, stop, `waiting`, the config
-   endpoint. The current menu keeps working: `/api/apply` and `/api/config/sections` stay until PR 2.
-2. **Dialog and Settings**, together so that no setting is missing or doubled in between: the dialog,
-   `Stop`, `Run step`, the Settings changes, removal of the old menu and the two old endpoints, README and
-   its screenshots.
+One PR, engine first, then the dialog and the Settings changes, so that no setting is missing or doubled. It
+removes the old menu, `POST /api/apply` and `PUT /api/config/sections`, and updates the README.

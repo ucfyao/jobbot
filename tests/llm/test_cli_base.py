@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
 
@@ -43,3 +44,16 @@ def test_resolve_env_override(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 )
 def test_usage_limit_detection(text: str, limited: bool) -> None:
     assert is_usage_limit(text) is limited
+
+
+async def test_run_process_leaves_nothing_behind_when_stopped(tmp_path: Path) -> None:
+    pid = tmp_path / "pid"
+    command = ["/bin/sh", "-c", f"echo $$ > {pid}; exec sleep 30"]
+    going = asyncio.create_task(run_process(command, "", dict(os.environ), tmp_path, 30))
+    while not (pid.is_file() and pid.read_text().strip()):
+        await asyncio.sleep(0.01)
+    going.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await going
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)
