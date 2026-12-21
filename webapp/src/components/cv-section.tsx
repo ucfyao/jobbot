@@ -2,6 +2,7 @@ import { ExternalLinkIcon, PencilIcon, RefreshCwIcon } from 'lucide-react'
 import { useState } from 'react'
 import { cvUrl } from '@/api/client'
 import type { JobDetail, Status } from '@/api/types'
+import { SectionTitle } from '@/components/section-title'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -10,6 +11,10 @@ import { Textarea } from '@/components/ui/textarea'
 // The server's rules: a CV or cover letter can be edited until a form is being filled, and redrafted before it is sent.
 export const EDITABLE: Status[] = ['drafted', 'ready', 'needs_manual', 'blocked']
 const REDRAFTABLE: Status[] = ['drafted', 'ready']
+
+// Beside the job description it fills its column. Above it, it is narrower than the page: the PDF scrolls by itself,
+// so the margin beside it scrolls the page.
+const SECTION = 'flex min-w-0 max-w-3xl flex-col gap-2 @4xl:max-w-none'
 
 interface Props {
   job: JobDetail
@@ -34,32 +39,34 @@ export function CvSection({ job, busy, onSave, onRedraft }: Props) {
 
   if (text !== null) {
     return (
-      <div className="max-w-3xl overflow-hidden rounded-lg border">
-        <Textarea
-          aria-label="CV text"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="field-sizing-fixed h-[70vh] resize-none rounded-none border-0 px-4 py-3 font-mono text-xs leading-relaxed shadow-none focus-visible:ring-0"
-        />
-        <div className="flex items-center gap-2 border-t px-4 py-2">
-          <p className="mr-auto text-xs text-muted-foreground">Keep the header lines first and the section titles (SUMMARY, EXPERIENCE…) in capitals.</p>
-          <Button variant="ghost" size="sm" disabled={saving} onClick={() => setText(null)}>
-            Cancel
-          </Button>
-          <Button size="sm" disabled={saving || !text.trim()} onClick={save}>
-            {saving ? 'Saving…' : 'Save'}
-          </Button>
+      <section className={SECTION}>
+        <SectionTitle title="CV" />
+        <div className="flex flex-1 flex-col overflow-hidden rounded-lg border">
+          <Textarea
+            aria-label="CV text"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="field-sizing-fixed h-[70vh] flex-1 resize-none rounded-none border-0 px-4 py-3 font-mono text-xs leading-relaxed shadow-none focus-visible:ring-0 @4xl:h-auto @4xl:min-h-96"
+          />
+          <div className="flex items-center gap-2 border-t px-4 py-2">
+            <p className="mr-auto text-xs text-muted-foreground">Keep the header lines first and the section titles (SUMMARY, EXPERIENCE…) in capitals.</p>
+            <Button variant="ghost" size="sm" disabled={saving} onClick={() => setText(null)}>
+              Cancel
+            </Button>
+            <Button size="sm" disabled={saving || !text.trim()} onClick={save}>
+              {saving ? 'Saving…' : 'Save'}
+            </Button>
+          </div>
         </div>
-      </div>
+      </section>
     )
   }
 
   // A new version of the PDF after every change: the URL alone would show the cached one.
   const src = `${cvUrl(job.application_id)}?v=${encodeURIComponent(job.updated_at)}`
   return (
-    // Narrower than the page: the PDF scrolls by itself, so the margin beside it scrolls the page.
-    <div className="max-w-3xl space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <section className={SECTION}>
+      <SectionTitle title="CV">
         {canEdit && (
           <Button variant="outline" size="sm" onClick={() => setText(job.cv_text)}>
             <PencilIcon /> Edit
@@ -75,10 +82,10 @@ export function CvSection({ job, busy, onSave, onRedraft }: Props) {
             Open in a new tab <ExternalLinkIcon />
           </a>
         </Button>
-      </div>
+      </SectionTitle>
       {asking && canRedraft && <RedraftForm job={job} busy={busy} onClose={() => setAsking(false)} onRedraft={onRedraft} />}
-      <iframe title="Tailored CV" src={`${src}#view=FitH&navpanes=0`} className="h-[70vh] w-full rounded-lg border bg-muted" />
-    </div>
+      <iframe title="Tailored CV" src={`${src}#view=FitH&navpanes=0`} className="h-[70vh] w-full rounded-lg border bg-muted @4xl:h-auto @4xl:min-h-96 @4xl:flex-1" />
+    </section>
   )
 }
 

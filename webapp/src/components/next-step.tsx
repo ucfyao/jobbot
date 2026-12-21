@@ -25,26 +25,33 @@ interface Props extends NextStepActions {
   onEditCover: () => void
 }
 
-function Hint({ keys, children }: { keys: string; children: React.ReactNode }) {
+function Hint({ keys, text, children }: { keys: string; text?: string; children: React.ReactNode }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent>
-        <Kbd>{keys}</Kbd>
+        {text} <Kbd>{keys}</Kbd>
       </TooltipContent>
     </Tooltip>
   )
 }
 
-function Bar({ title, text, children }: { title: string; text?: string; children?: React.ReactNode }) {
+/** Two parts of the header's wrapping row: the buttons, beside the job, and under both what they are about. */
+function Bar({ title, text, children }: { title?: string; text?: string; children?: React.ReactNode }) {
   return (
-    <div role="group" aria-label="Next step" className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b bg-muted/50 px-4 py-3 lg:px-6">
-      <div className="min-w-0 flex-1 basis-72 text-sm">
-        <p className="font-medium">{title}</p>
-        {text && <p className="mt-0.5 max-h-32 overflow-y-auto text-muted-foreground">{text}</p>}
-      </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
-    </div>
+    <>
+      {children && (
+        <div role="group" aria-label="Next step" className="flex flex-wrap items-center gap-2">
+          {children}
+        </div>
+      )}
+      {title && (
+        <p className="max-h-32 basis-full overflow-y-auto rounded-md bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{title}</span>
+          {text && <span className="ml-2">{text}</span>}
+        </p>
+      )}
+    </>
   )
 }
 
@@ -70,9 +77,9 @@ export function NextStep({ job, board, busy, onEditCover, onReview, onRestore, o
 
     case 'drafted':
       return (
-        <Bar title="Does this CV fit the job?" text="Ready ones get a cover letter. Then you send them.">
+        <Bar>
           <Hint keys="S">{skip}</Hint>
-          <Hint keys="R">
+          <Hint keys="R" text="It gets a cover letter. Then you send it.">
             <Button size="sm" onClick={() => onReview('ready')}>
               <CheckIcon /> Ready to apply
             </Button>

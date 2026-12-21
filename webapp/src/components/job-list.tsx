@@ -247,7 +247,7 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
                       {unseen.has(id) && !row?.running && <UnseenDot />}
                       {row?.running ? <LiveText row={row} /> : mixed && <StatusBadge status={job.status} className="ml-auto" />}
                     </span>
-                    <span className="block truncate text-muted-foreground">{job.title}</span>
+                    <span className="line-clamp-2 text-muted-foreground">{job.title}</span>
                   </span>
                 </button>
               </li>

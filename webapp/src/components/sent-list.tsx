@@ -79,8 +79,8 @@ export function SentList({ board, openId, onOpen, closedOpen, onClosedOpen, live
                           {unseen.has(id) && !row?.running && <UnseenDot />}
                           {row?.running ? <LiveText row={row} /> : <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{ago(card.days)}</span>}
                         </div>
-                        <div className="flex items-center gap-2 text-muted-foreground">
-                          <span className="min-w-0 flex-1 truncate">{card.title}</span>
+                        <div className="flex items-start gap-2 text-muted-foreground">
+                          <span className="line-clamp-2 min-w-0 flex-1">{card.title}</span>
                           {/* The other groups are a single stage: their heading says it. */}
                           {ROUNDS.includes(lane) && <span className="shrink-0 text-xs">{titles.get(lane)}</span>}
                           {lane === 'closed' && <StatusBadge status={card.status} />}

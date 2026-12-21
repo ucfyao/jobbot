@@ -5,6 +5,7 @@ import type { RunDetail, RunOutcome, RunSummary, TaskState } from '@/api/types'
 import { DecisionCard } from '@/components/run/decision-card'
 import { clock, duration, EventLine, StageStrip } from '@/components/run/run-events'
 import { errorText, formatDate } from '@/lib/format'
+import { PAGE_X } from '@/lib/layout'
 import { cn } from '@/lib/utils'
 
 const OUTCOME: Record<RunOutcome, [string, string]> = {
@@ -124,7 +125,7 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
         onClick={() => onOpenChange(!open)}
         aria-expanded={open}
         aria-controls="run-console-panel"
-        className="flex w-full items-center gap-3 px-4 py-2 text-left text-xs hover:bg-zinc-900 lg:px-6"
+        className={cn('flex w-full items-center gap-3 py-2 text-left text-xs hover:bg-zinc-900', PAGE_X)}
       >
         <TerminalIcon className="size-3.5 shrink-0 text-zinc-500" />
         {task?.running ? (
@@ -149,7 +150,7 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, onChange, onEr
       </button>
 
       {open && (
-        <div id="run-console-panel" className="grid h-[40vh] min-h-48 grid-cols-1 border-t border-zinc-800 md:grid-cols-[15rem_1fr]">
+        <div id="run-console-panel" className="grid h-[40vh] min-h-48 grid-cols-1 border-t border-zinc-800 px-[max(0rem,calc(50%-60rem))] md:grid-cols-[15rem_1fr]">
           <ol className="hidden overflow-y-auto border-r border-zinc-800 text-xs md:block">
             {runs.map((run) => (
               <li key={run.id}>

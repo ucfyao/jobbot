@@ -71,7 +71,7 @@ export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile }: Pro
   const groups = tab === 'cvs' ? YOUR_FILES : tab === 'files' ? CONFIG_FILES : null
 
   return (
-    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 lg:flex-row lg:gap-10">
+    <div className="flex w-full flex-col gap-6 lg:flex-row lg:gap-10">
       {/* On a narrow screen the pages come first and the theme last. */}
       <div className="contents lg:sticky lg:top-0 lg:block lg:w-48 lg:shrink-0 lg:self-start">
         <nav aria-label="Settings" className="-mx-1 flex flex-wrap gap-1 lg:mx-0 lg:flex-col">

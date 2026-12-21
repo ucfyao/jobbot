@@ -7,21 +7,38 @@ import { ApplyTries } from '@/components/apply-tries'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
 import { CoverSection } from '@/components/cover-section'
 import { CvSection, EDITABLE } from '@/components/cv-section'
+import { SectionTitle } from '@/components/section-title'
 import { NextStep, type NextStepActions } from '@/components/next-step'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Textarea } from '@/components/ui/textarea'
 import { addedSkills, checksFailed, LETTER_GAP, mustFix, remarks } from '@/lib/flags'
-import { formatDate, formatTime, label, sentence } from '@/lib/format'
+import { formatDate, formatTime, label, sentence, splitHeadings } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="min-w-0 space-y-2">
-      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+      <SectionTitle title={title} />
       {children}
     </section>
+  )
+}
+
+// As high as what is on screen, less a strip that shows there is more below; higher when what is inside needs it.
+const FILL = 'flex flex-col gap-4 @4xl:min-h-[calc(100%-3.5rem)]'
+
+function PageAway({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:py-2"
+    >
+      {children} <ExternalLinkIcon className="size-3.5" />
+    </a>
   )
 }
 
@@ -77,10 +94,36 @@ export function JobDetail({ job, stale, board, onPrev, onNext, onBack, actions, 
   const reasons = (job?.reasons ?? []).filter((reason) => !reason.startsWith('likely-real')).map((reason) => (/[.!?]$/.test(reason) ? reason : `${reason}.`))
   const form = job && job.tries.length > 0 && (
     <Section title="Application form">
-      <div className="max-w-3xl">
+      <div className="max-w-3xl wrap-anywhere">
         <ApplyTries applicationId={job.application_id} tries={job.tries} />
       </div>
     </Section>
+  )
+  const summary = job && <Summary job={job} reasons={reasons} fold={fold('remarks')} />
+  // The CV and the job it is for, next to each other when there is room.
+  const cvAndJob = job && (
+    <div className={cn('grid flex-1 gap-6', job.has_cv && '@4xl:grid-cols-[3fr_2fr]')}>
+      {job.has_cv && <CvSection key={job.application_id} job={job} busy={busy} onSave={onSaveCv} onRedraft={onRedraft} />}
+      <section className="flex min-w-0 flex-col gap-2">
+        <SectionTitle title="Job description" />
+        {job.description ? (
+          // Descriptions are Markdown from the job sites; a pasted one keeps its line breaks.
+          // Beside the CV it is as high as the CV: contain keeps its own length out of the row's height.
+          <article
+            className={cn(
+              'prose prose-sm prose-neutral max-w-3xl text-foreground/90 dark:prose-invert prose-headings:text-sm prose-headings:font-semibold [&_li]:my-0.5 [&_p]:whitespace-pre-line',
+              job.has_cv && 'max-h-96 overflow-y-auto rounded-lg border px-4 py-3 @4xl:max-h-none @4xl:max-w-none @4xl:flex-1 @4xl:[contain:size]',
+            )}
+          >
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{splitHeadings(job.description)}</ReactMarkdown>
+          </article>
+        ) : job.enriched ? (
+          <PasteDescription onSave={onDescription} />
+        ) : (
+          <div className="text-sm text-muted-foreground">No description yet: the next run reads it from the posting.</div>
+        )}
+      </section>
+    </div>
   )
 
   return (
@@ -101,12 +144,20 @@ export function JobDetail({ job, stale, board, onPrev, onNext, onBack, actions, 
         <div className="flex flex-1 items-center justify-center p-10 text-center text-sm text-muted-foreground">The application you pick shows here.</div>
       ) : (
         <>
-          <header className="space-y-3 border-b px-4 py-4 lg:px-6">
-            <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-              <div className="min-w-0 flex-1 basis-72">
-                <div className="text-sm font-medium text-foreground/70">{job.company}</div>
+          <header className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b px-4 py-4 lg:px-6">
+            <div className="min-w-0 flex-1 basis-72">
+              <div className="text-sm font-medium text-foreground/70">{job.company}</div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h2 className="text-xl leading-snug font-semibold">{job.title}</h2>
-                <div className="mt-1 text-sm text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-2">
+                  <ScoreBadge score={job.score} />
+                  <StatusBadge status={job.status} />
+                  {job.closed && <span className="text-xs text-destructive">closed</span>}
+                  {job.ghost_risk && job.ghost_risk !== 'low' && <span className="text-xs text-amber-700 dark:text-amber-300">ghost risk {job.ghost_risk}</span>}
+                </div>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                <span>
                   {[
                     job.location,
                     job.salary,
@@ -116,69 +167,28 @@ export function JobDetail({ job, stale, board, onPrev, onNext, onBack, actions, 
                   ]
                     .filter(Boolean)
                     .join(' · ')}
-                </div>
-              </div>
-              <div className="-ml-2.5 flex gap-1 sm:ml-0">
-                <Button variant="ghost" size="sm" asChild>
-                  <a href={job.url} target="_blank" rel="noreferrer">
-                    Posting <ExternalLinkIcon />
-                  </a>
-                </Button>
-                {job.apply_url && job.apply_url !== job.url && (
-                  <Button variant="ghost" size="sm" asChild>
-                    <a href={job.apply_url} target="_blank" rel="noreferrer">
-                      Apply page <ExternalLinkIcon />
-                    </a>
-                  </Button>
-                )}
+                </span>
+                <PageAway href={job.url}>Posting</PageAway>
+                {job.apply_url && job.apply_url !== job.url && <PageAway href={job.apply_url}>Apply page</PageAway>}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <ScoreBadge score={job.score} />
-              <StatusBadge status={job.status} />
-              {job.closed && <span className="text-xs text-destructive">closed</span>}
-              {job.ghost_risk && job.ghost_risk !== 'low' && <span className="text-xs text-amber-700 dark:text-amber-300">ghost risk {job.ghost_risk}</span>}
-            </div>
+            <NextStep job={job} board={board} busy={busy} onEditCover={() => setEditingCover(job.application_id)} {...actions} />
           </header>
-          <NextStep job={job} board={board} busy={busy} onEditCover={() => setEditingCover(job.application_id)} {...actions} />
 
           {/* Keyed: each application starts from the top. */}
           <div key={job.application_id} className="@container min-h-0 flex-1 space-y-6 overflow-y-auto px-4 py-5 lg:px-6">
-            <Checks job={job} fold={fold('remarks')} />
-
-            {reasons.length > 0 && (
-              <Section title="Why this score">
-                <p className="max-w-3xl text-sm">{reasons.join(' ')}</p>
-              </Section>
+            {job.status === 'ready' && form ? (
+              <>
+                {summary}
+                {form}
+                <div className={FILL}>{cvAndJob}</div>
+              </>
+            ) : (
+              <div className={cn(job.has_cv && FILL)}>
+                {summary}
+                {cvAndJob}
+              </div>
             )}
-
-            {job.status === 'ready' && form}
-
-            {/* The CV and the job it is for, next to each other when there is room. */}
-            <div className={cn('grid gap-6', job.has_cv && '@4xl:grid-cols-[3fr_2fr]')}>
-              {job.has_cv && (
-                <Section title="CV">
-                  <CvSection key={job.application_id} job={job} busy={busy} onSave={onSaveCv} onRedraft={onRedraft} />
-                </Section>
-              )}
-              <Section title="Job description">
-                {job.description ? (
-                  // Descriptions are Markdown from the job sites; a pasted one keeps its line breaks.
-                  <article
-                    className={cn(
-                      'prose prose-sm prose-neutral max-w-3xl text-foreground/90 dark:prose-invert prose-headings:text-sm prose-headings:font-semibold [&_li]:my-0.5 [&_p]:whitespace-pre-line',
-                      job.has_cv && 'max-h-96 overflow-y-auto rounded-lg border px-4 py-3 @4xl:h-[calc(70vh+2.5rem)] @4xl:max-h-none',
-                    )}
-                  >
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{job.description}</ReactMarkdown>
-                  </article>
-                ) : job.enriched ? (
-                  <PasteDescription onSave={onDescription} />
-                ) : (
-                  <div className="text-sm text-muted-foreground">No description yet: the next run reads it from the posting.</div>
-                )}
-              </Section>
-            </div>
 
             {(job.cover_text || job.has_cover) && (
               <Section title="Cover letter">
@@ -221,18 +231,18 @@ export function JobDetail({ job, stale, board, onPrev, onNext, onBack, actions, 
   )
 }
 
-/** What the checks found, while it can still be changed: what to fix, skills to be able to back up, then remarks. */
-function Checks({ job, fold }: { job: Job; fold: { open: boolean; onToggle: () => void } }) {
-  if (!EDITABLE.includes(job.status)) return null
-  const fix = mustFix(job.risk_flags).filter((flag) => flag !== LETTER_GAP || job.status !== 'ready') // Next step says it
-  const added = addedSkills(job.risk_flags)
-  const notes = remarks(job.risk_flags)
-  const failed = checksFailed(job)
-  if (!fix.length && !added && !notes.length) return null
+/** Why it scored so, and what the checks found while it can still be changed: what to fix, skills to be able to back up, then remarks. */
+function Summary({ job, reasons, fold }: { job: Job; reasons: string[]; fold: { open: boolean; onToggle: () => void } }) {
+  const flags = EDITABLE.includes(job.status) ? job.risk_flags : []
+  const fix = mustFix(flags).filter((flag) => flag !== LETTER_GAP || job.status !== 'ready') // Next step says it
+  const added = addedSkills(flags)
+  const notes = remarks(flags)
+  const failed = flags.length > 0 && checksFailed(job)
+  if (!reasons.length && !fix.length && !added && !notes.length) return null
   return (
-    <div className="max-w-3xl space-y-3 text-sm">
+    <div className="max-w-4xl space-y-1.5 text-sm">
       {(fix.length > 0 || failed) && (
-        <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
+        <Alert className="mb-3 border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
           <TriangleAlertIcon />
           <AlertTitle>{failed ? 'The checks did not pass this CV' : 'Fix before sending'}</AlertTitle>
           <AlertDescription className="text-amber-900/80 dark:text-amber-200/80">
@@ -243,6 +253,11 @@ function Checks({ job, fold }: { job: Job; fold: { open: boolean; onToggle: () =
             </ul>
           </AlertDescription>
         </Alert>
+      )}
+      {reasons.length > 0 && (
+        <p>
+          <span className="font-medium">Why this score:</span> {reasons.join(' ')}
+        </p>
       )}
       {added && (
         <p>
