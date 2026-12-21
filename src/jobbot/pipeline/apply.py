@@ -9,7 +9,7 @@ Outcome → status: submitted; sent but unconfirmed → needs_manual; filled in 
 for later → ready; skipped → skipped; a captcha, sign-in wall or broken page → blocked; any other stop
 (a question only the person can answer, a stuck form) → needs_manual; an error → ready, to retry.
 When the daily `apply` quota or the subscription limit is reached, the application stays ready and the
-run stops.
+run stops. After the send was approved, neither goes back to ready: it may have gone → needs_manual.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import sqlite3
 from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
+from textwrap import shorten
 
 from jobbot.apply.base import (
     Applier,
@@ -118,7 +119,7 @@ def settle(conn: sqlite3.Connection, app: Application, outcome: ApplyOutcome, re
     else:
         _move(conn, app.id, Status.READY, note=note or "error, to retry")
         report.failed += 1
-    return f"{kind.value}: {note}" if note else kind.value
+    return f"{kind.value}: {shorten(note, 300, placeholder='…')}" if note else kind.value
 
 
 _OUTCOME_RESULT: dict[OutcomeKind, progress.Result] = {
@@ -168,6 +169,12 @@ async def apply(
         raise
     progress.stage_end("apply", report.summary(dry_run), stopped=report.stopped)
     return report
+
+
+def _unknown(error: Exception) -> ApplyOutcome:
+    """An error after the send was approved: it may have gone, so it must not go back to ready."""
+    evidence = f"stopped while sending: check whether it went ({str(error)[:300]})"
+    return ApplyOutcome(kind=OutcomeKind.UNCONFIRMED, evidence=evidence)
 
 
 def _never_held(_on: bool) -> bool:
@@ -264,12 +271,12 @@ async def fill(
         try:
             outcome = await applier.apply(ctx, decide)
         except (QuotaExceeded, UsageLimitError) as error:
-            _move(conn, app.id, Status.READY, note="quota reached")
             report.stopped = str(error)
-            _said(report, "warn", app.id, label, who, f"kept ready ({error})")
-            if sending and hold(False):
-                raise asyncio.CancelledError from error
-            break
+            if not sending:
+                _move(conn, app.id, Status.READY, note="quota reached")
+                _said(report, "warn", app.id, label, who, f"kept ready ({error})")
+                break
+            outcome = _unknown(error)
         except asyncio.CancelledError:
             if sending:  # Ctrl-C in the terminal: a stop from the dashboard waits
                 _move(conn, app.id, Status.NEEDS_MANUAL, note="stopped while sending: check whether it went")
@@ -278,7 +285,11 @@ async def fill(
             raise
         except Exception as error:  # a browser crash must not lose the application's place
             log.exception("applier %s failed", applier.name)
-            outcome = ApplyOutcome(kind=OutcomeKind.FAILED, evidence=str(error)[:300])
+            outcome = (
+                _unknown(error)
+                if sending
+                else ApplyOutcome(kind=OutcomeKind.FAILED, evidence=str(error)[:300])
+            )
         run = getattr(applier, "run", None)
         if external := getattr(run, "external_url", None):
             repo.set_apply_target(conn, job.id, external, detect_ats(external))
@@ -306,4 +317,6 @@ async def fill(
         )
         if sending and hold(False):
             raise asyncio.CancelledError
+        if report.stopped:
+            break
     return report

@@ -25,6 +25,7 @@ from jobbot.domain.models import (
     RawJob,
     Status,
 )
+from jobbot.llm.provider import UsageLimitError
 from jobbot.pipeline import progress
 from jobbot.pipeline.apply import apply, auto_approves, fill
 from jobbot.server.tasks import Task
@@ -545,3 +546,34 @@ async def test_ctrl_c_while_sending_leaves_it_to_the_person(conn: sqlite3.Connec
     with pytest.raises(asyncio.CancelledError):
         await going
     assert status(conn, app_id) == Status.NEEDS_MANUAL  # it may have gone: never sent a second time
+
+
+@pytest.mark.parametrize("error", ["usage limit", "crash"])
+async def test_an_error_after_the_send_leaves_it_to_the_person(
+    conn: sqlite3.Connection, tmp_path: Path, error: str
+) -> None:
+    first = ready(conn, tmp_path, job(conn), score=90)
+    second = ready(conn, tmp_path, job(conn, source_id="2", company="Beta"), score=90)
+
+    class Breaks(FakeApplier):
+        async def apply(self, ctx: ApplyContext, approve: object) -> ApplyOutcome:
+            await super().apply(ctx, approve)  # approved: the send control was pressed
+            raise UsageLimitError("resets at 5pm") if error == "usage limit" else RuntimeError("page crashed")
+
+    async def yes(filled: Filled) -> bool:
+        return True
+
+    report = await apply(
+        conn,
+        lambda *_: Breaks(ApplyOutcome(kind=OutcomeKind.FAILED), ask=True),
+        yes,
+        sites=Sites(),
+        check=open_,
+        submit=SubmitSettings(),
+        dry_run=False,
+    )
+    assert status(conn, first) == Status.NEEDS_MANUAL  # it may have gone: never sent a second time
+    run = repo.apply_runs_for(conn, first)[0]
+    assert run.result == "unconfirmed" and "check whether it went" in run.reason
+    if error == "usage limit":  # the run still ends there
+        assert "5pm" in report.stopped and status(conn, second) == Status.READY

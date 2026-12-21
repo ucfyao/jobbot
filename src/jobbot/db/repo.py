@@ -66,20 +66,37 @@ def _application(row: sqlite3.Row) -> Application:
 # ── Jobs ─────────────────────────────────────────────────────────────────────
 
 
+def _listed_before(conn: sqlite3.Connection, raw: RawJob) -> sqlite3.Row | None:
+    """The job this source gave under the same id, if the company is the same: some ids (Workday's R123)
+    are only unique within a company."""
+    row = conn.execute(
+        """SELECT j.* FROM job_sources s JOIN jobs j ON j.id = s.job_id
+           WHERE s.source = ? AND s.source_id = ?""",
+        (raw.source, raw.source_id),
+    ).fetchone()
+    same = row is not None and normalize_company(row["company"]) == normalize_company(raw.company)
+    return row if same else None
+
+
 def add_discovered(
     conn: sqlite3.Connection, raw: RawJob, *, ats: Ats = Ats.UNKNOWN, query: str | None = None
 ) -> tuple[Job, bool]:
     """Store a job found by a source. Returns (job, created).
 
-    A job already known by fingerprint gains a new source row; added by hand, it also gains whatever it
-    lacked (apply link, ATS, a longer description). A new job also gets its application, status
-    `discovered`, and the first event. `query` is the search that found it, kept from the first time a
-    source saw it.
+    A posting its source listed before is known by the source's id, whatever became of the fingerprint
+    (its rules change, a title is edited); any other job is known by fingerprint. A known job gains a new
+    source row; added by hand, it also gains whatever it lacked (apply link, ATS, a longer description).
+    A new job also gets its application, status `discovered`, and the first event. `query` is the search
+    that found it, kept from the first time a source saw it.
     """
     fp = make_fingerprint(raw.company, raw.title, raw.location)
     stamp = now()
     with transaction(conn):
-        row = conn.execute("SELECT * FROM jobs WHERE fingerprint = ?", (fp,)).fetchone()
+        row = _listed_before(conn, raw)
+        if row is not None:  # today's fingerprint, unless another job has it: other sources find it by that
+            conn.execute("UPDATE OR IGNORE jobs SET fingerprint = ? WHERE id = ?", (fp, row["id"]))
+        else:
+            row = conn.execute("SELECT * FROM jobs WHERE fingerprint = ?", (fp,)).fetchone()
         created = row is None
         if created:
             cur = conn.execute(

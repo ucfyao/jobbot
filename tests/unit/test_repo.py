@@ -64,6 +64,23 @@ def test_a_database_from_before_a_column_existed_gets_it(tmp_path: Path) -> None
     connect(path).close()  # and again: nothing left to add
 
 
+def test_a_posting_seen_again_is_known_by_its_source_id(conn: sqlite3.Connection, raw_job: RawJob) -> None:
+    job, _ = repo.add_discovered(conn, raw_job)
+    # As when the rules for fingerprints change after the job was stored.
+    conn.execute("UPDATE jobs SET fingerprint = 'from older rules' WHERE id = ?", (job.id,))
+    again, created = repo.add_discovered(conn, raw_job)
+    assert not created and again.id == job.id
+    # It has today's fingerprint now, so the same job on another site is known too.
+    other = raw_job.model_copy(update={"source": "seek", "source_id": "9", "url": "https://seek.example/9"})
+    assert repo.add_discovered(conn, other)[0].id == job.id
+
+
+def test_two_companies_may_use_the_same_source_id(conn: sqlite3.Connection, raw_job: RawJob) -> None:
+    first, _ = repo.add_discovered(conn, raw_job)  # Workday ids such as R123 are each company's own
+    other, created = repo.add_discovered(conn, raw_job.model_copy(update={"company": "Beta"}))
+    assert created and other.id != first.id
+
+
 def test_new_job_creates_application_and_event(conn: sqlite3.Connection, raw_job: RawJob) -> None:
     job, created = repo.add_discovered(conn, raw_job)
     assert created

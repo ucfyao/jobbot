@@ -22,6 +22,7 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from pathlib import Path
+from textwrap import shorten
 from typing import Any
 
 from jobbot.apply.answers import AnswerBook, normalized
@@ -42,6 +43,7 @@ SERVER = "jobbot-browser"
 SITE_NOTE = "About this site. Where this differs from the rules above, the rules above win:"
 AFTER_SEND_ROUNDS = 2
 SETTLE_S = 20
+SUMMARY_CHARS = 2000
 CONFIRMED = re.compile(
     r"thank(?:s| you) for (?:applying|your application|submitting)|application (?:has been |was )?"
     r"(?:successfully )?(?:received|submitted|sent)|we(?:'ve| have) received your application"
@@ -67,6 +69,11 @@ AFTER_SEND = (
 )
 
 Browser = Callable[[Path], AbstractAsyncContextManager[tuple[str, Any]]]
+
+
+def brief(summary: str) -> str:
+    """What the agent says about the form, whole unless it is very long, and then cut between words."""
+    return shorten(summary, SUMMARY_CHARS, placeholder="…")
 
 
 def confirmed(url: str, text: str) -> bool:
@@ -207,7 +214,7 @@ class AgentApplier:
 
     def _blocked(self, report: FinishReport, shot: Path | None) -> ApplyOutcome:
         reason = BLOCKED.get(report.blocked_by, BlockReason.OTHER)
-        detail = report.summary[:500] or report.blocked_by
+        detail = brief(report.summary) or report.blocked_by
         blocked = Blocked(reason=reason, detail=detail, screenshot=shot, steps=report.steps)
         return ApplyOutcome(kind=OutcomeKind.BLOCKED, blocked=blocked, screenshot=shot)
 
@@ -226,7 +233,7 @@ class AgentApplier:
                 return self._blocked(report, shot)
             filled = Filled(
                 submit_selector=report.submit_selector,
-                summary=f"{ctx.job.company} — {ctx.job.title}: {report.summary[:300]}",
+                summary=f"{ctx.job.company} — {ctx.job.title}: {brief(report.summary)}",
                 fields=report.fields,
                 screenshot=shot,
                 steps=report.steps,
@@ -274,10 +281,10 @@ class AgentApplier:
             self.run.answers += [Given(q, a, self.source_of(a)) for q, a in report.fields.items()]
             if report.status == "sent":
                 return ApplyOutcome(
-                    kind=OutcomeKind.SUBMITTED, filled=filled, evidence=report.summary[:300], screenshot=shot
+                    kind=OutcomeKind.SUBMITTED, filled=filled, evidence=brief(report.summary), screenshot=shot
                 )
             if report.status != "ready":
-                evidence = f"sent, then: {report.summary[:300]}"
+                evidence = f"sent, then: {brief(report.summary)}"
                 return ApplyOutcome(
                     kind=OutcomeKind.UNCONFIRMED, filled=filled, evidence=evidence, screenshot=shot
                 )
