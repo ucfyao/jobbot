@@ -25,6 +25,7 @@ import { liveRows } from '@/lib/live'
 import { type Segment, segmentInfo, segmentOf } from '@/lib/segments'
 import { sentOrder } from '@/lib/sent'
 import { DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
+import { mayLeave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 
 interface View {
@@ -178,14 +179,18 @@ export default function App() {
     repick.current = false
   }) // each render: it reads the current list, and only sets what is missing
 
-  function goTab(next: Tab) {
-    if (next === tab) return
+  /** False when the user stays, to keep unsaved settings. */
+  function goTab(next: Tab): boolean {
+    if (next === tab) return true
+    if (!mayLeave()) return false
     setOpenId(null) // the open application belongs to the view it was opened from
     if (next === 'settings') setBack(tab)
     setView((v) => ({ ...DEFAULT_VIEW, ...v, tab: next }))
+    return true
   }
 
   function goSegment(next: Segment) {
+    if (tab !== 'applications' && !mayLeave()) return
     if (next !== segment) {
       setOpenId(null)
       setSelected([])
@@ -231,6 +236,7 @@ export default function App() {
   }
 
   function openSettings(settings: SettingsTab, file?: string) {
+    if (tab === 'settings' && !mayLeave()) return // another settings page or file replaces what is open
     setSettingsTab(settings)
     if (file) setSettingsFile(file)
     goTab('settings')
@@ -474,8 +480,7 @@ export default function App() {
           open={consoleOpen}
           onOpenChange={setConsoleOpen}
           onOpenJob={(id) => {
-            goTab('applications')
-            setOpenId(id)
+            if (goTab('applications')) setOpenId(id)
           }}
           onChange={refreshAll}
           onError={(m) => toast.error(m)}
@@ -514,10 +519,9 @@ export default function App() {
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdded={(id) => {
-          if (id !== null) {
+          if (id !== null && goTab('applications')) {
             // A new job is not scored yet, so the usual segments and filters would hide it: show it under All.
             changeFilters({ status: [], platform: [], minScore: null, search: '' })
-            goTab('applications')
             setView((v) => ({ ...DEFAULT_VIEW, ...v, tab: 'applications', segment: 'all' }))
             setOpenId(id)
             repick.current = false // the new one stays open even when it is on a later page

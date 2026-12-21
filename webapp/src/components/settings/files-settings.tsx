@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorText } from '@/lib/format'
+import { useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 import type { FileGroup } from './file-groups'
 
@@ -49,6 +50,7 @@ export function FilesSettings({ files: all, groups, onSaved, name: requested, on
   const [problems, setProblems] = useState<FieldProblem[]>([])
   const [newMaster, setNewMaster] = useState('')
   const dirty = saved !== null && text !== saved
+  useUnsaved(name, dirty)
 
   useEffect(() => {
     let live = true
