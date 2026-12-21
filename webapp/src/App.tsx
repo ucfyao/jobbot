@@ -8,6 +8,7 @@ import { FilterBar } from '@/components/filter-bar'
 import { JobDetail } from '@/components/job-detail'
 import { JobList } from '@/components/job-list'
 import { MailBanner } from '@/components/mail/mail-dialog'
+import { RunButton } from '@/components/run/run-button'
 import { RunConsole } from '@/components/run/run-console'
 import { RunDialog, type RunPane } from '@/components/run/run-dialog'
 import { SegmentTabs } from '@/components/segment-tabs'
@@ -365,20 +366,27 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }) // re-bound each render: it reads the current list and open application
 
+  // Run is in the row above the list. A run in progress must stay in reach to be stopped, so away from that row,
+  // or where the row is too narrow for it, it shows in the top bar.
+  const runInRow = tab === 'applications' && wide
+  const runButton = (
+    <RunButton
+      task={task.data}
+      onOpen={() => setRunOpen(true)}
+      onShowConsole={() => setConsoleOpen(true)}
+      onStopped={task.refresh}
+      onError={(m) => toast.error(m)}
+    />
+  )
+
   return (
     <>
       {/* Flat layout: only the content scrolls; the top bar and the run console stay put.
           In Applications the list and the open application each scroll on their own. */}
       <div className="flex h-svh flex-col overflow-hidden">
-        <SiteHeader
-          view={view}
-          onGo={go}
-          task={task.data}
-          onRun={() => setRunOpen(true)}
-          onShowConsole={() => setConsoleOpen(true)}
-          onStopped={task.refresh}
-          onError={(m) => toast.error(m)}
-        />
+        <SiteHeader view={view} onGo={go}>
+          {running && !runInRow && runButton}
+        </SiteHeader>
         <main ref={main} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:p-6">
           {tab !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openBrokenFile(setup.data?.errors ?? [])} />}
           {tab === 'applications' && (
@@ -392,12 +400,13 @@ export default function App() {
                     overview={overview.data}
                     mailPending={mail.data?.account.connected ? mail.data.pending.length : 0}
                   />
-                  <div className="flex flex-1 gap-2">
+                  <div className="flex min-w-0 flex-1 gap-2">
                     {segment !== 'sent' && <FilterBar segment={segment} filters={filters} onFilters={changeFilters} />}
                     <Button variant="outline" className="ml-auto pointer-coarse:h-11 pointer-coarse:min-w-11" onClick={() => setAddOpen(true)} aria-label="Add job">
                       <PlusIcon />
                       <span className="hidden sm:inline">Add job</span>
                     </Button>
+                    {(!running || runInRow) && runButton}
                   </div>
                 </div>
                 {sent && <MailBanner mail={mail.data} busy={running} onChange={refreshAll} />}

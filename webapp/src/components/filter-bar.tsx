@@ -59,7 +59,7 @@ function ScoreOptions({ value, onChange }: { value: number | null; onChange: (v:
 
 /**
  * Search and the filters, beside the segments: together they pick what the list shows.
- * Each filter has its own button where there is room (xl), else they share one menu.
+ * Each filter has its own button where there is room (90rem), else they share one menu.
  */
 export function FilterBar({ segment, filters, onFilters }: Props) {
   const all = segment === 'all'
@@ -90,8 +90,8 @@ export function FilterBar({ segment, filters, onFilters }: Props) {
     },
   ]
   return (
-    <div className="flex min-w-0 flex-1 gap-2 lg:flex-none">
-      <div className="relative min-w-0 flex-1 lg:w-64 lg:flex-none">
+    <div className="flex min-w-0 flex-1 gap-2 lg:flex-initial">
+      <div className="relative min-w-0 flex-1 lg:w-64 lg:flex-initial">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           className="h-8 pl-8 pointer-coarse:h-11"
@@ -102,7 +102,7 @@ export function FilterBar({ segment, filters, onFilters }: Props) {
         />
       </div>
 
-      <div className="hidden gap-2 xl:flex">
+      <div className="hidden shrink-0 gap-2 min-[90rem]:flex">
         {menus.map(({ title, on, width, options }) => (
           <DropdownMenu key={title}>
             <DropdownMenuTrigger asChild>
@@ -126,7 +126,7 @@ export function FilterBar({ segment, filters, onFilters }: Props) {
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" className="pointer-coarse:size-11 xl:hidden" aria-label={active ? `Filter, ${active} on` : 'Filter'} title="Filter">
+          <Button variant="outline" size="icon" className="pointer-coarse:size-11 min-[90rem]:hidden" aria-label={active ? `Filter, ${active} on` : 'Filter'} title="Filter">
             <ListFilterIcon />
           </Button>
         </DropdownMenuTrigger>
