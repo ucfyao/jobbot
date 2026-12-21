@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import type { Overview, SettingsValues } from '@/api/types'
-import { CallsRow, ModelRows, More, NumberRow, Pick, Row, SwitchRow } from '@/components/run/run-fields'
+import { CallsRow, ModelRow, More, NumberRow, Pick, Row, SwitchRow } from '@/components/run/run-fields'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import type { RunConfig } from '@/hooks/useRunConfig'
-import { type RunChoice, waitingText } from '@/lib/steps'
+import { type RunChoice, waiting } from '@/lib/steps'
 
 interface Props {
   config: RunConfig
@@ -22,19 +22,19 @@ export function ScorePane({ config, settings, overview }: Props) {
   const { gate } = settings
   const masters = config.view?.files.filter((f) => f.name.startsWith('masters/')).map((f) => f.name.slice(8, -3)) ?? []
   return (
-    <div className="divide-y">
+    <div>
       <NumberRow config={config} path="gate.match_threshold" value={gate.match_threshold} title="Passing score" options={SCORES} min={0} max={100} text={andUp} />
-      <SwitchRow config={config} path="gate.drop_high_ghost_risk" value={gate.drop_high_ghost_risk} title="Leave out likely ghost jobs" hint="Postings that look fake or long filled" />
-      <Row title="Compare with" hint="Tailoring still starts from the best fit" errors={config.problemsAt('gate.baseline_master')}>
+      <SwitchRow config={config} path="gate.drop_high_ghost_risk" value={gate.drop_high_ghost_risk} title="Leave out likely ghost jobs" />
+      <Row title="CV to compare with" errors={config.problemsAt('gate.baseline_master')}>
         <Pick
-          label="Compare with"
+          label="CV to compare with"
           value={gate.baseline_master || '-first'}
           options={[['-first', `The first (${masters[0] ?? 'none'})`], ...masters.map((m): [string, string] => [m, m])]}
           onChange={(v) => config.save('settings.yaml', 'gate.baseline_master', v === '-first' ? '' : v)}
         />
       </Row>
       <More>
-        <ModelRows {...{ config, settings, overview }} stage="score" />
+        <ModelRow {...{ config, settings, overview }} stage="score" title="Model" />
       </More>
     </div>
   )
@@ -43,11 +43,11 @@ export function ScorePane({ config, settings, overview }: Props) {
 export function DraftPane({ config, settings, overview }: Props) {
   const { gate, draft } = settings
   return (
-    <div className="divide-y">
+    <div>
       <NumberRow config={config} path="gate.max_drafts_per_run" value={gate.max_drafts_per_run} title="CVs per run" options={[5, 10, 15, 20, 30]} min={0} max={200} text={upTo} />
-      <Row title="Checking" hint="Strict: the check must pass. Lenient: no check for invented facts." errors={config.problemsAt('draft.validation_mode')}>
+      <Row title="Fact check" hint={draft.validation_mode === 'lenient' && 'Invented facts are not looked for'} errors={config.problemsAt('draft.validation_mode')}>
         <Pick
-          label="Checking"
+          label="Fact check"
           value={draft.validation_mode}
           options={[
             ['strict', 'Strict'],
@@ -59,31 +59,30 @@ export function DraftPane({ config, settings, overview }: Props) {
       </Row>
       <More>
         <NumberRow config={config} path="draft.max_retries" value={draft.max_retries} title="Try again, at most" options={[0, 1, 2, 3, 4, 5]} min={0} max={5} text={(n) => (n === 1 ? '1 time' : `${n} times`)} />
-        <ModelRows {...{ config, settings, overview }} stage="draft" what="Writing model" />
-        <ModelRows {...{ config, settings, overview }} stage="judge" what="Checking model" />
+        <ModelRow {...{ config, settings, overview }} stage="draft" title="Writing model" />
+        <ModelRow {...{ config, settings, overview }} stage="judge" title="Checking model" />
       </More>
     </div>
   )
 }
 
 export function ApprovePane({ config, settings, overview, ticked, onReview }: Props & { ticked: boolean; onReview: () => void }) {
-  const waiting = overview?.waiting.approve ?? 0
+  const drafts = waiting('approve', overview)
   return (
-    <div className="divide-y">
+    <div>
       <NumberRow
         config={config}
         path="gate.approve_min_score"
         value={settings.gate.approve_min_score}
         title="Approve from score"
-        hint={ticked ? 'A CV with something to check always waits for you' : 'Used when this step is ticked'}
         disabled={!ticked}
         options={HIGH_SCORES}
         min={0}
         max={100}
         text={andUp}
       />
-      <Row title={waitingText('approve', overview)}>
-        <Button variant="outline" className="w-full" disabled={waiting === 0} onClick={onReview}>
+      <Row title={drafts.text}>
+        <Button variant="outline" className="w-full" disabled={drafts.count === 0} onClick={onReview}>
           Review them
         </Button>
       </Row>
@@ -93,10 +92,10 @@ export function ApprovePane({ config, settings, overview, ticked, onReview }: Pr
 
 export function CoverPane({ config, settings, overview }: Props) {
   return (
-    <div className="divide-y">
-      <SwitchRow config={config} path="draft.cover_on_ready" value={settings.draft.cover_on_ready} title="Write it as soon as I mark a CV Ready" hint="Off: it waits for this step" />
+    <div>
+      <SwitchRow config={config} path="draft.cover_on_ready" value={settings.draft.cover_on_ready} title="Write it when I mark a CV Ready" />
       <More>
-        <ModelRows {...{ config, settings, overview }} stage="cover" />
+        <ModelRow {...{ config, settings, overview }} stage="cover" title="Model" />
       </More>
     </div>
   )
@@ -107,9 +106,9 @@ export function ApplyPane({ config, settings, overview, choice, onChoice }: Prop
   const [asking, setAsking] = useState(false)
   const which = `Scores of ${submit.auto_min_score} and up${submit.auto_require_no_risk_flags ? ' with nothing to check' : ', even with something to check,'}`
   return (
-    <div className="divide-y">
+    <div>
       <NumberRow config={config} path="submit.max_per_run" value={submit.max_per_run} title="Applications per run" options={[1, 3, 5, 10, 20]} min={1} max={50} text={upTo} />
-      <Row title="When a form is filled in" hint={choice.dryRun ? 'Nothing is sent' : submit.auto_submit ? `${which} are sent without asking` : 'Each one waits for your click'}>
+      <Row title="When a form is filled in" hint={choice.dryRun ? 'Nothing is sent' : submit.auto_submit ? `${which} are sent without asking` : undefined}>
         <Pick
           label="When a form is filled in"
           value={choice.dryRun ? 'dry' : 'ask'}
@@ -120,12 +119,7 @@ export function ApplyPane({ config, settings, overview, choice, onChoice }: Prop
           onChange={(v) => onChoice({ dryRun: v === 'dry' })}
         />
       </Row>
-      <More>
-        <NumberRow config={config} path="quota.agent_max_steps" value={quota.agent_max_steps} title="Browser steps per form" options={[40, 60, 80, 100]} min={1} max={500} text={upTo} />
-        <ModelRows {...{ config, settings, overview }} stage="apply" what="Form model" />
-        <ModelRows {...{ config, settings, overview }} stage="answer" what="Answer model" />
-      </More>
-      <Row title="Send without asking" hint={submit.auto_submit ? `On: ${which.toLowerCase()} are sent at once` : 'You confirm every application'} errors={config.problemsAt('submit.auto_submit')}>
+      <Row title="Send without asking" hint={submit.auto_submit ? `On: ${which.toLowerCase()} are sent at once` : undefined} errors={config.problemsAt('submit.auto_submit')}>
         <Switch
           checked={submit.auto_submit}
           onCheckedChange={(on) => {
@@ -158,6 +152,11 @@ export function ApplyPane({ config, settings, overview, choice, onChoice }: Prop
       {submit.auto_submit && (
         <NumberRow config={config} path="submit.auto_min_score" value={submit.auto_min_score} title="Send from score" options={HIGH_SCORES} min={0} max={100} text={andUp} />
       )}
+      <More>
+        <NumberRow config={config} path="quota.agent_max_steps" value={quota.agent_max_steps} title="Browser steps per form" options={[40, 60, 80, 100]} min={1} max={500} text={upTo} />
+        <ModelRow {...{ config, settings, overview }} stage="apply" title="Form model" />
+        <ModelRow {...{ config, settings, overview }} stage="answer" title="Answer model" />
+      </More>
     </div>
   )
 }
@@ -165,14 +164,14 @@ export function ApplyPane({ config, settings, overview, choice, onChoice }: Prop
 export function TrackPane({ config, settings, overview }: Props) {
   const { track, mail } = settings
   return (
-    <div className="divide-y">
+    <div>
       <NumberRow config={config} path="track.follow_up_days" value={track.follow_up_days} title="Remind me to follow up after" options={[7, 10, 14, 21]} min={1} max={180} text={days} />
       <NumberRow config={config} path="track.ghost_days" value={track.ghost_days} title="Mark as ghosted after" options={[14, 21, 30, 45]} min={1} max={365} text={days} />
-      <NumberRow config={config} path="mail.search_days" value={mail.search_days} title="Read emails from" hint="Once Gmail is connected in Settings" options={[30, 60, 90, 180]} min={1} max={365} text={(n) => `The last ${n} days`} />
       <More>
-        <NumberRow config={config} path="mail.auto_confidence" value={mail.auto_confidence} title="Change a status without asking" hint="How sure the reading of an email must be" options={[90, 95, 99]} min={50} max={100} text={(n) => `${n}% and up`} />
+        <NumberRow config={config} path="mail.search_days" value={mail.search_days} title="Read emails from" options={[30, 60, 90, 180]} min={1} max={365} text={(n) => `The last ${n} days`} />
+        <NumberRow config={config} path="mail.auto_confidence" value={mail.auto_confidence} title="Update a status when this sure" options={[90, 95, 99]} min={50} max={100} text={(n) => `${n}% and up`} />
         <NumberRow config={config} path="mail.max_messages" value={mail.max_messages} title="Emails per read" options={[50, 100, 200]} min={1} max={500} text={upTo} />
-        <CallsRow {...{ config, settings, overview }} stage="mail" />
+        <CallsRow {...{ config, settings, overview }} stage="mail" title="Model" />
       </More>
     </div>
   )
@@ -181,8 +180,8 @@ export function TrackPane({ config, settings, overview }: Props) {
 export function ModelsPane({ config, settings }: Omit<Props, 'overview'>) {
   const { providers } = settings
   return (
-    <div className="divide-y">
-      <Row title="Use" hint="Through your own subscription" errors={config.problemsAt('providers.default')}>
+    <div>
+      <Row title="Use" errors={config.problemsAt('providers.default')}>
         <Pick
           label="Default CLI"
           value={providers.default}
