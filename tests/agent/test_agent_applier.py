@@ -167,6 +167,21 @@ async def test_approved_form_is_sent_by_code_and_confirmed(tmp_path: Path) -> No
     assert len(agent.calls) == 1  # the page confirmed it: no second call
 
 
+async def test_a_long_summary_is_kept_and_cut_only_between_words(tmp_path: Path) -> None:
+    async def summary(text: str) -> str:
+        async def talks(tools: FormTools, task: str) -> None:
+            await tools.finish_form(FinishReport(status="ready", summary=text, submit_selector="#send"))
+
+        ctx = context(tmp_path, FORM.as_uri(), dry_run=True)
+        outcome = await applier(tmp_path, ScriptedAgent(talks)).apply(ctx, never)
+        assert outcome.filled is not None
+        return outcome.filled.summary
+
+    said = "Please check the pronouns. " * 20  # 540 characters
+    assert (await summary(said)).endswith(said.strip())
+    assert (await summary("pronouns " * 500)).endswith("pronouns…")
+
+
 async def test_declined_form_is_not_sent(tmp_path: Path) -> None:
     async def no(filled: Filled) -> bool:
         return False
