@@ -1,11 +1,12 @@
-import { PlugIcon, SlidersHorizontalIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
+import { FileCogIcon, FileTextIcon, PlugIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { getConfig } from '@/api/client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
-import { mayLeave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
+import { hashOf, type SettingsTab, type View } from '@/lib/view'
+import { PageLink } from '@/components/page-link'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { CONFIG_FILES, YOUR_FILES } from './file-groups'
 import { IntegrationsSettings } from './integrations-settings'
@@ -14,78 +15,76 @@ import { ProfileSettings } from './profile-settings'
 // The editor (CodeMirror) loads only when a page with files opens.
 const FilesSettings = lazy(() => import('./files-settings').then((m) => ({ default: m.FilesSettings })))
 
-export type SettingsTab = 'profile' | 'integrations' | 'advanced'
-
 const TABS: { id: SettingsTab; title: string; description: string; icon: React.ReactNode }[] = [
-  { id: 'profile', title: 'Profile', description: 'Your details, your master CVs and what you want: every CV starts here.', icon: <UserIcon /> },
+  { id: 'profile', title: 'Profile', description: 'Your details, work rights and skills: every CV and application form uses them.', icon: <UserIcon /> },
+  {
+    id: 'cvs',
+    title: 'CVs & preferences',
+    description: 'A master CV holds every fact a tailored CV may use. What you want steers scoring and tailoring.',
+    icon: <FileTextIcon />,
+  },
   { id: 'integrations', title: 'Integrations', description: 'Sign-ins jobbot applies with, and Gmail for replies.', icon: <PlugIcon /> },
-  { id: 'advanced', title: 'Advanced', description: 'The files behind the forms, the cover letter template and fixed answers to form questions. Every save is checked first.', icon: <SlidersHorizontalIcon /> },
+  {
+    id: 'files',
+    title: 'Config files',
+    description: 'The files behind the forms, the cover letter template and fixed answers to form questions. Every save is checked first.',
+    icon: <FileCogIcon />,
+  },
 ]
-
-// Tabs from before the settings were regrouped, as a browser may still remember them.
-const RENAMED: Record<string, SettingsTab> = {
-  you: 'profile',
-  documents: 'profile',
-  files: 'profile',
-  accounts: 'integrations',
-  connections: 'integrations',
-  automation: 'advanced',
-  pipeline: 'advanced',
-}
 
 interface Props {
   busy: boolean
-  tab: SettingsTab
-  onTab: (tab: SettingsTab) => void
-  file: string // the file open in Profile or Advanced
+  view: View
+  onGo: (change: Partial<View>) => void
+  file: string // the file open in CVs & preferences or Config files
   onFile: (name: string) => void
+  onOpenFile: (name: string) => void // opens a file in Config files
 }
 
-export function SettingsPage({ busy, tab: asked, onTab: setTab, file, onFile }: Props) {
+export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile }: Props) {
   const config = useRefreshable(getConfig)
-  const view = config.data
-  const tab = TABS.find((t) => t.id === asked)?.id ?? RENAMED[asked] ?? 'profile'
+  const data = config.data
+  const tab = view.settings
   const current = TABS.find((t) => t.id === tab) ?? TABS[0]
-  const openRaw = (name: string) => {
-    onFile(name)
-    setTab('advanced')
-  }
+  const groups = tab === 'cvs' ? YOUR_FILES : tab === 'files' ? CONFIG_FILES : null
 
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:gap-10">
-      <nav aria-label="Settings" className="-mx-1 flex gap-1 overflow-x-auto lg:mx-0 lg:w-48 lg:shrink-0 lg:flex-col">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => t.id !== tab && mayLeave() && setTab(t.id)}
-            className={cn(
-              'flex shrink-0 cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap hover:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground',
-              tab === t.id && 'bg-muted font-medium',
-              t.id === 'advanced' && 'lg:mt-4',
-            )}
-          >
-            {t.icon}
-            {t.title}
-          </button>
-        ))}
-        <ThemeToggle className="lg:mt-4" />
-      </nav>
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 lg:flex-row lg:gap-10">
+      {/* On a narrow screen the pages come first and the theme last. */}
+      <div className="contents lg:sticky lg:top-0 lg:block lg:w-48 lg:shrink-0 lg:self-start">
+        <nav aria-label="Settings" className="-mx-1 flex flex-wrap gap-1 lg:mx-0 lg:flex-col">
+          {TABS.map((t) => (
+            <PageLink
+              key={t.id}
+              href={hashOf({ ...view, tab: 'settings', settings: t.id })}
+              aria-current={tab === t.id ? 'page' : undefined}
+              onGo={() => onGo({ settings: t.id })}
+              className={cn(
+                'flex items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-4 [&_svg]:text-muted-foreground',
+                tab === t.id && 'bg-foreground/8 font-medium hover:bg-foreground/8 [&_svg]:text-foreground',
+              )}
+            >
+              {t.icon}
+              {t.title}
+            </PageLink>
+          ))}
+        </nav>
+        <ThemeToggle className="order-last border-t pt-4 lg:mt-6" />
+      </div>
 
-      <div className={cn('min-w-0 flex-1 space-y-6', tab !== 'profile' && tab !== 'advanced' && 'max-w-3xl')}>
+      <div className={cn('min-w-0 flex-1 space-y-6', !groups && 'lg:max-w-4xl')}>
         <div>
-          <h2 className="text-lg font-semibold">{current.title}</h2>
+          <h1 className="text-lg font-semibold">{current.title}</h1>
           <p className="text-sm text-muted-foreground">{current.description}</p>
         </div>
 
-        {view && tab !== 'integrations' && view.problems.length > 0 && (
+        {data && tab !== 'integrations' && data.problems.length > 0 && (
           <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
             <TriangleAlertIcon />
             <AlertTitle>Config to look at</AlertTitle>
             <AlertDescription className="text-amber-900/80 dark:text-amber-200/80">
               <ul className="list-disc pl-4">
-                {view.problems.map((p) => (
+                {data.problems.map((p) => (
                   <li key={p}>{p}</li>
                 ))}
               </ul>
@@ -93,34 +92,17 @@ export function SettingsPage({ busy, tab: asked, onTab: setTab, file, onFile }: 
           </Alert>
         )}
 
-        {!view && tab !== 'integrations' && (
+        {!data && tab !== 'integrations' && (
           <div className="space-y-4">
             <Skeleton className="h-40" />
             <Skeleton className="h-32" />
           </div>
         )}
-        {view && tab === 'profile' && (
-          <>
-            <div className="max-w-3xl">
-              <ProfileSettings values={view.profile} onSaved={config.refresh} onOpenFile={() => openRaw('profile.yaml')} />
-            </div>
-            <div className="space-y-3 pt-2">
-              <div>
-                <h3 className="font-semibold">Master CVs and what you want</h3>
-                <p className="text-sm text-muted-foreground">
-                  A master CV holds every fact a tailored CV may use. What you want steers scoring and tailoring.
-                </p>
-              </div>
-              <Suspense fallback={<Skeleton className="h-96" />}>
-                <FilesSettings files={view.files} groups={YOUR_FILES} onSaved={config.refresh} name={file} onName={onFile} />
-              </Suspense>
-            </div>
-          </>
-        )}
+        {data && tab === 'profile' && <ProfileSettings values={data.profile} onSaved={config.refresh} onOpenFile={() => onOpenFile('profile.yaml')} />}
         {tab === 'integrations' && <IntegrationsSettings busy={busy} />}
-        {view && tab === 'advanced' && (
+        {data && groups && (
           <Suspense fallback={<Skeleton className="h-96" />}>
-            <FilesSettings files={view.files} groups={CONFIG_FILES} onSaved={config.refresh} name={file} onName={onFile} />
+            <FilesSettings key={tab} files={data.files} groups={groups} onSaved={config.refresh} name={file} onName={onFile} />
           </Suspense>
         )}
       </div>

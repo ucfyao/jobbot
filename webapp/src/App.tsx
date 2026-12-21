@@ -1,4 +1,3 @@
-import { ArrowLeftIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, restore, review, saveCover, saveCv, saveDescription, startRun } from '@/api/client'
@@ -11,37 +10,27 @@ import { RunConsole } from '@/components/run/run-console'
 import { RunDialog, type RunPane } from '@/components/run/run-dialog'
 import { SegmentTabs } from '@/components/segment-tabs'
 import { SentList } from '@/components/sent-list'
-import { type SettingsTab, SettingsPage } from '@/components/settings/settings-page'
+import { SettingsPage } from '@/components/settings/settings-page'
 import { ConfigErrors, SetupChecklist } from '@/components/setup-checklist'
-import { SiteHeader, type Tab } from '@/components/site-header'
+import { SiteHeader } from '@/components/site-header'
 import { StatsPage } from '@/components/stats-page'
-import { Button } from '@/components/ui/button'
 import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { useUnseen } from '@/hooks/useUnseen'
+import { useView } from '@/hooks/useView'
 import { useWide } from '@/hooks/useWide'
 import { errorText } from '@/lib/format'
 import { liveRows } from '@/lib/live'
-import { type Segment, segmentInfo, segmentOf } from '@/lib/segments'
+import { type Segment, segmentInfo } from '@/lib/segments'
 import { sentOrder } from '@/lib/sent'
 import { DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
 import { mayLeave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
+import type { SettingsTab } from '@/lib/view'
 
-interface View {
-  tab: Tab
-  segment: Segment
-}
-const TABS: Tab[] = ['applications', 'stats', 'settings']
-const DEFAULT_VIEW: View = { tab: 'applications', segment: 'review' }
 const DEFAULT_FILTERS: Filters = { status: [], platform: [], minScore: null, search: '', sort: 'score', page: 1, pageSize: 50 }
 
 export default function App() {
-  // The old 'jobbot-page' key is ignored: the tab and the segment live in 'jobbot-view'.
-  const [view, setView] = useLocalStorageState<View>('jobbot-view', DEFAULT_VIEW)
-  const tab: Tab = TABS.includes(view?.tab) ? view.tab : 'applications'
-  const segment = segmentOf(view?.segment)
-  const [back, setBack] = useState<Tab>('applications') // where Settings' Back link returns to
   const [saved, setSaved] = useLocalStorageState<Filters>('jobbot-filters', DEFAULT_FILTERS)
   const filters = { ...DEFAULT_FILTERS, ...saved }
   const [q, setQ] = useState(filters.search)
@@ -57,6 +46,16 @@ export default function App() {
   const [closedOpen, setClosedOpen] = useState(false) // the Sent list's Closed group
   const wide = useWide() // the list and the open application side by side, or one at a time
   const repick = useRef(false) // the filters changed: open the first application if the open one is not listed any more
+
+  const [view, go] = useView((next, previous) => {
+    setOpenId(null) // the open application belongs to the view it was opened from
+    if (next.segment === previous.segment) return
+    setSelected([])
+    setSaved((prev) => ({ ...DEFAULT_FILTERS, ...prev, page: 1 }))
+  })
+  const { tab, segment } = view
+  const main = useRef<HTMLElement>(null)
+  useEffect(() => main.current?.scrollTo(0, 0), [tab, view.settings]) // another page starts at its top
 
   function changeFilters(change: Partial<Filters>) {
     // Any change but paging starts again from page 1 with nothing selected.
@@ -74,7 +73,6 @@ export default function App() {
   const setup = useRefreshable(getSetup)
   const mail = useRefreshable(getMail)
   const board = useRefreshable(getBoard)
-  const [settingsTab, setSettingsTab] = useLocalStorageState<SettingsTab>('jobbot-settings-tab', 'profile')
   const [settingsFile, setSettingsFile] = useState('profile.yaml')
   const task = useRefreshable(getTask)
   // All lists what the Status filter picks; every other segment lists its own statuses.
@@ -179,24 +177,8 @@ export default function App() {
     repick.current = false
   }) // each render: it reads the current list, and only sets what is missing
 
-  /** False when the user stays, to keep unsaved settings. */
-  function goTab(next: Tab): boolean {
-    if (next === tab) return true
-    if (!mayLeave()) return false
-    setOpenId(null) // the open application belongs to the view it was opened from
-    if (next === 'settings') setBack(tab)
-    setView((v) => ({ ...DEFAULT_VIEW, ...v, tab: next }))
-    return true
-  }
-
   function goSegment(next: Segment) {
-    if (tab !== 'applications' && !mayLeave()) return
-    if (next !== segment) {
-      setOpenId(null)
-      setSelected([])
-      setSaved((prev) => ({ ...DEFAULT_FILTERS, ...prev, page: 1 }))
-    }
-    setView((v) => ({ ...DEFAULT_VIEW, ...v, tab: 'applications', segment: next }))
+    go({ tab: 'applications', segment: next })
   }
 
   async function editCv(id: number, text: string): Promise<boolean> {
@@ -236,10 +218,9 @@ export default function App() {
   }
 
   function openSettings(settings: SettingsTab, file?: string) {
-    if (tab === 'settings' && !mayLeave()) return // another settings page or file replaces what is open
-    setSettingsTab(settings)
-    if (file) setSettingsFile(file)
-    goTab('settings')
+    const here = tab === 'settings' && view.settings === settings
+    if (here && file && file !== settingsFile && !mayLeave()) return // another file replaces the open one
+    if (go({ tab: 'settings', settings }) && file) setSettingsFile(file)
   }
 
   function openRun(pane: RunPane) {
@@ -249,17 +230,17 @@ export default function App() {
 
   function goSetup(id: SetupId) {
     if (id === 'profile') openSettings('profile')
-    else if (id === 'masters') openSettings('profile', 'masters/')
+    else if (id === 'masters') openSettings('cvs', 'masters/')
     else if (id === 'searches' || id === 'first_run') openRun('find')
     else if (id === 'schedule') openRun('daily')
     else openSettings('integrations') // sign-ins and Gmail
   }
 
-  // A file that does not load opens in the page that lists it: your CVs and preferences in Profile, the rest in Advanced.
+  // A file that does not load opens in the page that lists it: your CVs and preferences, or the config files.
   function openBrokenFile(errors: string[]) {
     const name = errors[0]?.split(':')[0] ?? ''
-    if (name === 'preferences.md' || name.startsWith('masters/')) openSettings('profile', name)
-    else openSettings('advanced', name || 'settings.yaml')
+    if (name === 'preferences.md' || name.startsWith('masters/')) openSettings('cvs', name)
+    else openSettings('files', name || 'settings.yaml')
   }
 
   async function decide(ids: number[], decision: ReviewDecision) {
@@ -384,8 +365,8 @@ export default function App() {
           In Applications the list and the open application each scroll on their own. */}
       <div className="flex h-svh flex-col overflow-hidden">
         <SiteHeader
-          tab={tab}
-          onTab={goTab}
+          view={view}
+          onGo={go}
           task={task.data}
           onRun={() => setRunOpen(true)}
           onShowConsole={() => setConsoleOpen(true)}
@@ -393,7 +374,7 @@ export default function App() {
           onAddJob={() => setAddOpen(true)}
           onError={(m) => toast.error(m)}
         />
-        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:p-6">
+        <main ref={main} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:p-6">
           {tab !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openBrokenFile(setup.data?.errors ?? [])} />}
           {tab === 'applications' && (
             <>
@@ -467,12 +448,7 @@ export default function App() {
           )}
           {tab === 'stats' && <StatsPage />}
           {tab === 'settings' && (
-            <div className="space-y-4">
-              <Button variant="ghost" size="sm" className="-ml-2" onClick={() => goTab(back)}>
-                <ArrowLeftIcon /> Back
-              </Button>
-              <SettingsPage busy={running} tab={settingsTab} onTab={setSettingsTab} file={settingsFile} onFile={setSettingsFile} />
-            </div>
+            <SettingsPage busy={running} view={view} onGo={go} file={settingsFile} onFile={setSettingsFile} onOpenFile={(name) => openSettings('files', name)} />
           )}
         </main>
         <RunConsole
@@ -480,7 +456,7 @@ export default function App() {
           open={consoleOpen}
           onOpenChange={setConsoleOpen}
           onOpenJob={(id) => {
-            if (goTab('applications')) setOpenId(id)
+            if (go({ tab: 'applications' })) setOpenId(id)
           }}
           onChange={refreshAll}
           onError={(m) => toast.error(m)}
@@ -519,10 +495,9 @@ export default function App() {
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdded={(id) => {
-          if (id !== null && goTab('applications')) {
+          if (id !== null && go({ tab: 'applications', segment: 'all' })) {
             // A new job is not scored yet, so the usual segments and filters would hide it: show it under All.
             changeFilters({ status: [], platform: [], minScore: null, search: '' })
-            setView((v) => ({ ...DEFAULT_VIEW, ...v, tab: 'applications', segment: 'all' }))
             setOpenId(id)
             repick.current = false // the new one stays open even when it is on a later page
           }
