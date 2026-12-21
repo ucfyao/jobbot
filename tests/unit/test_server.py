@@ -432,3 +432,21 @@ def test_serve_needs_a_built_webapp(config_dir: Path, monkeypatch: pytest.Monkey
     monkeypatch.setattr(server, "default_static", lambda: None)
     result = CliRunner().invoke(cli, ["serve", "--no-open"])
     assert result.exit_code == 1 and "npm run build" in result.output
+
+
+def test_serve_says_when_the_port_is_taken(config_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    assert CliRunner().invoke(cli, ["init"]).exit_code == 0
+    monkeypatch.setattr(server, "default_static", lambda: config_dir)  # as if the webapp were built
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        assert not server.port_free("127.0.0.1", port)
+        settings = (config_dir / "settings.yaml").read_text().replace("port: 8420", f"port: {port}")
+        (config_dir / "settings.yaml").write_text(settings)
+        result = CliRunner().invoke(cli, ["serve", "--no-open"])
+    assert result.exit_code == 1
+    assert f"Port {port} is in use" in result.output and f"http://127.0.0.1:{port}" in result.output
+    assert server.port_free("127.0.0.1", port)

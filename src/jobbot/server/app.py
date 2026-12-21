@@ -898,6 +898,19 @@ def _summary(row: sqlite3.Row) -> JobSummary:
     )
 
 
+def port_free(host: str, port: int) -> bool:
+    """Whether the dashboard can listen there (bound as uvicorn binds, then let go)."""
+    import socket
+
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((host, port))
+        except OSError:
+            return False
+    return True
+
+
 def serve(settings: Settings, *, open_browser: bool = True) -> None:
     import threading
     import webbrowser
@@ -908,9 +921,14 @@ def serve(settings: Settings, *, open_browser: bool = True) -> None:
     if static is None:
         raise ConfigError("The dashboard is not built: run `cd webapp && npm install && npm run build`.")
     url = f"http://{settings.server.host}:{settings.server.port}"
+    if not port_free(settings.server.host, settings.server.port):
+        raise ConfigError(
+            f"Port {settings.server.port} is in use: jobbot may be running already, at {url}. "
+            "Open that, stop the other one, or set server.port in config/settings.yaml."
+        )
     if open_browser:
         threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    print(f"jobbot dashboard at {url}")  # noqa: T201
+    print(f"jobbot dashboard at {url} (Ctrl-C to stop)", flush=True)  # noqa: T201  shows at once, even piped
     uvicorn.run(
         create_app(settings, static),
         host=settings.server.host,
