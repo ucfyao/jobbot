@@ -1,7 +1,7 @@
 import { Loader2Icon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { ApiError, saveConfigSection } from '@/api/client'
+import { ApiError, saveConfigSections } from '@/api/client'
 import type { FieldProblem, FormFile } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -14,8 +14,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const copy = <T,>(value: T): T => structuredClone(value)
 
 /**
- * A draft of some top-level sections of one config file. Saving sends each changed section to the
- * server, which validates the whole file and writes it keeping its comments.
+ * A draft of some top-level sections of one config file. Saving sends the changed sections together;
+ * the server validates the whole file and writes it once, keeping its comments, or not at all.
  */
 export function useConfigForm<T extends object, K extends keyof T & string>(
   file: FormFile,
@@ -42,17 +42,13 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
   }
 
   async function save() {
-    if (!draft) return
+    if (!draft || changed.length === 0) return
     setSaving(true)
     setProblems([])
     try {
-      const warnings: string[] = []
-      for (const key of changed) {
-        const result = await saveConfigSection(file, key, toFile(key, draft[key]))
-        warnings.push(...result.warnings)
-      }
+      const result = await saveConfigSections(file, Object.fromEntries(changed.map((key) => [key, toFile(key, draft[key])])))
       toast.success(`Saved ${file}`)
-      for (const warning of new Set(warnings)) toast.warning(warning) // each saved section reports the same ones
+      for (const warning of result.warnings) toast.warning(warning)
       onSaved()
     } catch (error) {
       if (error instanceof ApiError && error.problems.length > 0) {

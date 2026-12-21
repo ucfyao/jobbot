@@ -193,10 +193,14 @@ class ConfigDir:
         os.replace(tmp, path)
         self.on_saved(name)
 
-    def update_section(self, name: str, key: str, value: Any) -> None:
-        """Set one top-level section from a form, keeping the file's comments and other keys."""
-        if key not in FORM_SECTIONS.get(name, set()):
-            raise KeyError(f"{name}: {key}")
+    def update_sections(self, name: str, sections: dict[str, Any]) -> None:
+        """Set top-level sections from a form in one write, keeping the file's comments and other keys.
+
+        Either every section is saved or, when the result would not load, none is.
+        """
+        unknown = [key for key in sections if key not in FORM_SECTIONS.get(name, set())]
+        if unknown:
+            raise KeyError(", ".join(unknown))
         rt = YAML()
         rt.preserve_quotes = True
         rt.width = 4096
@@ -204,20 +208,29 @@ class ConfigDir:
         text = self.read(name)
         doc = rt.load(text) or CommentedMap()
         try:  # what the file means now, defaults filled in, to tell what the form really changed
-            loaded = _drop_none(self.check(name, text).model_dump(mode="json").get(key))
+            current = self.check(name, text).model_dump(mode="json")
         except Invalid:
-            loaded = None
-        new = _drop_none(value)
-        if new == loaded:
+            current = {}
+        changed: dict[str, Any] = {}
+        for key, value in sections.items():
+            loaded = _drop_none(current.get(key))
+            new = _drop_none(value)
+            if new == loaded:
+                continue
+            raw = doc.get(key, CommentedMap() if isinstance(new, dict) else None)
+            doc[key] = _merge(raw, loaded, new)
+            changed[key] = new
+        if not changed:
             return
-        raw = doc.get(key, CommentedMap() if isinstance(new, dict) else None)
-        doc[key] = _merge(raw, loaded, new)
         merged = _dump(rt, doc)
         # Leaving defaults out is only safe where a partial mapping is filled in key by key; a plain
         # dict field (quota.daily_calls) is replaced whole. If the file would not mean what the form
-        # says, write the section in full.
-        if _drop_none(self.check(name, merged).model_dump(mode="json").get(key)) != new:
-            doc[key] = new
+        # says, write that section in full.
+        meant = self.check(name, merged).model_dump(mode="json")
+        redo = [key for key, new in changed.items() if _drop_none(meant.get(key)) != new]
+        for key in redo:
+            doc[key] = changed[key]
+        if redo:
             merged = _dump(rt, doc)
         self.write(name, merged)
 

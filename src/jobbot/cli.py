@@ -474,12 +474,17 @@ def track_cmd(
         "rejected": rejected,
         "offer": offer,
     }
+    failed = 0
     for outcome, ids in news.items():
         for app_id in ids or []:
             try:
                 typer.echo(f"{app_id} -> {record(conn, app_id, outcome, note)}")
-            except (InvalidTransition, KeyError) as error:
-                typer.secho(f"{app_id}: {error}", fg=typer.colors.RED)
+            except KeyError:
+                failed += 1
+                typer.secho(f"{app_id}: no application with this id", fg=typer.colors.RED, err=True)
+            except InvalidTransition as error:
+                failed += 1
+                typer.secho(f"{app_id}: {error}", fg=typer.colors.RED, err=True)
     report = track(conn, settings.track)
     conn.close()
     if report.ghosted:
@@ -488,6 +493,8 @@ def track_cmd(
         typer.echo(f"follow up  {item.application_id:>5}  {item.company} — {item.title}  ({item.days} days)")
     if not report.follow_ups:
         typer.echo("nothing to follow up")
+    if failed:  # the rest were recorded; the exit code says not all of them were
+        raise typer.Exit(1)
 
 
 @app.command()

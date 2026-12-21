@@ -84,8 +84,8 @@ export const getStats = (days: number | null) => request<StatsView>(days ? `/api
 export const getConfig = () => request<ConfigView>('/api/config')
 export const getConfigFile = (name: string) => request<ConfigText>(`/api/config/file?name=${encodeURIComponent(name)}`)
 export const saveConfigFile = (name: string, text: string) => post<ConfigSaved>('/api/config/file', { name, text }, 'PUT')
-export const saveConfigSection = (name: FormFile, key: string, value: unknown) =>
-  post<ConfigSaved>('/api/config/section', { name, key, value }, 'PUT')
+export const saveConfigSections = (name: FormFile, sections: Record<string, unknown>) =>
+  post<ConfigSaved>('/api/config/sections', { name, sections }, 'PUT')
 
 export const addJob = (job: AddJob) => post<Added>('/api/jobs', job)
 export const getAccounts = () => request<Account[]>('/api/accounts')

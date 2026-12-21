@@ -329,6 +329,9 @@ export default function App() {
           }}
           onAddJob={() => setAddOpen(true)}
           onError={(m) => toast.error(m)}
+          configErrors={setup.data?.errors ?? []}
+          onCheckConfig={setup.refresh}
+          onFixConfig={() => openBrokenFile(setup.data?.errors ?? [])}
         />
         {/* With an application open on a wide screen, the list keeps the room left of the sheet. */}
         <main className={cn('min-h-0 flex-1 overflow-y-auto p-4 transition-[padding] lg:p-6', open && sheetPage && 'xl:pr-[44rem]')}>

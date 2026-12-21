@@ -21,9 +21,25 @@ interface Props {
   onStarted: () => void
   onAddJob: () => void
   onError: (message: string) => void
+  configErrors: string[]
+  onCheckConfig: () => void
+  onFixConfig: () => void
 }
 
-export function SiteHeader({ tab, onTab, task, overview, mailConnected, onShowConsole, onStarted, onAddJob, onError }: Props) {
+export function SiteHeader({
+  tab,
+  onTab,
+  task,
+  overview,
+  mailConnected,
+  onShowConsole,
+  onStarted,
+  onAddJob,
+  onError,
+  configErrors,
+  onCheckConfig,
+  onFixConfig,
+}: Props) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 lg:px-6">
       <div className="flex items-center gap-2">
@@ -53,7 +69,17 @@ export function SiteHeader({ tab, onTab, task, overview, mailConnected, onShowCo
           <PlusIcon />
           <span className="hidden sm:inline">Add job</span>
         </Button>
-        <RunMenu task={task} overview={overview} mailConnected={mailConnected} onStarted={onStarted} onShowConsole={onShowConsole} onError={onError} />
+        <RunMenu
+          task={task}
+          overview={overview}
+          mailConnected={mailConnected}
+          onStarted={onStarted}
+          onShowConsole={onShowConsole}
+          onError={onError}
+          configErrors={configErrors}
+          onCheckConfig={onCheckConfig}
+          onFixConfig={onFixConfig}
+        />
         <Button
           size="icon-sm"
           variant={tab === 'settings' ? 'secondary' : 'ghost'}

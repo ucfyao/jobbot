@@ -298,9 +298,10 @@ class ConfigSave(BaseModel):
 
 
 class SectionSave(BaseModel):
+    """The changed sections of one form file, saved together in one write."""
+
     name: Literal["settings.yaml", "employers.yaml", "sites.yaml", "profile.yaml"]
-    key: str
-    value: Any
+    sections: dict[str, Any] = Field(min_length=1)
 
 
 class ConfigSaved(BaseModel):

@@ -242,7 +242,12 @@ def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> N
     conn.commit()
     conn.close()
     result = runner.invoke(app, ["track", "--replied", str(app_id)])
-    assert f"{app_id} -> replied" in result.output
+    assert result.exit_code == 0 and f"{app_id} -> replied" in result.output
+    result = runner.invoke(app, ["track", "--interview", str(app_id), "--offer", "99999"])
+    assert result.exit_code == 1  # one of them failed
+    assert f"{app_id} -> interview" in result.output and "99999: no application with this id" in result.output
+    result = runner.invoke(app, ["track", "--submitted", str(app_id)])
+    assert result.exit_code == 1 and "cannot move interview -> submitted" in result.output
     result = runner.invoke(app, ["stats"])
     assert result.exit_code == 0, result.output
     assert "Sent" in result.output and "Answered" in result.output and "by source" in result.output

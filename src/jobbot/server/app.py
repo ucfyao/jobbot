@@ -720,12 +720,12 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise _invalid(error) from error
         return _saved(config, body.name)
 
-    @api.put("/api/config/section")
-    def save_config_section(body: SectionSave) -> ConfigSaved:
+    @api.put("/api/config/sections")
+    def save_config_sections(body: SectionSave) -> ConfigSaved:
         try:
-            config.update_section(body.name, body.key, body.value)
+            config.update_sections(body.name, body.sections)
         except KeyError as error:
-            raise HTTPException(404, f"{body.name} has no form section {body.key}") from error
+            raise HTTPException(404, f"{body.name} has no form section {error.args[0]}") from error
         except Invalid as error:
             raise _invalid(error) from error
         return _saved(config, body.name)
