@@ -20,7 +20,15 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jobbot.apply.base import Applier, ApplyContext, ApplyOutcome, Approve, Filled, OutcomeKind
+from jobbot.apply.base import (
+    Applier,
+    ApplyContext,
+    ApplyOutcome,
+    Approve,
+    Filled,
+    OutcomeKind,
+    finished_cover,
+)
 from jobbot.apply.router import Route, Sites, route
 from jobbot.db import repo
 from jobbot.domain.ats import detect_ats
@@ -138,11 +146,20 @@ async def apply(
     submit: SubmitSettings,
     dry_run: bool = True,
     limit: int = 20,
+    only: int | None = None,
 ) -> ApplyReport:
     # apply runs outside runner.run, so it ends its own stage, also when something raises
     try:
         report = await _apply(
-            conn, appliers, approve, sites=sites, check=check, submit=submit, dry_run=dry_run, limit=limit
+            conn,
+            appliers,
+            approve,
+            sites=sites,
+            check=check,
+            submit=submit,
+            dry_run=dry_run,
+            limit=limit,
+            only=only,
         )
     except Exception as error:
         progress.stage_end("apply", "failed", errors=[f"{type(error).__name__}: {error}"], failed=True)
@@ -161,9 +178,10 @@ async def _apply(
     submit: SubmitSettings,
     dry_run: bool,
     limit: int,
+    only: int | None,
 ) -> ApplyReport:
     report = ApplyReport()
-    apps = repo.pending(conn, repo.Stage.APPLY, limit)
+    apps = repo.pending(conn, repo.Stage.APPLY, limit, only=only)
     progress.expect("apply", len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)
@@ -210,8 +228,17 @@ async def _apply(
         ) -> bool:
             return auto_approves(submit, score, flags) or await approve(filled)
 
+        letter = finished_cover(app.cover_path)
+        if app.cover_path and letter is None:
+            progress.item(
+                "apply",
+                "warn",
+                "the cover letter still has a [TODO]: it is left out",
+                application_id=app.id,
+                label=who,
+            )
         ctx = ApplyContext(
-            application=app, job=job, cv_path=Path(app.cv_path), cover_path=app.cover_path, dry_run=dry_run
+            application=app, job=job, cv_path=Path(app.cv_path), cover_path=letter, dry_run=dry_run
         )
         progress.item("apply", "busy", "filling the form", application_id=app.id, label=who)
         _move(conn, app.id, Status.FILLING)

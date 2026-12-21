@@ -1,4 +1,4 @@
-import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatsView, TaskState } from './types'
+import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatsView, TaskState } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -50,11 +50,13 @@ export function getJobs(query: JobQuery): Promise<JobPage> {
 export const getJob = (id: number) => request<JobDetail>(`/api/jobs/${id}`)
 export const cvUrl = (id: number) => `/api/applications/${id}/cv`
 export const saveCv = (id: number, text: string) => post<Moved>(`/api/applications/${id}/cv`, { text }, 'PUT')
+export const saveCover = (id: number, text: string) => post<Moved>(`/api/applications/${id}/cover`, { text }, 'PUT')
+export const restore = (id: number) => post<Moved>(`/api/applications/${id}/restore`, {})
 export const redraft = (id: number, master: string, requests: string) =>
   post<TaskState>(`/api/applications/${id}/redraft`, { master: master || null, requests })
 export const coverUrl = (id: number) => `/api/applications/${id}/cover`
 
-export const review = (ids: number[], decision: 'ready' | 'skip') =>
+export const review = (ids: number[], decision: ReviewDecision) =>
   post<Moved[]>('/api/review', { application_ids: ids, decision })
 
 export const saveDescription = (id: number, text: string) => post<Moved>(`/api/jobs/${id}/description`, { text }, 'PUT')
@@ -73,8 +75,9 @@ export const getTask = () => request<TaskState | null>('/api/task')
 export const getRuns = (before?: number) => request<RunSummary[]>(before ? `/api/runs?before=${before}` : '/api/runs')
 export const getRun = (id: number) => request<RunDetail>(`/api/runs/${id}`)
 export const startRun = (stages: string[]) => post<TaskState>('/api/runs', { stages })
-export const startApply = (dryRun: boolean, limit: number) =>
-  post<TaskState>('/api/apply', { dry_run: dryRun, limit })
+/** Fill the forms of ready applications, or of just one. */
+export const startApply = (dryRun: boolean, limit: number, only: number | null = null) =>
+  post<TaskState>('/api/apply', { dry_run: dryRun, limit, application_id: only })
 export const answer = (id: number, value: Answer) => post<TaskState>(`/api/decisions/${id}`, { answer: value })
 export const screenshotUrl = (id: number) => `/api/decisions/${id}/screenshot`
 export const tryScreenshotUrl = (applicationId: number, runId: number) => `/api/applications/${applicationId}/tries/${runId}/screenshot`

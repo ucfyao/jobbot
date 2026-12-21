@@ -142,6 +142,8 @@ export interface Overview {
   limit_hit: boolean
 }
 
+export type ReviewDecision = 'ready' | 'skip' | 'draft' // draft: a ready one goes back to review
+
 export interface Moved {
   application_id: number
   status: Status | null

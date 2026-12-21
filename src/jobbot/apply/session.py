@@ -10,11 +10,10 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import Literal
 
 from jobbot import paths
-from jobbot.apply.base import Applier, Approve
+from jobbot.apply.base import Applier, Approve, finished_cover
 from jobbot.apply.router import Route
 from jobbot.domain.models import Application, Job
 from jobbot.facts.profile import Material
@@ -34,6 +33,7 @@ async def apply_ready(
     manual: Manual,
     dry_run: bool = True,
     limit: int = 20,
+    only: int | None = None,
     warn: Callable[[str], None] = lambda _: None,
 ) -> ApplyReport:
     import httpx
@@ -56,7 +56,7 @@ async def apply_ready(
     answerer = Answerer(material.profile, book, llm)
     plugins = load_plugins(folder / "plugins")
     state = state_file(settings.data.profiles, "linkedin")
-    pending = repo.pending(conn, repo.Stage.APPLY, limit)
+    pending = repo.pending(conn, repo.Stage.APPLY, limit, only=only)
     jobs = [job for app in pending if (job := repo.get_job(conn, app.job_id))]
     needs_linkedin = any(route(job, sites) == Route.EASY_APPLY for job in jobs)
     if needs_linkedin and not state.exists():
@@ -71,7 +71,8 @@ async def apply_ready(
         client = await stack.enter_async_context(httpx.AsyncClient(follow_redirects=True, timeout=20))
 
         def appliers(which: Route, job: Job, app: Application) -> Applier | None:
-            cover = Path(app.cover_path).with_suffix(".txt") if app.cover_path else None
+            path = finished_cover(app.cover_path)
+            cover = path.with_suffix(".txt") if path else None
             letter = cover.read_text(encoding="utf-8") if cover and cover.is_file() else ""
             if which == Route.EMAIL:
                 return EmailApplier(material.profile)
@@ -104,4 +105,5 @@ async def apply_ready(
             submit=settings.submit,
             dry_run=dry_run,
             limit=limit,
+            only=only,
         )

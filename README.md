@@ -264,20 +264,24 @@ After upgrading jobbot, run `jobbot schedule install` again so the launch agent 
 ## Daily use
 
 1. **Open the dashboard** (`uv run jobbot serve`). The run log at the bottom shows what the last run did.
-2. **Review** under Applications → *To review*. Each draft opens beside the list, with the tailored
-   CV, the job, the score reasons and any risk flags. Press **R** for ready, **S** for skip, and
-   **J**/**K** to move. Ready applications get a cover letter.
-   - On the CV tab, **Edit** changes the CV text yourself and prints the PDF again, with no model call.
+2. **Review** under Applications → *To review*. The list is on the left; the open draft is on the
+   right, with the next step on top and the tailored CV beside the job description. Press **R** for
+   ready, **S** for skip (it can be undone), and **J**/**K** to move. Ready applications get a cover
+   letter.
+   - Above the CV, **Edit** changes the CV text yourself and prints the PDF again, with no model call.
    - **Regenerate** tailors it again, from another master CV if you like, with what you want changed
      ("leave out the payments line"). It is checked as before; a ready one goes back to review.
-3. **Apply** from **Run** → *Apply to ready applications*.
+3. **Apply** to one application with the buttons on it under *Ready*, or to all of them from **Run**.
+   - A cover letter with a gap (`[TODO: …]`) is marked: **Fill in the letter** opens it at the gap. Until
+     then the letter is left out of the form.
    - A **dry run** fills each form and stops at submit, so you can check what would be sent.
-   - Tick **Send after I confirm** to send for real. Each form then waits for you, with a screenshot
+   - **Apply** sends for real. Each form is filled, then waits for you, with a screenshot
      of the filled page.
-   - Forms jobbot could not finish appear under **Needs you**, with the reason.
+   - Forms jobbot could not finish appear under **Needs you**, with the reason. Open the form and send
+     it yourself (**I sent it**), try again, or skip it.
 4. **Track** under Applications → *Sent*. Sent applications are grouped by where they stand: In
-   interviews, Offer, Replied, Waiting and Closed. Change a row's stage as it progresses (Screening,
-   Assessment, Interviews, Final round…), or record replies with `jobbot track`.
+   interviews, Offer, Replied, Waiting and Closed. Change the open one's stage as it progresses
+   (Screening, Assessment, Interviews, Final round…), or record replies with `jobbot track`.
    - With Gmail connected, "N emails to confirm" above the list opens what jobbot was not sure about.
    - Each application has **notes** for calls, interview questions and salary talks. The latest shows
      on its row.

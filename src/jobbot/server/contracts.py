@@ -101,6 +101,10 @@ class CvSave(BaseModel):
     text: str
 
 
+class CoverSave(BaseModel):
+    text: str
+
+
 class RedraftRequest(BaseModel):
     master: str | None = None  # default: the master the CV came from
     requests: str = ""  # what to change, in the person's words
@@ -116,7 +120,7 @@ class DescriptionSave(BaseModel):
 
 class ReviewDecision(BaseModel):
     application_ids: list[int]
-    decision: Literal["ready", "skip"]
+    decision: Literal["ready", "skip", "draft"]  # draft: a ready one goes back to review
 
 
 class BoardCard(BaseModel):
@@ -161,6 +165,7 @@ class RunRequest(BaseModel):
 class ApplyRequest(BaseModel):
     dry_run: bool = True
     limit: int = Field(default=5, ge=1, le=50)
+    application_id: int | None = None  # only this one
 
 
 class Decision(BaseModel):

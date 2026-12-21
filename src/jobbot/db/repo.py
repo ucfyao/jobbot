@@ -256,13 +256,16 @@ _ORDER_SQL: dict[Stage, str] = {
 }
 
 
-def pending(conn: sqlite3.Connection, stage: Stage, limit: int | None = 100) -> list[Application]:
-    """The applications a stage should work on next, in the stage's order (`_ORDER_SQL`); None: all."""
+def pending(
+    conn: sqlite3.Connection, stage: Stage, limit: int | None = 100, *, only: int | None = None
+) -> list[Application]:
+    """The applications a stage should work on next, in the stage's order (`_ORDER_SQL`); None: all.
+    `only` narrows it to one application, if that one is waiting for the stage."""
     order = _ORDER_SQL.get(stage, "a.updated_at, a.id")
     rows = conn.execute(
         f"""SELECT a.* FROM applications a JOIN jobs j ON j.id = a.job_id
-            WHERE {_PENDING_SQL[stage]} ORDER BY {order} LIMIT ?""",
-        (-1 if limit is None else limit,),
+            WHERE {_PENDING_SQL[stage]} AND (? IS NULL OR a.id = ?) ORDER BY {order} LIMIT ?""",
+        (only, only, -1 if limit is None else limit),
     )
     return [_application(r) for r in rows]
 

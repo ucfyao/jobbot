@@ -226,6 +226,36 @@ async def test_dry_run_fills_and_keeps_the_application_ready(
     ]
 
 
+async def test_a_letter_with_a_gap_is_left_out_and_one_application_can_be_picked(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    ids = [
+        ready(
+            conn,
+            tmp_path,
+            job(
+                conn, Platform.COMPANY_SITE, source_id=n, company=f"Acme {n}", url=f"https://acme.example/{n}"
+            ),
+        )
+        for n in ("1", "2")
+    ]
+    for app_id, text in zip(ids, ("Dear Acme, [TODO: why]", "Dear Acme, done"), strict=True):
+        app = repo.get_application(conn, app_id)
+        assert app is not None and app.cv_path is not None
+        app.cv_path.with_name("cover.txt").write_text(text)
+        repo.update_application(conn, app_id, cover_path=app.cv_path.with_name("cover.pdf"))
+    covers = []
+    for app_id in ids:
+        fake = FakeApplier(ApplyOutcome(kind=OutcomeKind.DRY_RUN))
+        await apply(
+            conn, lambda *_, f=fake: f, no, sites=Sites(), check=open_, submit=SubmitSettings(), only=app_id
+        )
+        [ctx] = fake.contexts
+        assert ctx.application.id == app_id
+        covers.append(ctx.cover_path and ctx.cover_path.name)
+    assert covers == [None, "cover.pdf"]
+
+
 async def test_closed_postings_are_skipped_before_any_form(conn: sqlite3.Connection, tmp_path: Path) -> None:
     job_id = job(conn)
     app_id = ready(conn, tmp_path, job_id)

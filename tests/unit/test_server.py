@@ -301,6 +301,61 @@ def test_review_moves_drafts_and_writes_cover_letters(
     assert repo.get_application(db, b).status == Status.SKIPPED  # type: ignore[union-attr]
     assert started == [["cover"]]  # skipping writes nothing
 
+    # A skip can be taken back; a ready one can go back to review.
+    assert client.post(f"/api/applications/{b}/restore").json()["status"] == "drafted"
+    assert client.post(f"/api/applications/{b}/restore").status_code == 409  # not skipped any more
+    assert client.post("/api/applications/999/restore").status_code == 404
+    [back] = client.post("/api/review", json={"application_ids": [a], "decision": "draft"}).json()
+    assert back["status"] == "drafted"
+
+    # Ready again with its letter already written: no new run.
+    repo.update_application(db, a, cover_path=Path("/nonexistent/cover.pdf"))
+    client.post("/api/review", json={"application_ids": [a], "decision": "ready"})
+    assert started == [["cover"]]
+
+
+def test_a_cover_letter_is_edited_by_hand(
+    client: TestClient,
+    db,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    async def printed(html: str, out: Path) -> Path:
+        out.write_text(html)
+        return out
+
+    monkeypatch.setattr("jobbot.pipeline.cover.render_pdf", printed)
+    a = add(db, 1, 90)
+    save = lambda text, app=a: client.put(f"/api/applications/{app}/cover", json={"text": text})  # noqa: E731
+    repo.update_application(db, a, cv_path=tmp_path / "cv.pdf")
+    assert save("Dear Acme").status_code == 409  # no letter yet
+    todo = "cover: has [TODO] placeholders to fill in"
+    flags = ["Banned words: robust", "cover: Banned words: eager", todo]
+    repo.update_application(db, a, cover_path=tmp_path / "cover.pdf", risk_flags=flags)
+
+    assert save("Dear Acme,\n\nI like [TODO: what].").status_code == 200
+    assert client.get(f"/api/jobs/{a}").json()["risk_flags"] == ["Banned words: robust", todo]
+    assert save("Dear Acme,\n\nI like billing.").status_code == 200
+    detail = client.get(f"/api/jobs/{a}").json()
+    assert detail["cover_text"] == "Dear Acme,\n\nI like billing."
+    assert detail["risk_flags"] == ["Banned words: robust"]
+    assert "I like billing." in (tmp_path / "cover.pdf").read_text()
+    assert save(" ").status_code == 422 and save("x", 999).status_code == 404
+
+
+@pytest.mark.parametrize("path", [[Status.READY], [Status.READY, Status.FILLING, Status.BLOCKED]])
+def test_an_application_sent_by_hand_is_recorded_from_ready_or_blocked(
+    client: TestClient,
+    db,  # noqa: ANN001
+    path: list[Status],
+) -> None:
+    a = add(db, 1, 90)
+    for status in path:
+        repo.transition(db, a, status, actor=Actor.SYSTEM)
+    assert client.post(f"/api/applications/{a}/outcome", json={"outcome": "submitted"}).status_code == 200
+    app = repo.get_application(db, a)
+    assert app is not None and app.status == Status.SUBMITTED and app.submitted_at is not None
+
 
 def test_news_is_recorded(client: TestClient, db) -> None:  # noqa: ANN001
     a = add(db, 1, 90)
@@ -352,7 +407,7 @@ def test_every_send_waits_for_a_click(
     shot.write_bytes(b"\x89PNG fake")
     answers: list[object] = []
 
-    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, warn):  # noqa: ANN001, ANN202
+    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, only, warn):  # noqa: ANN001, ANN202
         warn("LinkedIn jobs are waiting")
         answers.append(await manual("Visa sponsorship?"))
         answers.append(
@@ -410,17 +465,27 @@ def test_a_mail_read_that_fails_or_stops_says_so_in_its_outcome(
     assert outcomes == [("error", ["gmail: token expired"]), ("stopped", [])]
 
 
-def test_a_dry_run_never_asks(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_dry_run_never_asks(client: TestClient, db, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
     answers: list[bool] = []
+    asked_for: list[int | None] = []
 
-    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, warn):  # noqa: ANN001, ANN202
+    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, only, warn):  # noqa: ANN001, ANN202
         answers.append(await approve(Filled(submit_selector="#send")))
+        asked_for.append(only)
         return ApplyReport(filled=1)
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
     client.post("/api/apply", json={})
     task = settle(client)
     assert answers == [False] and task["label"] == "apply (dry run)" and task["decisions"] == []
+
+    # One application only, and only when it is ready.
+    a = add(db, 1, 90)
+    assert client.post("/api/apply", json={"application_id": a}).status_code == 409
+    repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
+    assert client.post("/api/apply", json={"application_id": a}).status_code == 200
+    settle(client)
+    assert asked_for == [None, a]
 
 
 def test_the_webapp_is_served_beside_the_api(client: TestClient) -> None:
