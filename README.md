@@ -142,7 +142,7 @@ run: here 173 postings to score.
 > **Nothing to review after the first run?** A job needs a score of at least 70 (*Lowest score to draft*)
 > to be tailored, and with a low cap only the newest few postings are scored. They may all fall below 70
 > for the example candidate. The caps count calls per day, so to try again today raise the score cap
-> (say to 30) and click **Run** with only the *score* and *draft* stages; each run scores the next
+> (say to 30) and choose **Run** → *Run stages…* with only *score* and *draft*; each run scores the next
 > postings in line. Or lower the threshold for the trial, or let tomorrow's run go on.
 
 Then make it yours by following the setup checklist on the first page, or the [setup guide](#setup-guide) below.
