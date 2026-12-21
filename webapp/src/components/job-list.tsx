@@ -53,6 +53,7 @@ interface Props {
   openId: number | null
   onOpen: (id: number) => void
   onReview: (ids: number[], decision: ReviewDecision) => void
+  onRestore: (ids: number[]) => void // undo their skip
   onRunStep: (stages: string[], ids: number[]) => void
   busy: boolean // something runs: no other run can start
   dryRun: boolean // what Apply does, as chosen in the Run dialog
@@ -88,7 +89,7 @@ function Flags({ flags }: { flags: string[] }) {
 }
 
 /** The left side of Applications: the filters that are on, then one short row per application. */
-export function JobList({ segment, jobs, count, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, onRunStep, busy, dryRun, live, unseen }: Props) {
+export function JobList({ segment, jobs, count, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, onRestore, onRunStep, busy, dryRun, live, unseen }: Props) {
   const listRef = useOpenRowInView(openId)
   const [confirmSkip, setConfirmSkip] = useState(false)
   const rows = jobs?.items ?? []
@@ -115,6 +116,7 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
     })
   const skippable = allowed(SKIPPABLE)
   const approvable = allowed(APPROVABLE)
+  const skipped = chosen.filter((job) => job.status === 'skipped').map((job) => job.application_id)
   const countText = (ids: number[]) => (ids.length > 1 ? ` ${ids.length}` : '')
   const toggle = (id: number) => onSelect(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
 
@@ -249,41 +251,55 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
 
       {/* What to do with the selected ones, in words: under the list there is room for it. */}
       {selecting && (
-        <div role="group" aria-label="Selected applications" className="flex shrink-0 flex-wrap items-center gap-2 border-t px-3 py-2">
-          <Button size="sm" variant="outline" className="mr-auto" disabled={skippable.length === 0} onClick={() => (skippable.length > 1 ? setConfirmSkip(true) : onReview(skippable, 'skip'))}>
-            Skip{countText(skippable)}
-          </Button>
-          {segment === 'ready' ? (
-            <Button size="sm" variant="outline" onClick={() => onReview(selected, 'draft')}>
-              Back to review
-            </Button>
-          ) : (
-            <Button size="sm" variant={canRun ? 'outline' : 'default'} disabled={approvable.length === 0} onClick={() => onReview(approvable, 'ready')}>
-              {segment === 'needs' ? 'Try again' : 'Ready'}
-              {countText(approvable)}
-            </Button>
-          )}
-          {canRun && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" disabled={busy}>
-                  Run step <ChevronDownIcon />
+        <div role="group" aria-label="Selected applications" className="flex shrink-0 flex-wrap items-center gap-1.5 border-t px-2 py-2">
+          {/* Only what is possible for at least one of them. */}
+          <div className="flex gap-1.5">
+            {skippable.length > 0 && (
+              <Button size="sm" variant="outline" onClick={() => (skippable.length > 1 ? setConfirmSkip(true) : onReview(skippable, 'skip'))}>
+                Skip{countText(skippable)}
+              </Button>
+            )}
+            {skipped.length > 0 && (
+              <Button size="sm" variant="outline" onClick={() => onRestore(skipped)}>
+                Unskip{countText(skipped)}
+              </Button>
+            )}
+          </div>
+          <div className="ml-auto flex gap-1.5">
+            {segment === 'ready' ? (
+              <Button size="sm" variant="outline" onClick={() => onReview(selected, 'draft')}>
+                Back to review
+              </Button>
+            ) : (
+              approvable.length > 0 && (
+                <Button size="sm" variant={canRun ? 'outline' : 'default'} onClick={() => onReview(approvable, 'ready')}>
+                  {segment === 'needs' ? 'Try again' : 'Ready'}
+                  {countText(approvable)}
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
-                {CHOSEN_STEPS.map(({ title, stages }) => {
-                  const ids = chosen.filter((job) => waitsFor(job, stages)).map((job) => job.application_id)
-                  return (
-                    <DropdownMenuItem key={title} disabled={ids.length === 0} onSelect={() => onRunStep(stages, ids)}>
-                      {title}
-                      {title === 'Apply' && dryRun && ' (dry run)'}
-                      <span className="ml-auto text-xs text-muted-foreground">{ids.length ? `${ids.length} of ${chosen.length}` : 'none waits for it'}</span>
-                    </DropdownMenuItem>
-                  )
-                })}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+              )
+            )}
+            {canRun && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button size="sm" disabled={busy}>
+                    Run step <ChevronDownIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64">
+                  {CHOSEN_STEPS.map(({ title, stages }) => {
+                    const ids = chosen.filter((job) => waitsFor(job, stages)).map((job) => job.application_id)
+                    return (
+                      <DropdownMenuItem key={title} disabled={ids.length === 0} onSelect={() => onRunStep(stages, ids)}>
+                        {title}
+                        {title === 'Apply' && dryRun && ' (dry run)'}
+                        <span className="ml-auto text-xs text-muted-foreground">{ids.length ? `${ids.length} of ${chosen.length}` : 'none waits for it'}</span>
+                      </DropdownMenuItem>
+                    )
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </div>
       )}
       <AlertDialog open={confirmSkip} onOpenChange={setConfirmSkip}>

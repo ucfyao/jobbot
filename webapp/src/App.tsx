@@ -277,6 +277,9 @@ export default function App() {
   async function unskip(ids: number[]) {
     const results = await Promise.allSettled(ids.map((id) => restore(id)))
     for (const result of results) if (result.status === 'rejected') toast.error(errorText(result.reason))
+    const done = results.filter((result) => result.status === 'fulfilled').length
+    if (done > 1) toast.success(`${done} back where they were before the skip`)
+    setSelected([])
     await jobs.refresh()
     if (results[0].status === 'fulfilled') setOpenId(ids[0])
     refreshAll()
@@ -432,6 +435,7 @@ export default function App() {
                       openId={openId}
                       onOpen={setOpenId}
                       onReview={decide}
+                      onRestore={unskip}
                       onRunStep={(stages, ids) => {
                         setSelected([])
                         run(() => startRun(stages, { ids, dryRun: choice.dryRun }))
