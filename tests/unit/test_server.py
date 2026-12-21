@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,8 +15,10 @@ from jobbot.cli import app as cli
 from jobbot.db import connect as db_connect
 from jobbot.db import repo
 from jobbot.db.connect import connect
+from jobbot.db.run_log import RunLog
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, ApplyRun, Evaluation, GhostRisk, Platform, RawJob, Status
+from jobbot.domain.state import InvalidTransition
 from jobbot.pipeline.apply import ApplyReport
 from jobbot.server import app as server
 from jobbot.settings import load_settings
@@ -105,6 +109,7 @@ def test_jobs_are_listed_filtered_and_shown(client: TestClient, db) -> None:  # 
     add(db, 3, 75, drafted=False)
     page = client.get("/api/jobs", params={"sort": "score"}).json()
     assert page["total"] == 3 and [item["score"] for item in page["items"]] == [90, 75, 60]
+    assert page["items"][0]["reasons"] == ["python"]
     drafted = client.get("/api/jobs", params={"status": "drafted", "min_score": 70}).json()
     assert [item["application_id"] for item in drafted["items"]] == [a]
     assert client.get("/api/jobs", params={"platform": "indeed"}).json()["total"] == 1
@@ -375,8 +380,7 @@ def test_an_application_sent_by_hand_is_recorded_from_ready_or_blocked(
 def test_news_is_recorded(client: TestClient, db) -> None:  # noqa: ANN001
     a = add(db, 1, 90)
     assert client.post(f"/api/applications/{a}/outcome", json={"outcome": "replied"}).status_code == 409
-    for status in (Status.READY, Status.NEEDS_MANUAL):
-        repo.transition(db, a, status, actor=Actor.HUMAN)
+    repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
     answer = client.post(f"/api/applications/{a}/outcome", json={"outcome": "submitted", "note": "by hand"})
     assert answer.json()["status"] == "submitted"
     assert (
@@ -390,6 +394,36 @@ def test_news_is_recorded(client: TestClient, db) -> None:  # noqa: ANN001
     assert client.get("/api/stats?days=7").json()["days"] == 7
 
 
+def test_the_last_news_can_be_taken_back(client: TestClient, db) -> None:  # noqa: ANN001
+    app_id = add(db, 1, 90)
+    url = f"/api/applications/{app_id}"
+    assert client.post(f"{url}/undo").status_code == 409  # no news yet
+    assert client.post("/api/applications/99/undo").status_code == 404
+
+    repo.transition(db, app_id, Status.READY, actor=Actor.HUMAN)
+    client.post(f"{url}/outcome", json={"outcome": "submitted"})
+    assert client.post(f"{url}/undo").json()["status"] == "ready"
+    app = repo.get_application(db, app_id)
+    assert app and app.submitted_at is None
+    assert client.post(f"{url}/undo").status_code == 409  # an undo is not undone
+
+    client.post(f"{url}/outcome", json={"outcome": "submitted"})
+    client.post(f"{url}/lane", json={"lane": "replied"})
+    client.post(f"{url}/lane", json={"lane": "closed"})
+    assert client.post(f"{url}/undo").json()["status"] == "replied"
+    app = repo.get_application(db, app_id)
+    assert app and app.outcome == "replied" and app.submitted_at is not None
+    assert client.post(f"{url}/undo").status_code == 409
+
+    client.post(f"{url}/lane", json={"lane": "screening"})
+    assert client.post(f"{url}/undo").json()["status"] == "replied"
+    assert client.get(f"/api/jobs/{app_id}").json()["stage"] is None
+
+    # What jobbot recorded itself is not the person's to take back here.
+    repo.transition(db, app_id, Status.INTERVIEW, actor=Actor.SYSTEM, note="email from HR: a call")
+    assert client.post(f"{url}/undo").status_code == 409
+
+
 def test_a_run_from_the_dashboard_is_kept_in_the_history(client: TestClient, tmp_path: Path) -> None:
     assert client.post("/api/runs", json={"stages": ["fly"]}).status_code == 422
     assert client.post("/api/task/stop").status_code == 409
@@ -398,7 +432,7 @@ def test_a_run_from_the_dashboard_is_kept_in_the_history(client: TestClient, tmp
     assert state["label"] == "run track" and state["running"] and state["run_id"]
     task = settle(client)
     assert task["error"] is None
-    assert texts(task, "end") == ["0 to follow up, 0 marked ghosted"]
+    assert texts(task, "end") == ["0 to follow up, 0 without a reply"]
     assert [s["stage"] for s in task["stages"]] == ["track"] and task["stages"][0]["state"] == "done"
     assert "# jobbot" in (tmp_path / "data" / "brief.md").read_text()
 
@@ -428,7 +462,13 @@ def test_every_send_waits_for_a_click(
         answers.append(await manual("Visa sponsorship?"))
         answers.append(
             await approve(
-                Filled(submit_selector="#send", summary="Acme", fields={"Email": "a@b"}, screenshot=shot)
+                Filled(
+                    submit_selector="#send",
+                    summary="Acme",
+                    fields={"Email": "a@b"},
+                    sources={"Email": "config"},
+                    screenshot=shot,
+                )
             )
         )
         answers.append(await approve(Filled(submit_selector="#send", summary="Beta")))
@@ -446,6 +486,7 @@ def test_every_send_waits_for_a_click(
 
     send = settle(client, lambda t: t["decisions"] and t["decisions"][0]["kind"] == "send")["decisions"][0]
     assert send["summary"] == "Acme" and send["fields"] == {"Email": "a@b"} and send["has_screenshot"]
+    assert send["sources"] == {"Email": "config"}
     assert client.get(f"/api/decisions/{send['id']}/screenshot").content == b"\x89PNG fake"
     client.post(f"/api/decisions/{send['id']}", json={"answer": "send"})
 
@@ -458,10 +499,10 @@ def test_every_send_waits_for_a_click(
     task = settle(client)
     assert answers == ["continue", True, False]
     assert task["label"] == "apply" and texts(task)[0] == "LinkedIn jobs are waiting"
-    assert texts(task, "end")[-1].startswith("submitted 1, filled 1")
+    assert texts(task, "end")[-1].startswith("applied 1, filled in 1")
     assert len(texts(task, "end")) == 1  # the stage ends once
     [run] = client.get("/api/runs").json()
-    assert run["kind"] == "apply" and run["summary"].startswith("submitted 1")
+    assert run["kind"] == "apply" and run["summary"].startswith("applied 1")
     assert "Acme: sent" in (tmp_path / "data" / "brief.md").read_text()
 
 
@@ -606,3 +647,168 @@ def test_serve_says_when_the_port_is_taken(config_dir: Path, monkeypatch: pytest
     assert result.exit_code == 1
     assert f"Port {port} is in use" in result.output and f"http://127.0.0.1:{port}" in result.output
     assert server.port_free("127.0.0.1", port)
+
+
+def _moves(client: TestClient, app_id: int) -> list[str]:
+    return client.get(f"/api/jobs/{app_id}").json()["moves"]
+
+
+def test_the_dashboard_is_told_what_may_be_done(client: TestClient, db) -> None:  # noqa: ANN001
+    a = add(db, 1, 90)
+    job = client.get(f"/api/jobs/{a}").json()
+    assert (job["moves"], job["undo"]) == (["ready", "skipped"], None)
+    assert job["can_edit"] and job["can_redraft"]
+    assert client.get("/api/jobs").json()["items"][0]["moves"] == ["ready", "skipped"]
+
+    client.post("/api/review", json={"application_ids": [a], "decision": "skip"})
+    job = client.get(f"/api/jobs/{a}").json()
+    assert (job["moves"], job["undo"], job["can_edit"]) == ([], "drafted", False)
+
+    client.post(f"/api/applications/{a}/restore")
+    repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
+    client.post(f"/api/applications/{a}/outcome", json={"outcome": "submitted"})
+    assert _moves(client, a) == ["replied", "interview", "rejected", "offer"]
+
+    def card(lane: str) -> list[str]:
+        lanes = {found["id"]: found["cards"] for found in client.get("/api/board").json()["lanes"]}
+        return lanes[lane][0]["moves"]
+
+    rounds = ["screening", "assessment", "interviews", "final"]
+    assert card("applied") == ["replied", *rounds, "offer", "closed"]
+    client.post(f"/api/applications/{a}/lane", json={"lane": "screening"})
+    assert card("screening") == ["assessment", "interviews", "final", "offer", "closed"]
+    client.post(f"/api/applications/{a}/lane", json={"lane": "offer"})
+    assert card("offer") == []
+
+
+def test_every_move_offered_on_the_board_is_accepted(client: TestClient, db) -> None:  # noqa: ANN001
+    a = add(db, 1, 90)
+    repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
+    client.post(f"/api/applications/{a}/outcome", json={"outcome": "submitted"})
+    repo.transition(db, a, Status.GHOSTED, actor=Actor.SYSTEM)
+    lanes = {lane["id"]: lane["cards"] for lane in client.get("/api/board").json()["lanes"]}
+    offered = lanes["closed"][0]["moves"]
+    assert "replied" in offered and "offer" not in offered
+    for lane in offered:
+        assert client.post(f"/api/applications/{a}/lane", json={"lane": lane}).status_code == 200, lane
+        assert client.post(f"/api/applications/{a}/undo").json()["status"] == "ghosted"
+
+
+def test_one_whose_form_is_open_is_left_alone_until_the_run_is_over(client: TestClient, db) -> None:  # noqa: ANN001
+    a = add(db, 1, 90)
+    for status in (Status.READY, Status.FILLING):
+        repo.transition(db, a, status, actor=Actor.SYSTEM)
+    release = threading.Event()
+
+    async def filling(task) -> None:  # noqa: ANN001
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+
+    client.app.state.tasks.start("apply", "apply", filling)  # type: ignore[attr-defined]
+    try:
+        assert _moves(client, a) == []
+        [moved] = client.post("/api/review", json={"application_ids": [a], "decision": "ready"}).json()
+        assert "at its form" in moved["error"]
+        by_hand = client.post(f"/api/applications/{a}/outcome", json={"outcome": "submitted"})
+        assert by_hand.status_code == 409
+        with pytest.raises(InvalidTransition, match="at its form"):  # nor from the terminal meanwhile
+            repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
+    finally:
+        release.set()
+    settle(client)
+    # The run is gone and left it there: now the person decides.
+    assert _moves(client, a) == ["ready", "submitted"]
+    client.post("/api/review", json={"application_ids": [a], "decision": "ready"})
+    assert repo.get_application(db, a).status == Status.READY  # type: ignore[union-attr]
+
+
+def test_a_run_from_the_terminal_holds_its_form_too(client: TestClient, db) -> None:  # noqa: ANN001
+    a = add(db, 1, 90)
+    for status in (Status.READY, Status.FILLING):
+        repo.transition(db, a, status, actor=Actor.SYSTEM)
+    log = RunLog.start(db, "apply", "apply", "cli")
+    assert _moves(client, a) == []
+    log.finish()
+    assert _moves(client, a) == ["ready", "submitted"]
+    RunLog.start(db, "apply", "apply", "dashboard")  # left unfinished by a server that was closed
+    assert _moves(client, a) == ["ready", "submitted"]
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_letters_asked_for_during_a_run_are_written_after_it(
+    client: TestClient,
+    db,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    stopped: bool,
+) -> None:
+    started: list[tuple[list[str], list[int] | None]] = []
+
+    def stages_work(settings, names, *, only=None):  # noqa: ANN001, ANN202
+        async def work(task) -> None:  # noqa: ANN001
+            started.append((names, only))
+            conn = connect(settings.data.db, migrate=False)
+            for app in repo.pending(conn, repo.Stage.COVER):
+                repo.update_application(conn, app.id, cover_path=Path("/tmp/cover.pdf"))
+            conn.close()
+
+        return work
+
+    monkeypatch.setattr(server, "_stages_work", stages_work)
+    release = threading.Event()
+
+    async def busy(task) -> None:  # noqa: ANN001
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+
+    tasks = client.app.state.tasks  # type: ignore[attr-defined]
+    running = tasks.start("run", "find jobs", busy)
+    for app_id in (add(db, 1, 90), add(db, 2, 80)):
+        client.post("/api/review", json={"application_ids": [app_id], "decision": "ready"})
+    assert started == []  # one run at a time
+    running.stop() if stopped else release.set()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and (
+        running.state.running or tasks.current.state.running or tasks._after
+    ):
+        time.sleep(0.01)
+    # Once for both. Stopped by the person, nothing starts by itself.
+    assert started == ([] if stopped else [(["cover"], None)])
+
+
+def test_one_that_is_not_a_match_can_get_a_cv_anyway(
+    client: TestClient,
+    db,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started: list[tuple[list[str], list[int] | None]] = []
+
+    def stages_work(settings, names, *, only=None):  # noqa: ANN001, ANN202
+        async def work(task) -> None:  # noqa: ANN001
+            started.append((names, only))
+
+        return work
+
+    monkeypatch.setattr(server, "_stages_work", stages_work)
+    a = add(db, 1, 20, drafted=False)
+    repo.transition(db, a, Status.GATED_OUT, actor=Actor.SYSTEM, note="too junior")
+    assert _moves(client, a) == ["scored"]
+    [moved] = client.post("/api/review", json={"application_ids": [a], "decision": "rescue"}).json()
+    assert moved["status"] == "scored"
+    settle(client)
+    assert started == [(["draft"], [a])]
+    assert _moves(client, a) == ["skipped"]
+
+
+def test_sent_applications_are_listed_furthest_along_first(client: TestClient, db) -> None:  # noqa: ANN001
+    ids = [add(db, n, 80) for n in range(1, 6)]
+    for app_id in ids:
+        repo.transition(db, app_id, Status.READY, actor=Actor.HUMAN)
+        repo.transition(db, app_id, Status.SUBMITTED, actor=Actor.HUMAN)
+    waiting, rejected, interview, silent, offer = ids
+    client.post(f"/api/applications/{rejected}/outcome", json={"outcome": "rejected"})
+    client.post(f"/api/applications/{interview}/lane", json={"lane": "screening"})
+    repo.transition(db, silent, Status.GHOSTED, actor=Actor.SYSTEM)
+    client.post(f"/api/applications/{offer}/outcome", json={"outcome": "offer"})
+    items = client.get("/api/jobs?sort=progress").json()["items"]
+    assert [job["application_id"] for job in items] == [offer, interview, waiting, silent, rejected]
+    assert items[1]["stage"] == "screening" and all(job["submitted_at"] for job in items)

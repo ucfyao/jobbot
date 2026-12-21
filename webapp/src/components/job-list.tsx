@@ -1,7 +1,8 @@
-import { ArrowDownUpIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, StickyNoteIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
+import { ArrowDownUpIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, StickyNoteIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
-import type { JobPage, ReviewDecision, Sort, Status } from '@/api/types'
+import type { InterviewBoard, JobPage, JobSummary, ReviewDecision, Sort, Status } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
+import { SkippedFold } from '@/components/skipped-fold'
 import { Flash, LiveText, UnseenDot } from '@/components/run/live-mark'
 import {
   AlertDialog,
@@ -27,25 +28,27 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useOpenRowInView } from '@/hooks/useOpenRowInView'
-import { activeCount, type Filters } from '@/lib/filters'
+import { activeCount, type Filters, sortKey } from '@/lib/filters'
 import { mustFix } from '@/lib/flags'
-import { sentence } from '@/lib/format'
+import { sentence, shortPay, shortPlace, since } from '@/lib/format'
+import type { Handled } from '@/lib/handled'
 import type { LiveRow } from '@/lib/live'
-import { type Segment, segmentInfo } from '@/lib/segments'
+import { groupsOn, type Segment, segmentInfo } from '@/lib/segments'
 import { CHOSEN_STEPS, waitsFor } from '@/lib/steps'
 import { cn } from '@/lib/utils'
+import { STUCK } from '@/lib/workbench'
 
-const SORTS: Record<Sort, string> = { score: 'Best score', company: 'Company', discovered: 'Newest found', updated: 'Last updated' }
-// The server's rules for a person's decisions.
-const SKIPPABLE: Status[] = ['discovered', 'scored', 'drafted', 'ready', 'needs_manual', 'blocked']
-const APPROVABLE: Status[] = ['drafted', 'needs_manual', 'blocked']
+const SORTS: Record<Sort, string> = { progress: 'Furthest along', score: 'Best score', company: 'Company', discovered: 'Newest found', updated: 'Last updated' }
+const sortsOf = (segment: Segment) => (Object.keys(SORTS) as Sort[]).filter((id) => id !== (segment === 'sent' ? 'discovered' : 'progress'))
 // Nothing more to do with these: they step back, so what is still open stands out.
 const OVER: Status[] = ['skipped', 'gated_out', 'rejected', 'ghosted']
 const PAGE_SIZES = [25, 50, 100, 200]
 
 interface Props {
-  segment: Exclude<Segment, 'sent'> // Sent has its own list
+  segment: Segment
   jobs: JobPage | null
+  rows: JobSummary[] // its applications, with the handled ones in between
+  handled: Handled[]
   count: number | null // how many the segment holds without the filters; null for All
   loading: boolean
   filters: Filters
@@ -56,11 +59,15 @@ interface Props {
   onOpen: (id: number) => void
   onReview: (ids: number[], decision: ReviewDecision) => void
   onRestore: (ids: number[]) => void // undo their skip
+  onNews: (ids: number[], outcome: 'replied' | 'rejected') => void
   onRunStep: (stages: string[], ids: number[]) => void
   busy: boolean // something runs: no other run can start
   dryRun: boolean // what Apply does, as chosen in the Run dialog
   live: Map<number, LiveRow> // what the current or last run did, by application
   unseen: Set<number> // changed by it and not opened since
+  skippedCount: number
+  board: InterviewBoard | null // names the interview rounds
+  refreshKey: number // changes when the lists are read again
 }
 
 /** A filter that is on, above the list where the filters share one menu (below 90rem). Clicking it takes it off. */
@@ -103,15 +110,52 @@ function NoteMark({ text }: { text: string }) {
   )
 }
 
+/** One that was just dealt with: still in its place, with where it went and the way back. */
+function HandledRow({ item, row, open, onOpen }: { item: Handled; row: LiveRow | undefined; open: boolean; onOpen: () => void }) {
+  const { job, said, undo } = item
+  const dropped = said === 'Skipped'
+  const Icon = dropped ? XIcon : CheckIcon
+  return (
+    <li className={cn('relative flex animate-in items-center bg-emerald-500/10 duration-300 fade-in motion-reduce:animate-none', dropped && 'bg-muted/40', open && 'shadow-[inset_2px_0_0_var(--primary)]', open && dropped && 'bg-muted')}>
+      <button
+        type="button"
+        aria-current={open}
+        onClick={onOpen}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2.5 pr-2 pl-3 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <span className={cn('flex size-5 shrink-0 items-center justify-center rounded-full', dropped ? 'bg-foreground/10 text-foreground/70' : 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-emerald-950')}>
+          <Icon className="size-3.5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-foreground/80">
+            {job.company} · {job.title}
+          </span>
+          <span className="flex items-center gap-1.5 text-xs">
+            <span className="font-medium">{dropped || said === 'Applied' ? said : `Moved to ${said}`}</span>
+            {row?.running && <LiveText row={row} />}
+          </span>
+        </span>
+      </button>
+      {undo && (
+        <Button variant="ghost" size="sm" className="mr-2 pointer-coarse:h-11" aria-label={`Undo: ${job.company}, ${job.title}`} onClick={undo}>
+          Undo
+        </Button>
+      )}
+    </li>
+  )
+}
+
 /** The left side of Applications: the filters that are on, then one short row per application. */
-export function JobList({ segment, jobs, count, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, onRestore, onRunStep, busy, dryRun, live, unseen }: Props) {
+export function JobList({ segment, jobs, rows: shownRows, handled, count, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, onRestore, onNews, onRunStep, busy, dryRun, live, unseen, skippedCount, refreshKey, board }: Props) {
   const listRef = useOpenRowInView(openId)
   const [confirmSkip, setConfirmSkip] = useState(false)
+  const [confirmRejected, setConfirmRejected] = useState(false)
   const rows = jobs?.items ?? []
   const total = jobs?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / filters.pageSize))
   const all = segment === 'all' // only All has a Status filter: the other segments are a set of statuses
-  const mixed = all || segment === 'needs' // the rows differ in status, so each shows its own
+  const onSent = segment === 'sent'
+  const sortBy = sortKey(segment)
   const status = all ? filters.status : []
   const active = activeCount(filters, segment)
   const filtered = active > 0 || filters.search !== ''
@@ -121,16 +165,22 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
   const everyRow = rows.length > 0 && rows.every((job) => selected.includes(job.application_id))
   const someRows = !everyRow && rows.some((job) => selected.includes(job.application_id))
   const selecting = selected.length > 0
+  const skippedHere = handled.filter((h) => h.said === 'Skipped').map((h) => h.job.application_id) // their rows are still above
   const chosen = rows.filter((job) => selected.includes(job.application_id))
   const canRun = segment === 'ready' || all // elsewhere what waits is the person
   // Only those the decision is possible for. One selected on another page is sent anyway: its status is not known here.
-  const allowed = (statuses: Status[]) =>
+  const allowed = (to: Status) =>
     selected.filter((id) => {
       const job = rows.find((row) => row.application_id === id)
-      return !job || statuses.includes(job.status)
+      return !job || job.moves.includes(to)
     })
-  const skippable = allowed(SKIPPABLE)
-  const approvable = allowed(APPROVABLE)
+  const skippable = allowed('skipped')
+  const approvable = allowed('ready')
+  // Only those seen here: one on another page may not have been sent.
+  const news = (to: Status) => chosen.filter((job) => job.moves.includes(to)).map((job) => job.application_id)
+  const replied = news('replied')
+  const rejected = news('rejected')
+  const ready = allowed('drafted') // those that can go back to New
   const skipped = chosen.filter((job) => job.status === 'skipped').map((job) => job.application_id)
   // With several selected, always how many it is for: it may be one of them.
   const countText = (ids: number[]) => (selected.length > 1 ? ` ${ids.length}` : '')
@@ -140,8 +190,8 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
     <>
       {active > 0 && (
         <div className="flex flex-wrap gap-1.5 px-3 pt-3 pb-1 min-[90rem]:hidden">
-          {status.map((s) => (
-            <FilterChip key={s} text={sentence(s)} onRemove={() => onFilters({ status: status.filter((x) => x !== s) })} />
+          {groupsOn(status).map((g) => (
+            <FilterChip key={g.title} text={g.title} onRemove={() => onFilters({ status: status.filter((x) => !g.statuses.includes(x)) })} />
           ))}
           {filters.platform.map((p) => (
             <FilterChip key={p} text={sentence(p)} onRemove={() => onFilters({ platform: filters.platform.filter((x) => x !== p) })} />
@@ -170,16 +220,16 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 {/* Pulled right by its own padding, so the text ends in line with the Filter button. */}
-                <Button variant="ghost" size="xs" className="-mr-2 font-normal" aria-label={`Sort: ${SORTS[filters.sort]}`}>
-                  {SORTS[filters.sort]}
+                <Button variant="ghost" size="xs" className="-mr-2 font-normal" aria-label={`Sort: ${SORTS[filters[sortBy]]}`}>
+                  {SORTS[filters[sortBy]]}
                   <ArrowDownUpIcon />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-40">
-                <DropdownMenuRadioGroup value={filters.sort} onValueChange={(v) => onFilters({ sort: v as Sort })}>
-                  {Object.entries(SORTS).map(([id, title]) => (
+                <DropdownMenuRadioGroup value={filters[sortBy]} onValueChange={(v) => onFilters({ [sortBy]: v as Sort })}>
+                  {sortsOf(segment).map((id) => (
                     <DropdownMenuRadioItem key={id} value={id}>
-                      {title}
+                      {SORTS[id]}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
@@ -191,7 +241,7 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
 
       {/* While new filters load, the old rows stay, faded. */}
       <div ref={listRef} className={cn('min-h-0 flex-1 overflow-y-auto transition-opacity', loading && jobs !== null && 'opacity-60')}>
-        {jobs !== null && rows.length === 0 && (
+        {jobs !== null && shownRows.length === 0 && (
           <div className="px-6 py-12 text-center text-sm text-muted-foreground">
             {filtered ? 'No applications match these filters.' : segmentInfo(segment).empty}
           </div>
@@ -207,10 +257,15 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
                 </div>
               </li>
             ))}
-          {rows.map((job) => {
+          {shownRows.map((job) => {
             const id = job.application_id
             const row = live.get(id)
+            const done = rows.includes(job) ? undefined : handled.find((h) => h.job.application_id === id)
+            if (done) return <HandledRow key={id} item={done} row={row} open={openId === id} onOpen={() => onOpen(id)} />
             const over = OVER.includes(job.status)
+            const found = since(job.discovered_at)
+            const isSent = segmentInfo('sent').statuses.includes(job.status)
+            const round = job.status === 'interview' ? board?.lanes.find((l) => l.id === job.stage)?.title : undefined
             return (
               <li
                 key={id}
@@ -221,7 +276,7 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
               >
                 {row && <Flash row={row} />}
                 <Checkbox
-                  className="z-10 ml-3 not-data-checked:bg-background"
+                  className="z-10 mt-3.5 ml-3 self-start not-data-checked:bg-background"
                   aria-label={`Select ${job.company}, ${job.title}`}
                   checked={selected.includes(id)}
                   onCheckedChange={() => toggle(id)}
@@ -232,24 +287,43 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
                   onClick={() => onOpen(id)}
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                 >
-                  <span className={cn('flex w-9 shrink-0 justify-center', over && 'grayscale')}>
+                  <span className={cn('flex w-9 shrink-0 justify-center self-start pt-0.5', over && 'grayscale')}>
                     {row?.busy ? <Loader2Icon className="size-4 animate-spin text-sky-500" /> : <ScoreBadge score={job.score} />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className={cn('truncate', over ? 'text-muted-foreground' : 'font-medium')}>{job.company}</span>
-                      {!over && <Flags flags={mustFix(job.risk_flags)} />}
+                      <span className={cn('truncate', over ? 'text-foreground/70' : 'font-medium')}>{job.company}</span>
+                      {!over && !isSent && <Flags flags={mustFix(job.risk_flags)} />}
                       {job.last_note && <NoteMark text={job.last_note} />}
                       {unseen.has(id) && !row?.running && <UnseenDot />}
-                      {row?.running ? <LiveText row={row} /> : mixed && <StatusBadge status={job.status} className="ml-auto" />}
+                      {row?.running ? (
+                        <LiveText row={row} />
+                      ) : all || onSent || STUCK.includes(job.status) ? (
+                        <StatusBadge status={job.status} text={round} className="ml-auto" />
+                      ) : (
+                        <span className={cn('ml-auto shrink-0 text-xs', found === 'today' ? 'font-medium' : 'text-foreground/70')} title="When jobbot found it">
+                          {found === 'today' ? 'New today' : found}
+                        </span>
+                      )}
                     </span>
-                    <span className="line-clamp-2 text-muted-foreground">{job.title}</span>
+                    <span className={cn('line-clamp-2', over && 'text-foreground/70')}>{job.title}</span>
+                    <span className="flex gap-2 text-xs leading-5 text-foreground/70">
+                      <span className="min-w-0 truncate">{[shortPlace(job.location), job.salary && shortPay(job.salary)].filter(Boolean).join(' · ')}</span>
+                      {onSent && job.submitted_at && (
+                        <span className="ml-auto shrink-0" title="When you applied">
+                          {since(job.submitted_at)}
+                        </span>
+                      )}
+                    </span>
+                    {segment === 'review' && job.reasons[0] && <span className="mt-0.5 line-clamp-2 text-xs text-foreground/70">{job.reasons[0]}</span>}
                   </span>
                 </button>
               </li>
             )
           })}
         </ul>
+        {jobs !== null && rows.length === 0 && shownRows.length > 0 && !filtered && <p className="border-t px-6 py-8 text-center text-sm text-foreground/70">That was the last one here.</p>}
+        {segment === 'review' && !filtered && skippedCount > skippedHere.length && <SkippedFold count={skippedCount - skippedHere.length} besides={skippedHere} refreshKey={refreshKey} openId={openId} onOpen={onOpen} onRestore={(id) => onRestore([id])} />}
       </div>
 
       {/* What to do with the selected ones, in words: under the list there is room for it. */}
@@ -257,7 +331,7 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
         <div role="group" aria-label="Selected applications" className="flex shrink-0 flex-wrap items-center gap-1.5 border-t px-2 py-2">
           {/* Only what is possible for at least one of them. */}
           <div className="flex gap-1.5">
-            {skippable.length > 0 && (
+            {!onSent && skippable.length > 0 && (
               <Button size="sm" variant="outline" onClick={() => (skippable.length > 1 ? setConfirmSkip(true) : onReview(skippable, 'skip'))}>
                 Skip{countText(skippable)}
               </Button>
@@ -268,15 +342,29 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
               </Button>
             )}
           </div>
-          <div className="ml-auto flex gap-1.5">
-            {segment === 'ready' ? (
-              <Button size="sm" variant="outline" onClick={() => onReview(selected, 'draft')}>
-                Back to review
+          <div className="ml-auto flex flex-wrap justify-end gap-1.5">
+            {onSent && replied.length + rejected.length === 0 && <span className="px-1 text-xs text-foreground/70">These are over: nothing to record</span>}
+            {replied.length > 0 && (
+              <Button size="sm" variant="outline" onClick={() => onNews(replied, 'replied')}>
+                They replied{countText(replied)}
               </Button>
+            )}
+            {rejected.length > 0 && (
+              <Button size="sm" variant="outline" onClick={() => (rejected.length > 1 ? setConfirmRejected(true) : onNews(rejected, 'rejected'))}>
+                Rejected{countText(rejected)}
+              </Button>
+            )}
+            {segment === 'ready' ? (
+              ready.length > 0 && (
+                <Button size="sm" variant="outline" onClick={() => onReview(ready, 'draft')}>
+                  Back to New{countText(ready)}
+                </Button>
+              )
             ) : (
+              !onSent &&
               approvable.length > 0 && (
                 <Button size="sm" variant="outline" onClick={() => onReview(approvable, 'ready')}>
-                  {segment === 'needs' ? 'Try again' : 'Ready'}
+                  Apply
                   {countText(approvable)}
                 </Button>
               )
@@ -314,6 +402,19 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={() => onReview(skippable, 'skip')}>Skip {skippable.length}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmRejected} onOpenChange={setConfirmRejected}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Mark {rejected.length} applications as rejected?</AlertDialogTitle>
+            <AlertDialogDescription>They move to the end of the list. You can undo it right after.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => onNews(rejected, 'rejected')}>Mark {rejected.length} rejected</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

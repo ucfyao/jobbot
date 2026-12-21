@@ -2,26 +2,31 @@ import { FileTextIcon, PencilIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { coverUrl } from '@/api/client'
 import type { JobDetail } from '@/api/types'
-import { EDITABLE } from '@/components/cv-section'
+import { UnsavedNote } from '@/components/unsaved-note'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { useDraft } from '@/lib/drafts'
 import { TODO } from '@/lib/flags'
 
 interface Props {
   job: JobDetail
-  editing: boolean
-  onEditing: (editing: boolean) => void
+  focus: boolean // put the cursor in it: not while stepping through applications with the keyboard
   onSave: (text: string) => Promise<boolean>
 }
 
-export function CoverSection({ job, editing, onEditing, onSave }: Props) {
-  if (editing && job.cover_text !== null) return <CoverEditor text={job.cover_text} onClose={() => onEditing(false)} onSave={onSave} />
+/** Opens ready to type when it has a gap or was being written; else to read. */
+export function CoverSection({ job, focus, onSave }: Props) {
+  const draft = useDraft(job.application_id, 'letter', job.cover_text ?? '')
+  const canEdit = job.can_edit && job.cover_text !== null
+  const gap = TODO.test(job.cover_text ?? '')
+  const [asked, setAsked] = useState<boolean | null>(null) // null: not said, so it depends on the letter
+  if (canEdit && (draft.dirty || (asked ?? gap))) return <CoverEditor draft={draft} focus={focus || asked === true} onClose={() => setAsked(false)} onSave={onSave} />
   return (
     <div className="max-w-3xl space-y-3">
       <div className="flex min-h-7 items-center justify-end gap-1">
-        {TODO.test(job.cover_text ?? '') && EDITABLE.includes(job.status) && <p className="mr-auto text-xs text-muted-foreground">Until the gap is filled in, the letter is left out of the form.</p>}
-        {EDITABLE.includes(job.status) && job.cover_text !== null && (
-          <Button variant="ghost" size="sm" onClick={() => onEditing(true)}>
+        {gap && canEdit && <p className="mr-auto text-xs text-muted-foreground">Until the gap is filled in, the letter is left out of the form.</p>}
+        {canEdit && (
+          <Button variant="ghost" size="sm" onClick={() => setAsked(true)}>
             <PencilIcon /> Edit
           </Button>
         )}
@@ -52,14 +57,14 @@ export function CoverSection({ job, editing, onEditing, onSave }: Props) {
 }
 
 /** Opens with the first gap selected, so typing replaces it. */
-function CoverEditor({ text: saved, onClose, onSave }: { text: string; onClose: () => void; onSave: Props['onSave'] }) {
-  const [text, setText] = useState(saved)
+function CoverEditor({ draft, focus, onClose, onSave }: { draft: ReturnType<typeof useDraft>; focus: boolean; onClose: () => void; onSave: Props['onSave'] }) {
+  const { text } = draft
   const [saving, setSaving] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el || !focus) return
     el.focus({ preventScroll: true })
     const gap = TODO.exec(el.value)
     if (gap) {
@@ -70,12 +75,17 @@ function CoverEditor({ text: saved, onClose, onSave }: { text: string; onClose: 
       el.style.scrollMarginBottom = `${y - el.offsetHeight}px`
     }
     el.scrollIntoView({ block: 'center' })
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, as it opens
 
   async function save() {
     setSaving(true)
-    if (await onSave(text)) onClose()
+    if (await onSave(text)) close()
     else setSaving(false)
+  }
+
+  function close() {
+    draft.drop()
+    onClose()
   }
 
   return (
@@ -84,18 +94,16 @@ function CoverEditor({ text: saved, onClose, onSave }: { text: string; onClose: 
         ref={ref}
         aria-label="Cover letter text"
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => draft.change(e.target.value)}
         className="min-h-72 resize-none rounded-none border-0 px-5 py-4 leading-relaxed shadow-none focus-visible:ring-0"
       />
       <div className="flex items-center gap-2 border-t px-4 py-2">
-        <p className="mr-auto text-xs text-muted-foreground">
-          {TODO.test(text) ? 'Replace the part in [brackets] with your own words, or delete it.' : 'The PDF is printed again when you save.'}
-        </p>
-        <Button variant="ghost" size="sm" disabled={saving} onClick={onClose}>
-          Cancel
+        <UnsavedNote draft={draft} what="letter" otherwise="The PDF is printed again when you save." first={TODO.test(text) ? 'Replace the part in [brackets] with your own words, or delete it.' : undefined} />
+        <Button variant="ghost" size="sm" disabled={saving} onClick={close}>
+          {draft.dirty ? 'Discard changes' : 'Cancel'}
         </Button>
         <Button size="sm" disabled={saving || !text.trim()} onClick={save}>
-          {saving ? 'Saving…' : 'Save'}
+          {saving ? 'Saving…' : 'Save letter'}
         </Button>
       </div>
     </div>

@@ -9,8 +9,8 @@ type Measure = Exclude<keyof WeekCount, 'week'>
 
 const MEASURES: { key: Measure; title: string }[] = [
   { key: 'found', title: 'Found' },
-  { key: 'drafted', title: 'CV drafted' },
-  { key: 'sent', title: 'Sent' },
+  { key: 'drafted', title: 'CV made' },
+  { key: 'sent', title: 'Applied' },
   { key: 'answered', title: 'Answered' },
 ]
 

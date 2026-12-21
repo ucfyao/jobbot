@@ -12,7 +12,8 @@ from datetime import UTC, datetime
 from typing import Literal, cast
 
 from jobbot.db import repo
-from jobbot.domain.models import Status
+from jobbot.domain.models import Actor, Status
+from jobbot.domain.state import allowed
 from jobbot.pipeline.track import record
 
 Lane = Literal["applied", "replied", "screening", "assessment", "interviews", "final", "offer", "closed"]
@@ -43,6 +44,20 @@ def lane_of(status: Status, stage: str | None) -> Lane | None:
         # An interview recorded from an email or the outcome menu has no round yet.
         return cast(Lane, stage) if stage in ROUNDS else "interviews"
     return STATUS_LANE.get(status)
+
+
+def lanes_from(status: Status, stage: str | None) -> list[Lane]:
+    """The lanes the person may move an application to: where the state machine lets its status go, and
+    between interview rounds."""
+    here = lane_of(status, stage)
+    goes = {lane: s for s, lane in STATUS_LANE.items() if s != Status.GHOSTED}
+    goes |= dict.fromkeys(ROUNDS, Status.INTERVIEW)
+    rounds = status == Status.INTERVIEW
+    return [
+        lane
+        for lane in LANES
+        if lane != here and (allowed(status, goes[lane], Actor.HUMAN) or (rounds and lane in ROUNDS))
+    ]
 
 
 def move(conn: sqlite3.Connection, app_id: int, lane: Lane) -> Status:
@@ -89,6 +104,7 @@ def cards(conn: sqlite3.Connection) -> dict[Lane, list[dict[str, object]]]:
                 "location": row["location"],
                 "days": (today - sent).days if sent else None,
                 "last_note": row["last_note"],
+                "moves": lanes_from(Status(row["status"]), row["stage"]),
             }
         )
     return board

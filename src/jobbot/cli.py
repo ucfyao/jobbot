@@ -18,6 +18,7 @@ from jobbot import paths
 from jobbot.db.connect import connect
 from jobbot.db.repo import add_discovered, count_by_status, known_job_note
 from jobbot.domain.models import RawJob, Status
+from jobbot.domain.state import WORDS
 from jobbot.settings import ConfigError, Employers, Settings, load_employers, load_settings
 
 if TYPE_CHECKING:
@@ -83,10 +84,10 @@ def status() -> None:
     if not counts:
         typer.echo("No applications yet. Run `jobbot run` or `jobbot discover`.")
         return
-    width = max(len(s) for s in Status)
-    for item in Status:
-        if counts.get(item):
-            typer.echo(f"{item:<{width}}  {counts[item]}")
+    width = max(len(word) for word in WORDS.values())
+    for word in dict.fromkeys(WORDS.values()):
+        if count := sum(counts.get(item, 0) for item, said in WORDS.items() if said == word):
+            typer.echo(f"{word:<{width}}  {count}")
 
 
 def _config_errors() -> list[str]:
@@ -221,7 +222,7 @@ def score(
     report = asyncio.run(run_score(conn, LLM(settings, conn), material, settings.gate, limit=limit))
     conn.close()
     typer.echo(
-        f"scored {report.scored + report.gated_out}  passed {report.scored}  gated out {report.gated_out}"
+        f"scored {report.scored + report.gated_out}  a match {report.scored}  not a match {report.gated_out}"
         + (f"  still waiting {report.waiting}" if report.waiting else "")
     )
     _problems(report.errors, report.stopped)
@@ -401,12 +402,7 @@ def apply_cmd(
     conn.close()
     for problem in problems:
         typer.secho(f"  ! {problem}", fg=typer.colors.YELLOW)
-    typer.echo(
-        f"submitted {report.submitted}  filled {report.filled}  needs you {report.needs_manual}  "
-        f"blocked {report.blocked}  skipped {report.skipped}  closed {report.closed}  failed {report.failed}"
-        + ("  (dry run: nothing sent)" if dry_run else "")
-        + (f"\nstopped early: {report.stopped}" if report.stopped else "")
-    )
+    typer.echo(report.summary(dry_run) + (f"\nstopped early: {report.stopped}" if report.stopped else ""))
 
 
 @app.command()
@@ -488,7 +484,7 @@ def track_cmd(
     report = track(conn, settings.track)
     conn.close()
     if report.ghosted:
-        typer.echo(f"marked ghosted: {report.ghosted} (no answer in {settings.track.ghost_days} days)")
+        typer.echo(f"no reply: {report.ghosted} (nothing in {settings.track.ghost_days} days)")
     for item in report.follow_ups:
         typer.echo(f"follow up  {item.application_id:>5}  {item.company} — {item.title}  ({item.days} days)")
     if not report.follow_ups:

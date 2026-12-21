@@ -182,6 +182,7 @@ class EasyApplyApplier:
             submit_selector=SUBMIT_SELECTOR,
             summary=f"{ctx.job.company} — {ctx.job.title} (Easy Apply)",
             fields={given.question: given.answer for given in self.run.answers},
+            sources={given.question: given.source for given in self.run.answers},
             screenshot=shot,
             steps=step,
         )

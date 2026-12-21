@@ -51,6 +51,8 @@ export const getJob = (id: number) => request<JobDetail>(`/api/jobs/${id}`)
 export const cvUrl = (id: number) => `/api/applications/${id}/cv`
 export const saveCv = (id: number, text: string) => post<Moved>(`/api/applications/${id}/cv`, { text }, 'PUT')
 export const saveCover = (id: number, text: string) => post<Moved>(`/api/applications/${id}/cover`, { text }, 'PUT')
+/** Takes back the news recorded last: sent by hand, or a stage. */
+export const undoNews = (id: number) => post<Moved>(`/api/applications/${id}/undo`, {})
 export const restore = (id: number) => post<Moved>(`/api/applications/${id}/restore`, {})
 export const redraft = (id: number, master: string, requests: string) =>
   post<TaskState>(`/api/applications/${id}/redraft`, { master: master || null, requests })

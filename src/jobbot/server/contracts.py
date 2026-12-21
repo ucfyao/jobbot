@@ -7,6 +7,7 @@ Routes (all under /api):
   GET  /applications/{id}/cv | /cover       -> the PDF
   POST /review                              -> list[Moved]      body: ReviewDecision
   POST /applications/{id}/outcome           -> Moved            body: OutcomeChange
+  POST /applications/{id}/undo              -> Moved            (takes back the news recorded last)
   GET  /task                                -> TaskState | null  (the one background run, with its decisions)
   POST /runs                                -> TaskState        body: RunRequest
   POST /task/stop                           -> TaskState
@@ -47,6 +48,12 @@ class JobSummary(BaseModel):
     updated_at: datetime
     waiting_for: list[str] = Field(default_factory=list)  # stages that would take it now
     last_note: str | None = None  # the newest thing the person wrote about it
+    salary: str | None = None
+    posted_at: datetime | None = None
+    reasons: list[str] = Field(default_factory=list)  # of the score
+    submitted_at: datetime | None = None
+    stage: str | None = None  # the interview round
+    moves: list[Status] = Field(default_factory=list)  # where the person may move it now
 
 
 class JobPage(BaseModel):
@@ -78,15 +85,15 @@ class ApplyTry(BaseModel):
 class JobDetail(JobSummary):
     description: str
     enriched: bool = False  # enrich has tried to read the posting
-    salary: str | None = None
-    reasons: list[str] = Field(default_factory=list)
     master: str = ""
     has_cv: bool = False
     has_cover: bool = False
     cover_text: str | None = None
     cv_text: str | None = None  # the text the CV PDF is printed from, to edit
     outcome: str | None = None
-    stage: str | None = None  # the interview round
+    undo: Status | None = None  # where taking back its latest change leads, if it can be taken back
+    can_edit: bool = False  # its CV and letter
+    can_redraft: bool = False
     events: list[Event] = Field(default_factory=list)
     notes: list[Note] = Field(default_factory=list)  # newest first
     masters: list[str] = Field(default_factory=list)  # master CVs a redraft can start from
@@ -124,7 +131,8 @@ class DescriptionSave(BaseModel):
 
 class ReviewDecision(BaseModel):
     application_ids: list[int]
-    decision: Literal["ready", "skip", "draft"]  # draft: a ready one goes back to review
+    # draft: a ready one goes back to New; rescue: one that is not a match gets a CV anyway
+    decision: Literal["ready", "skip", "draft", "rescue"]
 
 
 class BoardCard(BaseModel):
@@ -135,6 +143,7 @@ class BoardCard(BaseModel):
     location: str | None = None
     days: int | None = None  # since it was sent
     last_note: str | None = None
+    moves: list[str] = Field(default_factory=list)  # lanes it may go to
 
 
 class BoardLane(BaseModel):
@@ -175,6 +184,7 @@ class Decision(BaseModel):
     kind: Literal["send", "manual", "signin"]
     summary: str = ""
     fields: dict[str, str] = Field(default_factory=dict)
+    sources: dict[str, str] = Field(default_factory=dict)  # by question, as in GivenAnswer
     has_screenshot: bool = False
     question: str = ""
 
@@ -333,7 +343,7 @@ class Added(BaseModel):
     created: bool
     title: str
     company: str
-    note: str = ""  # a job already known: where it stands, e.g. "gated out, score 38; applies via ashby"
+    note: str = ""  # a job already known: where it stands, e.g. "not a match, score 38; applies via ashby"
 
 
 class Account(BaseModel):

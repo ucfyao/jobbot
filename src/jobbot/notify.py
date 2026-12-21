@@ -19,6 +19,7 @@ from pathlib import Path
 
 from jobbot.db import repo
 from jobbot.domain.models import Status
+from jobbot.domain.state import WORDS
 from jobbot.pipeline.track import FollowUp
 from jobbot.settings import Settings
 
@@ -26,10 +27,9 @@ log = logging.getLogger(__name__)
 
 # What waits, and how to act on it from the CLI.
 WAITING = (
-    (Status.DRAFTED, "to review", "jobbot review"),
-    (Status.READY, "ready to apply", "jobbot apply"),
-    (Status.NEEDS_MANUAL, "need you", "listed below"),
-    (Status.BLOCKED, "blocked", "captcha, sign-in or a broken page"),
+    ((Status.DRAFTED,), "new", "jobbot review"),
+    ((Status.READY,), "applying", "jobbot apply"),
+    ((Status.NEEDS_MANUAL, Status.BLOCKED), "your turn", "listed below"),
 )
 
 
@@ -61,25 +61,25 @@ def brief(
         out += [f"**Stopped early:** {stopped}", ""]
     out += ["## Waiting for you"]
     short = []
-    for status, label, hint in WAITING:
-        if counts.get(status):
-            out.append(f"- {counts[status]} {label} ({hint})")
-            short.append(f"{counts[status]} {label}")
+    for statuses, label, hint in WAITING:
+        if count := sum(counts.get(status, 0) for status in statuses):
+            out.append(f"- {count} {label} ({hint})")
+            short.append(f"{count} {label}")
     if not short:
         out.append("- nothing")
     manual = repo.list_applications(conn, [Status.NEEDS_MANUAL, Status.BLOCKED], limit=50)
     if manual:
-        out += ["", "## Needs you"]
+        out += ["", "## Your turn"]
         for app in manual:
             job = repo.get_job(conn, app.job_id)
             if job:
-                note = _last_note(conn, app.id)
+                note = _last_note(conn, app.id) or WORDS[app.status]
                 link = job.apply_url or job.url
-                out.append(f"- {app.id} {job.company} — {job.title}: {note or app.status} {link}".rstrip())
+                out.append(f"- {app.id} {job.company} — {job.title}: {note} {link}".rstrip())
     if follow_ups:
-        out += ["", "## Follow up (no answer yet)"]
+        out += ["", "## Follow up (no reply yet)"]
         out += [
-            f"- {item.application_id} {item.company} — {item.title}: sent {item.days} days ago"
+            f"- {item.application_id} {item.company} — {item.title}: applied {item.days} days ago"
             for item in follow_ups
         ]
         short.append(f"{len(follow_ups)} to follow up")

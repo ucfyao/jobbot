@@ -19,14 +19,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
 from jobbot.domain.models import GhostRisk, Status
-from jobbot.pipeline.track import ANSWERED, INTERVIEWED, band
+from jobbot.domain.state import ANSWERED
+from jobbot.pipeline.track import INTERVIEWED, band
 
 STEPS: list[tuple[str, str]] = [
     ("found", "Found"),
-    ("passed", "Passed the gate"),
-    ("drafted", "CV drafted"),
-    ("approved", "You approved"),
-    ("sent", "Sent"),
+    ("passed", "A match"),
+    ("drafted", "CV made"),
+    ("approved", "You chose to apply"),
+    ("sent", "Applied"),
     ("answered", "Answered"),
     ("interview", "Interview"),
     ("offer", "Offer"),
@@ -178,24 +179,21 @@ def _why(app: _App, step: str) -> tuple[str, bool]:
         return "skipped", False
     if step == "passed":
         if s == Status.GATED_OUT:
-            return (
-                "high ghost risk" if app.ghost_risk == GhostRisk.HIGH else "score below the threshold"
-            ), False
+            return ("high ghost risk" if app.ghost_risk == GhostRisk.HIGH else "score too low"), False
         return "not scored yet", True
     if step == "drafted":
-        return "waiting to be drafted", True
+        return "waiting for a CV", True
     if step == "approved":
-        return "waiting for your review", True
+        return "new, waiting for you", True
     if step == "sent":
         if s in (Status.NEEDS_MANUAL, Status.BLOCKED):
-            label = "needs you" if s == Status.NEEDS_MANUAL else "blocked"
-            return (f"{label}: {app.apply_reason}" if app.apply_reason else label), False
-        return "ready, not sent yet", True
+            return (f"your turn: {app.apply_reason}" if app.apply_reason else "your turn"), True
+        return "applying, not sent yet", True
     if s == Status.GHOSTED:
-        return "ghosted", False
+        return "no reply", False
     if s == Status.REJECTED:
         return "rejected", False
-    return {"answered": "no answer yet", "interview": "replied, no interview yet"}.get(
+    return {"answered": "no reply yet", "interview": "replied, no interview yet"}.get(
         step, "in interviews"
     ), True
 

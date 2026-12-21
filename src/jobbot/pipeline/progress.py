@@ -37,6 +37,9 @@ class Event:
     at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
+# The person changed an application while a stage worked on it: theirs counts.
+MOVED_ON = "you moved it on meanwhile"
+
 Reporter = Callable[[Event], None]
 _reporters: ContextVar[tuple[Reporter, ...]] = ContextVar("jobbot_progress", default=())
 

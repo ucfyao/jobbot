@@ -8,8 +8,8 @@ import { formatTime, sentence } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const RESULT: Record<string, string> = {
-  dry_run: 'Dry run: filled, not sent',
-  declined: 'Filled, you chose not to send',
+  dry_run: 'Filled in, not sent',
+  declined: 'Filled in, you chose not to send',
   submitted: 'Sent',
   unconfirmed: 'Sent, no confirmation seen',
 }
@@ -27,7 +27,6 @@ export function FormShot({ applicationId, item }: { applicationId: number; item:
 
 /** What the last go at the application form put in it, the answers that need the person first. Earlier goes are in the history. */
 export function ApplyTry({ item }: { item: Try }) {
-  const { check, key, rest } = sortAnswers(item)
   const failed = item.result === 'failed'
   // The applier starts its notes with the job ("Acme — Engineer: "), which the page says already.
   const notes = failed ? shortError(item.notes) : item.notes.replace(/^[^\n]{1,200}? — [^\n]{1,200}?: /, '')
@@ -37,9 +36,20 @@ export function ApplyTry({ item }: { item: Try }) {
         <span className="font-medium text-foreground">{RESULT[item.result] ?? sentence(item.result)}</span>
         {item.created_at && ` · ${formatTime(item.created_at)}`}
       </p>
+      <AnswerGroups answers={item.answers} heading={SENT.includes(item.result) ? 'Not from your files' : 'Written by jobbot, not from your files'} />
+      {notes && <p className="max-w-3xl text-sm whitespace-pre-line text-muted-foreground">{notes}</p>}
+    </div>
+  )
+}
+
+/** Answers by how much they need the person: written by jobbot, then the ones that decide, then the rest folded. */
+export function AnswerGroups({ answers, heading }: { answers: GivenAnswer[]; heading: string }) {
+  const { check, key, rest } = sortAnswers({ answers })
+  return (
+    <>
       {check.length > 0 && (
         <div className="space-y-2">
-          <h4 className="text-sm font-medium">{SENT.includes(item.result) ? 'Not from your files' : 'Check these: they are not from your files'}</h4>
+          <h4 className="text-sm font-medium">{heading}</h4>
           <Answers answers={check} />
         </div>
       )}
@@ -49,13 +59,12 @@ export function ApplyTry({ item }: { item: Try }) {
           <Answers answers={key} />
         </div>
       )}
-      {notes && <p className="max-w-3xl text-sm whitespace-pre-line text-muted-foreground">{notes}</p>}
       {rest.length > 0 && (
         <Fold title={`${rest.length} ${check.length + key.length > 0 ? 'other ' : ''}answer${rest.length === 1 ? '' : 's'}`}>
           <Answers answers={rest} />
         </Fold>
       )}
-    </div>
+    </>
   )
 }
 

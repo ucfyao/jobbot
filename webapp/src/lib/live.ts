@@ -26,7 +26,7 @@ export function liveRows(task: TaskState | null): Map<number, LiveRow> {
 export function liveText({ event, busy }: LiveRow): string {
   if (busy) return DOING[event.stage] ?? 'working'
   if (event.result === 'error') return 'failed'
-  if (event.result === 'skip') return event.stage === 'score' ? 'left out' : 'skipped'
+  if (event.result === 'skip') return event.stage === 'score' ? 'not a match' : 'skipped'
   if (event.stage === 'apply') {
     if (event.text.startsWith('submitted')) return 'sent'
     if (event.result === 'warn') return 'check the log'

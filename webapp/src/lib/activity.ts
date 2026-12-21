@@ -1,5 +1,5 @@
 import type { Event, JobDetail } from '@/api/types'
-import { sentence } from '@/lib/format'
+import { sentence, statusText } from '@/lib/format'
 
 export type ActivityKind = 'found' | 'scored' | 'out' | 'written' | 'ready' | 'form' | 'problem' | 'sent' | 'news' | 'good' | 'moved'
 
@@ -20,12 +20,15 @@ export function shortError(text: string): string {
 }
 
 /** Without what was taken back: an undo and the move it undoes say nothing together. */
-function withoutUndone(events: Event[]): Event[] {
+export function withoutUndone(events: Event[]): Event[] {
   const kept: Event[] = []
   for (const event of events) {
     const last = kept.at(-1)
     const undoes = /\bundone\b/.test(event.note) && last && last.from_status === event.to_status && last.to_status === event.from_status
-    if (undoes) kept.pop()
+    // Sent by hand is two moves, taken back in one.
+    const both = /\bundone\b/.test(event.note) && last?.to_status === event.from_status && kept.at(-2)?.note === 'taken over by you' && kept.at(-2)?.from_status === event.to_status
+    if (both) kept.splice(-2)
+    else if (undoes) kept.pop()
     else kept.push(event)
   }
   return kept
@@ -45,7 +48,7 @@ function formLine(path: Event[]): Line {
     case 'blocked':
       return { kind: 'problem', text: 'Could not get through the form', detail }
     case 'needs_manual':
-      return { kind: 'problem', text: filled ? 'Sent, but no confirmation seen' : 'The form needs you', detail }
+      return { kind: 'problem', text: filled ? 'Sent, but no confirmation seen' : 'jobbot could not finish the form', detail }
     case 'skipped':
       return { kind: 'out', text: 'Skipped while filling the form', detail }
     default:
@@ -68,15 +71,15 @@ function line(event: Event): Line {
     case 'discovered':
       return { kind: 'found', text: note ? sentence(note).replace(/ on (\w)/, (_, first: string) => ` on ${first.toUpperCase()}`) : 'Found' }
     case 'scored':
-      return from === 'discovered' ? { kind: 'scored', text: sentence(note.replace(/^score /, 'scored ')) || 'Scored' } : { kind: 'moved', text: you ? 'You brought it back' : 'Brought back', detail }
+      return from === 'discovered' ? { kind: 'scored', text: sentence(note.replace(/^score /, 'scored ')) || 'Scored' } : { kind: 'moved', text: you ? 'You chose to apply anyway' : 'Brought back', detail }
     case 'gated_out':
-      return { kind: 'out', text: 'Left out', detail }
+      return { kind: 'out', text: 'Not a match', detail }
     case 'drafted':
       return from === 'ready' && !note ? { kind: 'moved', text: 'You sent it back to review' } : draftLine(note)
     case 'ready':
-      return { kind: 'ready', text: you ? 'You marked it ready' : 'Marked ready', detail }
+      return { kind: 'ready', text: you ? 'You chose to apply' : 'Approved to send', detail }
     case 'submitted':
-      return { kind: 'sent', text: you ? 'You recorded it as sent' : 'Application sent', detail }
+      return { kind: 'sent', text: you ? 'You applied' : 'Application sent', detail }
     case 'replied':
       return { kind: 'news', text: 'They replied', detail }
     case 'interview':
@@ -86,11 +89,11 @@ function line(event: Event): Line {
     case 'rejected':
       return { kind: 'out', text: 'Rejected', detail }
     case 'ghosted':
-      return { kind: 'out', text: note ? sentence(note) : 'No answer' }
+      return { kind: 'out', text: note ? sentence(note) : 'No reply' }
     case 'skipped':
       return { kind: 'out', text: you ? 'You skipped it' : 'Skipped', detail }
     default:
-      return { kind: 'moved', text: sentence(to), detail }
+      return { kind: 'moved', text: statusText(to), detail }
   }
 }
 
@@ -120,7 +123,7 @@ export function activity(job: JobDetail): Activity[] {
       said = formLine(path)
     } else if (first.to_status === 'scored' && next?.to_status === 'gated_out') {
       i++
-      said = { kind: 'out', text: `${line(first).text}, left out`, detail: next.note }
+      said = { kind: 'out', text: `${line(first).text}, not a match`, detail: next.note }
     } else if (first.note === 'taken over by you' && next?.to_status === 'submitted') {
       continue // the next line says it
     } else {

@@ -122,7 +122,7 @@ def test_adding_a_known_job_by_hand_fills_what_it_lacked(conn: sqlite3.Connectio
     job, created = repo.add_discovered(conn, ashby, ats=Ats.ASHBY)
     assert not created and job.id == first.id
     assert job.apply_url == ashby.apply_url and job.ats == Ats.ASHBY and job.description == ashby.description
-    assert repo.known_job_note(conn, job) == "discovered; applies via ashby"
+    assert repo.known_job_note(conn, job) == "getting ready; applies via ashby"
     # what the job has is never replaced
     later = raw_job.model_copy(
         update={"source": "manual", "source_id": "9", "apply_url": "https://x.example", "description": "x"}
@@ -151,7 +151,7 @@ def test_a_known_job_says_where_it_stands(conn: sqlite3.Connection, raw_job: Raw
     repo.add_evaluation(conn, evaluation)
     repo.transition(conn, app.id, Status.SCORED, actor=Actor.SYSTEM)
     repo.transition(conn, app.id, Status.GATED_OUT, actor=Actor.SYSTEM)
-    assert repo.known_job_note(conn, job) == "gated out, score 38"
+    assert repo.known_job_note(conn, job) == "not a match, score 38"
 
 
 def test_seeing_a_source_again_only_refreshes_it(conn: sqlite3.Connection, raw_job: RawJob) -> None:

@@ -53,5 +53,6 @@ def undo(conn: sqlite3.Connection, mail_id: int) -> None:
     row = _get(conn, mail_id)
     if row["state"] != "changed" or row["event_id"] is None:
         raise ValueError("this email changed nothing")
-    repo.undo_event(conn, row["event_id"], note=f"undone: email {row['subject']}"[:300])
+    note = f"undone: email {row['subject']}"[:300]
+    repo.undo(conn, row["application_id"], event_id=row["event_id"], note=note)
     conn.execute("UPDATE mail_messages SET state = 'pending', event_id = NULL WHERE id = ?", (mail_id,))

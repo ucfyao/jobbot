@@ -38,7 +38,7 @@ export const STATUSES: Status[] = [
 ]
 
 export type Outcome = 'submitted' | 'replied' | 'interview' | 'rejected' | 'offer'
-export type Sort = 'updated' | 'discovered' | 'score' | 'company'
+export type Sort = 'updated' | 'discovered' | 'score' | 'company' | 'progress'
 
 export interface JobSummary {
   application_id: number
@@ -59,6 +59,12 @@ export interface JobSummary {
   updated_at: string
   waiting_for: string[] // stages that would take it now
   last_note: string | null // the newest thing the person wrote about it
+  salary: string | null
+  posted_at: string | null
+  reasons: string[] // of the score
+  submitted_at: string | null
+  stage: string | null // the interview round
+  moves: Status[] // where the person may move it now: the server's rules
 }
 
 export interface JobPage {
@@ -78,6 +84,7 @@ export interface BoardCard {
   location: string | null
   days: number | null // since it was sent
   last_note: string | null
+  moves: Lane[] // lanes it may go to
 }
 
 export interface InterviewBoard {
@@ -132,15 +139,15 @@ export interface JobDetail extends JobSummary {
   brief?: Brief | null
   description: string
   enriched: boolean // jobbot has tried to read the posting
-  salary: string | null
-  reasons: string[]
   master: string
   has_cv: boolean
   has_cover: boolean
   cover_text: string | null
   cv_text: string | null // what the CV PDF is printed from
   outcome: string | null
-  stage: string | null // the interview round
+  undo: Status | null // where taking back its latest change leads, when it can be taken back
+  can_edit: boolean // its CV and letter
+  can_redraft: boolean
   events: Event[]
   notes: Note[] // newest first
   masters: string[] // master CVs a redraft can start from
@@ -155,7 +162,7 @@ export interface Overview {
   waiting: Record<string, number> // applications waiting for each stage
 }
 
-export type ReviewDecision = 'ready' | 'skip' | 'draft' // draft: a ready one goes back to review
+export type ReviewDecision = 'ready' | 'skip' | 'draft' | 'rescue' // draft: a ready one goes back to New; rescue: a CV for one that is not a match
 
 export interface Moved {
   application_id: number
@@ -168,6 +175,7 @@ export interface Decision {
   kind: 'send' | 'manual' | 'signin'
   summary: string
   fields: Record<string, string>
+  sources: Record<string, string> // by question, as in GivenAnswer
   has_screenshot: boolean
   question: string
 }
