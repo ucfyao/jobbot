@@ -52,8 +52,9 @@ def setup_view(settings: Settings, config: ConfigDir, conn: sqlite3.Connection) 
     else:
         items.append(SetupItem(id="masters", done=True))
 
-    queries = settings.search.queries
-    items.append(SetupItem(id="searches", done=bool(queries), detail="" if queries else "no search terms"))
+    searching = bool(settings.search.active)
+    none = "every search is off" if settings.search.queries else "no search terms"
+    items.append(SetupItem(id="searches", done=searching, detail="" if searching else none))
 
     jobs = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
     items.append(SetupItem(id="first_run", done=jobs > 0, detail="" if jobs else "no jobs found yet"))

@@ -13,6 +13,7 @@ Each task is recorded as a run (db/run_log.py): its log is what `/api/task` show
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import logging
 import sqlite3
@@ -58,6 +59,9 @@ class Task:
         self._lock = threading.Lock()
         self._ids = itertools.count(1)
         self._waiting: dict[int, tuple[Decision, Future[str], Path | None]] = {}
+        self._main: asyncio.Task[None] | None = None  # the work, once its loop runs
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._held = False  # an application is being sent: a stop waits
 
     def say(self, line: str, result: progress.Result = "info") -> None:
         """A line for the person, kept in the run's log."""
@@ -84,6 +88,41 @@ class Task:
         waiting[1].set_result(value)
         return True
 
+    async def main(self, work: Work) -> None:
+        """The work, as something `stop` can cancel."""
+        with self._lock:
+            self._main, self._loop = asyncio.current_task(), asyncio.get_running_loop()
+            stopped = self.state.stopping
+        if stopped:  # before it began
+            raise asyncio.CancelledError
+        await work(self)
+
+    def stop(self) -> bool:
+        """End the work where it is; False when it has ended already. Asking twice changes nothing."""
+        with self._lock:
+            if not self.state.running:
+                return False
+            loop = None if self.state.stopping else self._loop
+            self.state.stopping = True
+        if loop is not None:
+            with contextlib.suppress(RuntimeError):  # the loop closed: the work has just ended
+                loop.call_soon_threadsafe(self._cancel)
+        return True
+
+    def _cancel(self) -> None:
+        with self._lock:
+            held, main = self._held, self._main
+        if not held and main is not None:
+            main.cancel()
+
+    def hold(self, on: bool) -> bool:
+        """Keep a stop waiting while an application is sent; returns whether one is wanted."""
+        with self._lock:
+            if on and self.state.stopping:
+                return True
+            self._held = on
+            return self.state.stopping
+
     def screenshot(self, decision_id: int) -> Path | None:
         with self._lock:
             waiting = self._waiting.get(decision_id)
@@ -102,9 +141,11 @@ class Task:
             state.current = _event(current) if current else None
         return state
 
-    def finish(self, error: str | None = None) -> None:
+    def finish(self, error: str | None = None, *, stopped: bool = False) -> None:
         if self.log is not None:
-            self.log.finish(error=error)  # stored first: /api/runs must not see a finished task as running
+            self.log.finish(
+                error=error, stopped=stopped
+            )  # stored first: /api/runs must not see a finished task as running
         with self._lock:
             self.state.running = False
             self.state.error = error
@@ -140,7 +181,9 @@ class Tasks:
     def _run(task: Task, work: Work, conn: sqlite3.Connection | None) -> None:
         try:
             with progress.reporting(*([task.log] if task.log else [])):
-                asyncio.run(work(task))
+                asyncio.run(task.main(work))
+        except asyncio.CancelledError:
+            task.finish(stopped=True)
         except Exception as error:  # noqa: BLE001 - shown on the dashboard, the server keeps going
             log.exception("%s failed", task.state.label)
             task.finish(f"{type(error).__name__}: {error}")

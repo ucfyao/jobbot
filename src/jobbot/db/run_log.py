@@ -166,11 +166,20 @@ class RunLog:
             log.warning("run %s: could not keep its stages: %s", self.run_id, error)
 
     def finish(
-        self, *, error: str | None = None, summary: str | None = None, now: datetime | None = None
+        self,
+        *,
+        error: str | None = None,
+        summary: str | None = None,
+        stopped: bool = False,
+        now: datetime | None = None,
     ) -> None:
         with self._lock:
             self.current = None
-            outcome = "error" if error or self._failed else "stopped" if self._stopped else "ok"
+            if stopped:  # by the person: what was done until then
+                done = [f"{s.stage} {s.done}" for s in self._stages.values() if s.done]
+                summary = "Stopped by you" + (f" after {', '.join(done)}" if done else "")
+            halted = stopped or self._stopped
+            outcome = "error" if error or self._failed else "stopped" if halted else "ok"
             last = next((e for e in reversed(self.events) if e.kind != "start" and e is not self._cap), None)
             fallback = f"done: {self._last_end}" if self._last_end is not None else last.text if last else ""
             text = summary or self.summary or fallback

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -84,9 +85,10 @@ async def enrich(
     render: Render | None = None,
     llm: LLM | None = None,
     limit: int | None = None,
+    only: Collection[int] | None = None,
 ) -> EnrichReport:
     report = EnrichReport()
-    apps = repo.pending(conn, repo.Stage.ENRICH, limit=limit)
+    apps = repo.pending(conn, repo.Stage.ENRICH, limit=limit, only=only)
     progress.expect("enrich", len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)

@@ -9,7 +9,8 @@ Routes (all under /api):
   POST /applications/{id}/outcome           -> Moved            body: OutcomeChange
   GET  /task                                -> TaskState | null  (the one background run, with its decisions)
   POST /runs                                -> TaskState        body: RunRequest
-  POST /apply                               -> TaskState        body: ApplyRequest
+  POST /task/stop                           -> TaskState
+  PATCH /config/values                      -> ConfigSaved      body: ValueSave
   POST /decisions/{id}                      -> TaskState        body: DecisionAnswer
   GET  /decisions/{id}/screenshot           -> the PNG
   GET  /stats?days=                         -> StatsView
@@ -44,6 +45,7 @@ class JobSummary(BaseModel):
     closed: bool = False
     discovered_at: datetime
     updated_at: datetime
+    waiting_for: list[str] = Field(default_factory=list)  # stages that would take it now
 
 
 class JobPage(BaseModel):
@@ -95,6 +97,7 @@ class Overview(BaseModel):
     calls_today: dict[str, int]
     caps: dict[str, int]
     limit_hit: bool
+    waiting: dict[str, int]  # applications waiting for each stage
 
 
 class CvSave(BaseModel):
@@ -159,13 +162,9 @@ class Moved(BaseModel):
 
 
 class RunRequest(BaseModel):
-    stages: list[str] = Field(default_factory=list)  # empty: the default stages
-
-
-class ApplyRequest(BaseModel):
-    dry_run: bool = True
-    limit: int = Field(default=5, ge=1, le=50)
-    application_id: int | None = None  # only this one
+    stages: list[str] = Field(default_factory=list)  # empty: the default stages; `apply` may be one
+    application_ids: list[int] | None = Field(default=None, min_length=1)  # only these
+    dry_run: bool = True  # for `apply`: fill the forms, send nothing
 
 
 class Decision(BaseModel):
@@ -224,6 +223,7 @@ class TaskState(BaseModel):
     kind: Literal["run", "apply", "login", "mail"]
     label: str
     running: bool
+    stopping: bool = False  # a stop was asked for; it ends as soon as it can
     error: str | None = None
     decisions: list[Decision] = Field(default_factory=list)
     started_at: datetime
@@ -302,11 +302,11 @@ class ConfigSave(BaseModel):
     text: str
 
 
-class SectionSave(BaseModel):
-    """The changed sections of one form file, saved together in one write."""
+class ValueSave(BaseModel):
+    """The values a form changed ("gate.match_threshold": 73), saved together in one write."""
 
     name: Literal["settings.yaml", "employers.yaml", "sites.yaml", "profile.yaml"]
-    sections: dict[str, Any] = Field(min_length=1)
+    values: dict[str, Any] = Field(min_length=1)
 
 
 class ConfigSaved(BaseModel):

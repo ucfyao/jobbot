@@ -33,7 +33,6 @@ from jobbot.server.contracts import (
     Account,
     Added,
     AddJob,
-    ApplyRequest,
     ApplyTry,
     Board,
     BoardCard,
@@ -69,10 +68,10 @@ from jobbot.server.contracts import (
     RunSummary,
     ScheduleRequest,
     ScheduleView,
-    SectionSave,
     SetupView,
     StatsView,
     TaskState,
+    ValueSave,
 )
 from jobbot.server.tasks import Busy, Task, Tasks
 from jobbot.settings import ConfigError, Settings, load_settings
@@ -84,9 +83,10 @@ SORTS = {
     "company": "j.company COLLATE NOCASE, j.title COLLATE NOCASE",
 }
 
-_LIST_SQL = """
+_LIST_SQL = f"""
 SELECT a.id AS application_id, a.status, a.risk_flags_json, a.updated_at, a.cv_path, a.cover_path,
-       a.outcome, a.stage, j.*, e.score, e.ghost_risk, e.reasons_json, e.master
+       a.outcome, a.stage, j.*, e.score, e.ghost_risk, e.reasons_json, e.master,
+       {repo.WAITING_COLUMNS}
 FROM applications a
 JOIN jobs j ON j.id = a.job_id
 LEFT JOIN evaluations e ON e.id = (SELECT MAX(id) FROM evaluations WHERE job_id = j.id)
@@ -129,11 +129,13 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         with db() as conn:
             counts = repo.count_by_status(conn)
             calls = repo.calls_by_stage(conn, date.today().isoformat())
+            waiting = {stage.value: repo.count_pending(conn, stage) for stage in repo.Stage}
         return Overview(
             by_status={str(s): n for s, n in counts.items()},
             calls_today={stage: n for stage, (n, _) in calls.items()},
             caps=settings.quota.daily_calls,
             limit_hit=any(hit for _, hit in calls.values()),
+            waiting=waiting,
         )
 
     @api.get("/api/jobs")
@@ -361,7 +363,12 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                 except (InvalidTransition, KeyError) as error:
                     moved.append(Moved(application_id=app_id, error=str(error)))
             letters = repo.count_pending(conn, repo.Stage.COVER)
-        if target == Status.READY and letters and any(m.status for m in moved):
+        if (
+            settings.draft.cover_on_ready
+            and target == Status.READY
+            and letters
+            and any(m.status for m in moved)
+        ):
             # Ready applications get their cover letter now, as `jobbot review --ready` does.
             with contextlib.suppress(Busy):  # if a run is going, the next `cover` stage writes them
                 tasks.start("run", "cover letters", _stages_work(settings, ["cover"]))
@@ -454,71 +461,32 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
     @api.post("/api/runs")
     def start_run(body: RunRequest) -> TaskState:
-        from jobbot.pipeline.runner import UnknownStage, resolve
+        from jobbot.pipeline.runner import DASHBOARD_ORDER, UnknownStage, resolve
 
         try:
-            names = resolve(body.stages or None)
+            names = resolve(body.stages or None, DASHBOARD_ORDER)
         except UnknownStage as error:
             raise HTTPException(422, str(error)) from error
-        _ready(config)
-        return _start(tasks, "run", "run " + " ".join(names), _stages_work(settings, names, brief=True))
-
-    @api.post("/api/apply")
-    def start_apply(body: ApplyRequest) -> TaskState:
-        from jobbot.facts.profile import load_material
-
-        if body.application_id is not None:
+        ids = body.application_ids
+        if ids is not None:
+            if whole := [name for name in names if name in ("discover", "approve", "track")]:
+                raise HTTPException(422, f"{', '.join(whole)} does not take chosen applications")
             with db() as conn:
-                if not repo.pending(conn, repo.Stage.APPLY, only=body.application_id):
-                    raise HTTPException(409, "it is not ready to apply, or its posting is closed")
+                if not any(repo.pending(conn, repo.Stage(name), only=ids) for name in names):
+                    raise HTTPException(409, "it does not wait for this step, or its posting is closed")
         _ready(config)
-        try:
-            material = load_material()
-        except ConfigError as error:
-            raise HTTPException(422, str(error)) from error
+        dry = body.dry_run and "apply" in names
+        applying = names == ["apply"]
+        label = ("" if applying else "run ") + " ".join(names) + (" (dry run)" if dry else "")
+        work = _stages_work(settings, names, brief=True, only=ids, dry_run=body.dry_run)
+        return _start(tasks, "apply" if applying else "run", label, work)
 
-        async def work(task: Task) -> None:
-            from jobbot.apply.session import apply_ready
-
-            async def approve(filled: Filled) -> bool:
-                if body.dry_run:  # nothing is sent in a dry run: no need to ask
-                    return False
-                decision = Decision(id=0, kind="send", summary=filled.summary, fields=filled.fields)
-                return await task.ask(decision, filled.screenshot) == "send"
-
-            async def manual(question: str) -> Literal["continue", "later", "skip"]:
-                answer = await task.ask(Decision(id=0, kind="manual", question=question))
-                return answer if answer in ("continue", "skip") else "later"  # type: ignore[return-value]
-
-            from jobbot.notify import report_run
-
-            conn = connect(settings.data.db, migrate=False)
-            try:
-                report = await apply_ready(
-                    settings,
-                    conn,
-                    material,
-                    approve=approve,
-                    manual=manual,
-                    dry_run=body.dry_run,
-                    limit=body.limit,
-                    only=body.application_id,
-                    warn=task.say,
-                )
-                if task.log is not None:
-                    task.log.summary = report.summary(body.dry_run)
-                if report.stopped:
-                    task.say(f"stopped early: {report.stopped}", "warn")
-                _, problems = report_run(
-                    conn, settings, report.brief_lines(body.dry_run), stopped=report.stopped
-                )
-                for problem in problems:
-                    task.say(problem, "warn")
-            finally:
-                conn.close()
-
-        label = "apply (dry run)" if body.dry_run else "apply"
-        return _start(tasks, "apply", label, work)
+    @api.post("/api/task/stop")
+    def stop_task() -> TaskState:
+        current = tasks.current
+        if current is None or not current.stop():
+            raise HTTPException(409, "nothing is running")
+        return current.snapshot()
 
     # ── Adding a job ─────────────────────────────────────────────────────────
 
@@ -760,12 +728,12 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise _invalid(error) from error
         return _saved(config, body.name)
 
-    @api.put("/api/config/sections")
-    def save_config_sections(body: SectionSave) -> ConfigSaved:
+    @api.patch("/api/config/values")
+    def save_config_values(body: ValueSave) -> ConfigSaved:
         try:
-            config.update_sections(body.name, body.sections)
+            config.update_values(body.name, body.values)
         except KeyError as error:
-            raise HTTPException(404, f"{body.name} has no form section {error.args[0]}") from error
+            raise HTTPException(404, f"{body.name} has no form value {error.args[0]}") from error
         except Invalid as error:
             raise _invalid(error) from error
         return _saved(config, body.name)
@@ -889,26 +857,73 @@ def _start(tasks: Tasks, kind: str, label: str, work) -> TaskState:  # noqa: ANN
         raise HTTPException(409, str(error)) from error
 
 
-def _stages_work(settings: Settings, names: list[str], *, brief: bool = False):  # noqa: ANN202
+def _stages_work(  # noqa: ANN202
+    settings: Settings,
+    names: list[str],
+    *,
+    brief: bool = False,
+    only: list[int] | None = None,
+    dry_run: bool = True,
+):
     async def work(task: Task) -> None:
         from jobbot.pipeline.runner import brief_after, build_stages, run
 
         settings.data.ensure()
         conn = connect(settings.data.db, migrate=False)
         try:
-            report = await run(names, build_stages(settings, conn))
+            stages = build_stages(settings, conn, only)
+            stages["apply"] = _apply_stage(settings, conn, task, only, dry_run)
+            report = await run(names, stages)
             if brief:
                 summary, problems = brief_after(conn, settings, report)
                 for problem in problems:
                     task.say(problem, "warn")
                 if task.log is not None:
-                    task.log.summary = summary
+                    task.log.summary = report.stages[0].summary if names == ["apply"] else summary
             elif report.stopped:
                 task.say(f"stopped early: {report.stopped}", "warn")
         finally:
             conn.close()
 
     return work
+
+
+def _apply_stage(  # noqa: ANN202
+    settings: Settings, conn: sqlite3.Connection, task: Task, only: list[int] | None, dry_run: bool
+):
+    """`apply` as a stage of a dashboard run: every send, and every question only the person can answer,
+    waits for them in the dashboard."""
+    from jobbot.pipeline.runner import StageResult
+
+    async def approve(filled: Filled) -> bool:
+        if dry_run:  # nothing is sent in a dry run: no need to ask
+            return False
+        decision = Decision(id=0, kind="send", summary=filled.summary, fields=filled.fields)
+        return await task.ask(decision, filled.screenshot) == "send"
+
+    async def manual(question: str) -> Literal["continue", "later", "skip"]:
+        answer = await task.ask(Decision(id=0, kind="manual", question=question))
+        return answer if answer in ("continue", "skip") else "later"  # type: ignore[return-value]
+
+    async def stage() -> StageResult:
+        from jobbot.apply.session import apply_ready
+        from jobbot.facts.profile import load_material
+
+        got = await apply_ready(
+            settings,
+            conn,
+            load_material(),
+            approve=approve,
+            manual=manual,
+            dry_run=dry_run,
+            limit=settings.submit.max_per_run if only is None else None,
+            only=only,
+            warn=lambda text: progress.item("apply", "warn", text),
+            hold=task.hold,
+        )
+        return StageResult("apply", got.summary(dry_run), stopped=got.stopped, data=got, details=got.lines)
+
+    return stage
 
 
 def _json(text: str | None) -> list[str]:
@@ -935,6 +950,7 @@ def _summary(row: sqlite3.Row) -> JobSummary:
         closed=row["closed_at"] is not None,
         discovered_at=row["discovered_at"],
         updated_at=row["updated_at"],
+        waiting_for=repo.waiting_for(row),
     )
 
 

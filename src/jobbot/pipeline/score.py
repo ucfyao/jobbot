@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from jobbot.db import repo
@@ -102,12 +103,18 @@ def gated(assessment: Assessment, gate: GateSettings) -> bool:
 
 
 async def score(
-    conn: sqlite3.Connection, llm: LLM, material: Material, gate: GateSettings, *, limit: int | None = None
+    conn: sqlite3.Connection,
+    llm: LLM,
+    material: Material,
+    gate: GateSettings,
+    *,
+    limit: int | None = None,
+    only: Collection[int] | None = None,
 ) -> ScoreReport:
     report = ScoreReport()
     version = prompts.load("score").version
     provider_name = llm.route(STAGE)[0].name
-    apps = repo.pending(conn, repo.Stage.SCORE, limit)
+    apps = repo.pending(conn, repo.Stage.SCORE, limit, only=only)
     progress.expect(STAGE, len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)

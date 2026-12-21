@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Literal
 
 from jobbot import paths
@@ -17,7 +17,7 @@ from jobbot.apply.base import Applier, Approve, finished_cover
 from jobbot.apply.router import Route
 from jobbot.domain.models import Application, Job
 from jobbot.facts.profile import Material
-from jobbot.pipeline.apply import ApplyReport
+from jobbot.pipeline.apply import ApplyReport, Hold
 from jobbot.settings import Settings
 
 Manual = Callable[[str], Awaitable[Literal["continue", "later", "skip"]]]
@@ -32,10 +32,14 @@ async def apply_ready(
     approve: Approve,
     manual: Manual,
     dry_run: bool = True,
-    limit: int = 20,
-    only: int | None = None,
+    limit: int | None = 20,
+    only: Collection[int] | None = None,
     warn: Callable[[str], None] = lambda _: None,
+    hold: Hold | None = None,
 ) -> ApplyReport:
+    """`hold` (see pipeline.apply.fill) is given by a run that has other stages and ends them itself."""
+    from functools import partial
+
     import httpx
 
     from jobbot.apply.agent import AgentApplier
@@ -47,7 +51,7 @@ async def apply_ready(
     from jobbot.db import repo
     from jobbot.llm.client import LLM
     from jobbot.mcp.plugins.loader import load_plugins
-    from jobbot.pipeline.apply import apply as run_apply
+    from jobbot.pipeline.apply import apply, fill
     from jobbot.sources.liveness import Liveness, liveness
 
     folder = paths.config_dir()
@@ -96,6 +100,7 @@ async def apply_ready(
         async def check(url: str) -> Liveness:
             return await liveness(url, client)
 
+        run_apply = apply if hold is None else partial(fill, hold=hold)
         return await run_apply(
             conn,
             appliers,

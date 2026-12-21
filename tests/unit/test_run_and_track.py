@@ -74,7 +74,9 @@ def status(conn: sqlite3.Connection, app_id: int) -> Status:
 def test_stages_run_in_pipeline_order() -> None:
     assert resolve(None) == ["discover", "enrich", "score", "draft", "track"]
     assert resolve(["draft", "discover"]) == ["discover", "draft"]
-    assert resolve(["all"]) == list(STAGE_ORDER)
+    # `all` never stands in for the person's review
+    assert resolve(["all"]) == ["discover", "enrich", "score", "draft", "cover", "track"]
+    assert resolve(["all", "approve"]) == list(STAGE_ORDER)
     with pytest.raises(UnknownStage, match="apply"):
         resolve(["apply"])
 

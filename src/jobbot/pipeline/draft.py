@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -197,13 +197,14 @@ async def draft(
     output: Path,
     *,
     render: PdfRenderer | None = None,
-    limit: int = 15,
+    limit: int | None = 15,
+    only: Collection[int] | None = None,
 ) -> DraftReport:
     """Tailor a CV for each scored job, write cv.txt / cv.pdf / tailor.json under output/<job id>/,
     and move the application to drafted."""
     to_pdf = render or render_pdf
     report = DraftReport()
-    apps = repo.pending(conn, repo.Stage.DRAFT, limit)
+    apps = repo.pending(conn, repo.Stage.DRAFT, limit, only=only)
     progress.expect("draft", len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)

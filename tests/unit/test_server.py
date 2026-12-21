@@ -15,7 +15,6 @@ from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, ApplyRun, Evaluation, GhostRisk, Platform, RawJob, Status
-from jobbot.pipeline import progress
 from jobbot.pipeline.apply import ApplyReport
 from jobbot.server import app as server
 from jobbot.settings import load_settings
@@ -376,7 +375,8 @@ def test_news_is_recorded(client: TestClient, db) -> None:  # noqa: ANN001
 
 
 def test_a_run_from_the_dashboard_is_kept_in_the_history(client: TestClient, tmp_path: Path) -> None:
-    assert client.post("/api/runs", json={"stages": ["apply"]}).status_code == 422
+    assert client.post("/api/runs", json={"stages": ["fly"]}).status_code == 422
+    assert client.post("/api/task/stop").status_code == 409
     assert client.get("/api/task").json() is None
     state = client.post("/api/runs", json={"stages": ["track"]}).json()
     assert state["label"] == "run track" and state["running"] and state["run_id"]
@@ -407,7 +407,7 @@ def test_every_send_waits_for_a_click(
     shot.write_bytes(b"\x89PNG fake")
     answers: list[object] = []
 
-    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, only, warn):  # noqa: ANN001, ANN202
+    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, only, warn, hold):  # noqa: ANN001, ANN202
         warn("LinkedIn jobs are waiting")
         answers.append(await manual("Visa sponsorship?"))
         answers.append(
@@ -416,12 +416,11 @@ def test_every_send_waits_for_a_click(
             )
         )
         answers.append(await approve(Filled(submit_selector="#send", summary="Beta")))
-        report = ApplyReport(submitted=1, filled=1, lines=["Acme: sent", "Beta: filled"])
-        progress.stage_end("apply", report.summary(False))  # the real apply() ends its stage itself
-        return report
+        assert limit == 5  # submit.max_per_run
+        return ApplyReport(submitted=1, filled=1, lines=["Acme: sent", "Beta: filled"])
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
-    client.post("/api/apply", json={"dry_run": False, "limit": 2})
+    client.post("/api/runs", json={"stages": ["apply"], "dry_run": False})
     assert client.post("/api/runs", json={"stages": ["track"]}).status_code == 409  # one task at a time
 
     task = settle(client, lambda t: t["decisions"])
@@ -444,7 +443,10 @@ def test_every_send_waits_for_a_click(
     assert answers == ["continue", True, False]
     assert task["label"] == "apply" and texts(task)[0] == "LinkedIn jobs are waiting"
     assert texts(task, "end")[-1].startswith("submitted 1, filled 1")
-    assert client.get("/api/runs").json()[0]["kind"] == "apply"
+    assert len(texts(task, "end")) == 1  # the stage ends once
+    [run] = client.get("/api/runs").json()
+    assert run["kind"] == "apply" and run["summary"].startswith("submitted 1")
+    assert "Acme: sent" in (tmp_path / "data" / "brief.md").read_text()
 
 
 def test_a_mail_read_that_fails_or_stops_says_so_in_its_outcome(
@@ -467,25 +469,98 @@ def test_a_mail_read_that_fails_or_stops_says_so_in_its_outcome(
 
 def test_a_dry_run_never_asks(client: TestClient, db, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN001
     answers: list[bool] = []
-    asked_for: list[int | None] = []
+    asked_for: list[list[int] | None] = []
 
-    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, only, warn):  # noqa: ANN001, ANN202
+    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, only, warn, hold):  # noqa: ANN001, ANN202
         answers.append(await approve(Filled(submit_selector="#send")))
         asked_for.append(only)
         return ApplyReport(filled=1)
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
-    client.post("/api/apply", json={})
+    client.post("/api/runs", json={"stages": ["apply"]})
     task = settle(client)
     assert answers == [False] and task["label"] == "apply (dry run)" and task["decisions"] == []
 
     # One application only, and only when it is ready.
     a = add(db, 1, 90)
-    assert client.post("/api/apply", json={"application_id": a}).status_code == 409
+    one = {"stages": ["apply"], "application_ids": [a]}
+    assert client.post("/api/runs", json=one).status_code == 409
     repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
-    assert client.post("/api/apply", json={"application_id": a}).status_code == 200
+    assert client.post("/api/runs", json=one).status_code == 200
     settle(client)
-    assert asked_for == [None, a]
+    assert asked_for == [None, [a]]
+
+
+def test_a_run_takes_only_the_chosen_applications(client: TestClient, db, config_dir: Path) -> None:  # noqa: ANN001
+    ids = [add(db, n, score) for n, score in ((1, 90), (2, 95), (3, 99))]
+    listed = client.get("/api/jobs").json()["items"]
+    assert {tuple(item["waiting_for"]) for item in listed} == {("approve",)}
+    assert client.get("/api/status").json()["waiting"]["approve"] == 3
+    chosen = {"stages": ["approve"], "application_ids": ids[:1]}
+    assert client.post("/api/runs", json=chosen).status_code == 422  # not a step for chosen ones
+    for app_id in ids:
+        repo.transition(db, app_id, Status.READY, actor=Actor.HUMAN)
+    waiting = client.get(f"/api/jobs/{ids[0]}").json()["waiting_for"]
+    assert waiting == ["cover", "apply"]
+
+
+def test_a_whole_run_approves_and_goes_on_to_apply(
+    client: TestClient,
+    db,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    good, low, flagged = add(db, 1, 90), add(db, 2, 70), add(db, 3, 95)
+    repo.update_application(db, flagged, risk_flags=["judge: stretch"])
+    order: list[str] = []
+
+    async def apply_ready(settings, conn, material, **options):  # noqa: ANN001, ANN003, ANN202
+        order.extend(str(app.id) for app in repo.pending(conn, repo.Stage.APPLY))
+        return ApplyReport(filled=1)
+
+    monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
+    client.post("/api/runs", json={"stages": ["track", "apply", "approve"]})
+    task = settle(client)
+    assert task["label"] == "run approve apply track (dry run)"
+    assert [s["stage"] for s in task["stages"]] == ["approve", "apply", "track"]
+    assert order == [str(good)]
+    assert texts(task)[:3] == ["90 → ready", "left for you: score 70, below 85", "left for you: 1 to check"]
+    assert {i: repo.get_application(db, i).status for i in (low, flagged)} == {  # type: ignore[union-attr]
+        low: Status.DRAFTED,
+        flagged: Status.DRAFTED,
+    }
+
+
+def test_a_run_waiting_for_the_person_can_be_stopped(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ended: list[str] = []
+
+    async def apply_ready(settings, conn, material, *, approve, **options):  # noqa: ANN001, ANN003, ANN202
+        try:
+            await approve(Filled(submit_selector="#send", summary="Acme"))
+        finally:
+            ended.append("browser closed")
+
+    monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
+    client.post("/api/runs", json={"stages": ["apply", "track"], "dry_run": False})
+    settle(client, lambda t: t["decisions"])
+    assert client.post("/api/task/stop").json()["stopping"]
+    client.post("/api/task/stop")  # asking twice changes nothing
+    task = settle(client)
+    assert ended == ["browser closed"] and task["decisions"] == [] and task["error"] is None
+    assert [s["stage"] for s in task["stages"]] == ["apply"]  # track did not run
+    [run] = client.get("/api/runs").json()
+    assert (run["outcome"], run["summary"]) == ("stopped", "Stopped by you")
+    client.post("/api/runs", json={"stages": ["track"]})  # and another can start
+    assert settle(client)["stopping"] is False
+
+
+def test_marking_ready_writes_no_letter_when_that_is_off(client: TestClient, db) -> None:  # noqa: ANN001
+    a = add(db, 1, 90)
+    body = {"name": "settings.yaml", "values": {"draft.cover_on_ready": False}}
+    assert client.patch("/api/config/values", json=body).status_code == 200
+    assert client.post("/api/review", json={"application_ids": [a], "decision": "ready"}).json()[0]["status"]
+    assert client.get("/api/task").json() is None
 
 
 def test_the_webapp_is_served_beside_the_api(client: TestClient) -> None:

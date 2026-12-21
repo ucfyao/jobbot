@@ -74,10 +74,10 @@ export const recordOutcome = (id: number, outcome: Outcome, note = '') =>
 export const getTask = () => request<TaskState | null>('/api/task')
 export const getRuns = (before?: number) => request<RunSummary[]>(before ? `/api/runs?before=${before}` : '/api/runs')
 export const getRun = (id: number) => request<RunDetail>(`/api/runs/${id}`)
-export const startRun = (stages: string[]) => post<TaskState>('/api/runs', { stages })
-/** Fill the forms of ready applications, or of just one. */
-export const startApply = (dryRun: boolean, limit: number, only: number | null = null) =>
-  post<TaskState>('/api/apply', { dry_run: dryRun, limit, application_id: only })
+/** Run some stages, on everything that waits for them or only on chosen applications. A dry run sends nothing. */
+export const startRun = (stages: string[], { ids = null, dryRun = true }: { ids?: number[] | null; dryRun?: boolean } = {}) =>
+  post<TaskState>('/api/runs', { stages, application_ids: ids, dry_run: dryRun })
+export const stopTask = () => post<TaskState>('/api/task/stop', {})
 export const answer = (id: number, value: Answer) => post<TaskState>(`/api/decisions/${id}`, { answer: value })
 export const screenshotUrl = (id: number) => `/api/decisions/${id}/screenshot`
 export const tryScreenshotUrl = (applicationId: number, runId: number) => `/api/applications/${applicationId}/tries/${runId}/screenshot`
@@ -87,8 +87,9 @@ export const getStats = (days: number | null) => request<StatsView>(days ? `/api
 export const getConfig = () => request<ConfigView>('/api/config')
 export const getConfigFile = (name: string) => request<ConfigText>(`/api/config/file?name=${encodeURIComponent(name)}`)
 export const saveConfigFile = (name: string, text: string) => post<ConfigSaved>('/api/config/file', { name, text }, 'PUT')
-export const saveConfigSections = (name: FormFile, sections: Record<string, unknown>) =>
-  post<ConfigSaved>('/api/config/sections', { name, sections }, 'PUT')
+/** Set single values by path ("gate.match_threshold"); null unsets one. The rest of the file stays as it is. */
+export const saveConfigValues = (name: FormFile, values: Record<string, unknown>) =>
+  post<ConfigSaved>('/api/config/values', { name, values }, 'PATCH')
 
 export const addJob = (job: AddJob) => post<Added>('/api/jobs', job)
 export const getAccounts = () => request<Account[]>('/api/accounts')

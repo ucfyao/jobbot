@@ -20,8 +20,8 @@ const ABOUT: Record<string, string> = {
   'answers.yaml': 'Fixed answers to application form questions, matched by keywords.',
   'preferences.md': 'What jobs you want, in your words. Scoring reads it.',
   'cover_template.md': 'Style guide for cover letters.',
-  'settings.yaml': 'Job search and Advanced, plus a few rarer keys (auto-send, data folder, notifications).',
-  'employers.yaml': 'The companies you follow, on the Job search page.',
+  'settings.yaml': 'What a run does, as set in Run, plus a few rarer keys (data folder, notifications).',
+  'employers.yaml': 'The companies you follow, as set in Run → Find jobs.',
   'sites.yaml': 'The sites to leave alone or apply to by hand.',
 }
 
