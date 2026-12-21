@@ -1,15 +1,15 @@
 import { ArrowLeftIcon } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, review, saveCv, saveDescription, startRun } from '@/api/client'
-import type { JobDetail, Lane, Outcome, SetupId } from '@/api/types'
+import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, restore, review, saveCover, saveCv, saveDescription, startApply, startRun } from '@/api/client'
+import type { JobDetail as Job, Lane, Outcome, ReviewDecision, SetupId } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
-import { JobSheet } from '@/components/job-sheet'
-import { type Filters, JobsPage } from '@/components/jobs-page'
+import { JobDetail } from '@/components/job-detail'
+import { type Filters, JobList } from '@/components/job-list'
 import { MailBanner } from '@/components/mail/mail-dialog'
 import { RunConsole } from '@/components/run/run-console'
 import { SegmentTabs } from '@/components/segment-tabs'
-import { SentTable } from '@/components/sent-table'
+import { SentList } from '@/components/sent-list'
 import { type SettingsTab, SettingsPage } from '@/components/settings/settings-page'
 import { ConfigErrors, SetupChecklist } from '@/components/setup-checklist'
 import { SiteHeader, type Tab } from '@/components/site-header'
@@ -17,6 +17,7 @@ import { StatsPage } from '@/components/stats-page'
 import { Button } from '@/components/ui/button'
 import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 import { useRefreshable } from '@/hooks/useRefreshable'
+import { useWide } from '@/hooks/useWide'
 import { errorText } from '@/lib/format'
 import { type Segment, segmentInfo, segmentOf } from '@/lib/segments'
 import { sentOrder } from '@/lib/sent'
@@ -42,14 +43,17 @@ export default function App() {
   const [selected, setSelected] = useState<number[]>([])
   const [openId, setOpenId] = useState<number | null>(null)
   const [addOpen, setAddOpen] = useState(false)
-  const [open, setOpen] = useState<JobDetail | null>(null)
+  const [open, setOpen] = useState<Job | null>(null)
   const [consoleOpen, setConsoleOpen] = useState(false)
-  const [closedOpen, setClosedOpen] = useState(false) // the Sent table's Closed group
+  const [closedOpen, setClosedOpen] = useState(false) // the Sent list's Closed group
+  const wide = useWide() // the list and the open application side by side, or one at a time
+  const repick = useRef(false) // the filters changed: open the first application if the open one is not listed any more
 
   function changeFilters(change: Partial<Filters>) {
     // Any change but paging starts again from page 1 with nothing selected.
     setSaved((prev) => ({ ...DEFAULT_FILTERS, ...prev, ...change, page: change.page ?? 1 }))
     if (change.page === undefined) setSelected([])
+    repick.current = true
   }
 
   useEffect(() => {
@@ -66,26 +70,28 @@ export default function App() {
   const task = useRefreshable(getTask)
   // All lists what the Status filter picks; every other segment lists its own statuses.
   const statuses = segment === 'all' ? filters.status : segmentInfo(segment).statuses
-  const jobs = useRefreshable(
-    () =>
-      getJobs({
-        status: statuses,
-        platform: filters.platform,
-        min_score: filters.minScore,
-        q,
-        sort: filters.sort,
-        page: filters.page,
-        page_size: filters.pageSize,
-      }),
-    [statuses, filters.platform, filters.minScore, q, filters.sort, filters.page, filters.pageSize],
-  )
+  const query = {
+    status: statuses,
+    platform: filters.platform,
+    min_score: filters.minScore,
+    q,
+    sort: filters.sort,
+    page: filters.page,
+    page_size: filters.pageSize,
+  }
+  const queryKey = JSON.stringify(query)
+  // Each answer keeps the query it is for: the old rows stay on screen until the new ones arrive.
+  const jobs = useRefreshable(async () => ({ page: await getJobs(query), key: queryKey }), [queryKey])
 
+  const openIdRef = useRef(openId)
+  openIdRef.current = openId
   const loadOpen = useCallback(async () => {
     if (openId === null) return setOpen(null)
     try {
-      setOpen(await getJob(openId))
+      const job = await getJob(openId)
+      if (openIdRef.current === openId) setOpen(job) // unless another one was opened meanwhile
     } catch {
-      setOpen(null)
+      if (openIdRef.current === openId) setOpen(null)
     }
   }, [openId])
 
@@ -150,15 +156,18 @@ export default function App() {
 
   // The open application's place in what the segment shows, to step through it with J/K.
   const sent = segment === 'sent'
-  const order = tab !== 'applications' ? [] : sent ? sentOrder(board.data, closedOpen) : (jobs.data?.items ?? []).map((job) => job.application_id)
+  const order = tab !== 'applications' ? [] : sent ? sentOrder(board.data, closedOpen) : (jobs.data?.page.items ?? []).map((job) => job.application_id)
   const index = openId === null ? -1 : order.indexOf(openId)
   const prevId = index > 0 ? order[index - 1] : null
   const nextId = index >= 0 && index < order.length - 1 ? order[index + 1] : null
-  const position =
-    index < 0 ? null : sent ? { index, total: order.length } : { index: index + (filters.page - 1) * filters.pageSize, total: jobs.data?.total ?? 0 }
+  const listed = sent ? board.data !== null : jobs.data?.key === queryKey && q === filters.search
 
-  // The application sheet opens over Applications only.
-  const sheetPage = tab === 'applications'
+  // Side by side, there is always an application open: the first one until another is picked.
+  useEffect(() => {
+    if (!wide || !listed || tab !== 'applications') return
+    if (openId === null || (repick.current && !order.includes(openId))) setOpenId(order[0] ?? null)
+    repick.current = false
+  }) // each render: it reads the current list, and only sets what is missing
 
   function goTab(next: Tab) {
     if (next === tab) return
@@ -208,11 +217,8 @@ export default function App() {
     refreshAll()
   }
 
-  async function reviewOpen(decision: 'ready' | 'skip') {
-    if (!open) return
-    const following = nextId ?? prevId // reviewed drafts leave "To review": go on to the next one
-    await decide([open.application_id], decision)
-    setOpenId(following)
+  function reviewOpen(decision: ReviewDecision) {
+    if (open && open.application_id === openId) decide([openId], decision)
   }
 
   function openSettings(settings: SettingsTab, file?: string) {
@@ -236,18 +242,58 @@ export default function App() {
     else openSettings('advanced', name || 'settings.yaml')
   }
 
-  async function decide(ids: number[], decision: 'ready' | 'skip') {
+  async function decide(ids: number[], decision: ReviewDecision) {
+    // Reviewed drafts leave "To review": the next one opens, or the one before when there is none after.
+    const following = [...order.slice(index + 1), ...order.slice(0, Math.max(index, 0)).reverse()].find((id) => !ids.includes(id)) ?? null
     try {
       const moved = await review(ids, decision)
       const failed = moved.filter((m) => m.error)
-      const done = moved.length - failed.length
-      if (done) toast.success(`${done} marked ${decision}`, decision === 'ready' ? { description: 'Writing cover letters…' } : undefined)
+      const done = moved.filter((m) => !m.error).map((m) => m.application_id)
+      const count = done.length > 1 ? `${done.length} ` : ''
+      if (done.length && decision === 'skip')
+        toast.success(`${count}skipped`.replace(/^s/, 'S'), { duration: 8000, action: { label: 'Undo', onClick: () => unskip(done) } })
+      else if (done.length) toast.success(decision === 'ready' ? `${count}ready to apply`.replace(/^r/, 'R') : `${count}back in To review`.replace(/^b/, 'B'))
       for (const m of failed) toast.error(`Application ${m.application_id}`, { description: m.error })
       setSelected([])
+      if (index >= 0 && moved.some((m) => m.application_id === openId && !m.error)) {
+        await jobs.refresh() // first, so the list no longer offers the reviewed one
+        setOpenId((current) => (current === openId ? following : current))
+      }
     } catch (e) {
       toast.error(errorText(e))
     }
     refreshAll()
+  }
+
+  async function unskip(ids: number[]) {
+    const results = await Promise.allSettled(ids.map((id) => restore(id)))
+    for (const result of results) if (result.status === 'rejected') toast.error(errorText(result.reason))
+    await jobs.refresh()
+    if (results[0].status === 'fulfilled') setOpenId(ids[0])
+    refreshAll()
+  }
+
+  /** Start something for the open application and show it in the run log. */
+  async function run(start: () => Promise<unknown>) {
+    try {
+      await start()
+      setConsoleOpen(true)
+      task.refresh()
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+  }
+
+  async function editCover(id: number, text: string): Promise<boolean> {
+    try {
+      await saveCover(id, text)
+      toast.success('Cover letter saved')
+      refreshAll()
+      return true
+    } catch (e) {
+      toast.error(errorText(e))
+      return false
+    }
   }
 
   async function describe(id: number, text: string) {
@@ -283,9 +329,9 @@ export default function App() {
     refreshAll()
   }
 
-  async function outcome(id: number, value: Outcome, note: string) {
+  async function outcome(id: number, value: Outcome) {
     try {
-      await recordOutcome(id, value, note)
+      await recordOutcome(id, value)
       toast.success(`Recorded: ${value}`)
     } catch (e) {
       toast.error(errorText(e))
@@ -293,7 +339,7 @@ export default function App() {
     refreshAll()
   }
 
-  // Keys while an application is open: J/K or arrows to move, R ready, S skip, Esc close.
+  // Keys while an application is open: J/K or arrows to move, R ready, S skip, Esc back to the list on a narrow screen.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement
@@ -304,7 +350,7 @@ export default function App() {
       else if ((key === 'k' || key === 'arrowup') && prevId !== null) setOpenId(prevId)
       else if (key === 'r' && open?.status === 'drafted') reviewOpen('ready')
       else if (key === 's' && open?.status === 'drafted') reviewOpen('skip')
-      else if (key === 'escape') setOpenId(null)
+      else if (key === 'escape' && !wide) setOpenId(null)
       else return
       e.preventDefault()
     }
@@ -314,7 +360,8 @@ export default function App() {
 
   return (
     <>
-      {/* Flat layout: only the content scrolls; the top bar and the run console stay put. */}
+      {/* Flat layout: only the content scrolls; the top bar and the run console stay put.
+          In Applications the list and the open application each scroll on their own. */}
       <div className="flex h-svh flex-col overflow-hidden">
         <SiteHeader
           tab={tab}
@@ -333,48 +380,71 @@ export default function App() {
           onCheckConfig={setup.refresh}
           onFixConfig={() => openBrokenFile(setup.data?.errors ?? [])}
         />
-        {/* With an application open on a wide screen, the list keeps the room left of the sheet. */}
-        <main className={cn('min-h-0 flex-1 overflow-y-auto p-4 transition-[padding] lg:p-6', open && sheetPage && 'xl:pr-[44rem]')}>
+        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 lg:p-6">
           {tab !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openBrokenFile(setup.data?.errors ?? [])} />}
           {tab === 'applications' && (
-            <div className="space-y-4">
-              <SetupChecklist setup={setup.data} onGo={goSetup} />
-              <SegmentTabs
-                value={segment}
-                onChange={goSegment}
-                overview={overview.data}
-                mailPending={mail.data?.account.connected ? mail.data.pending.length : 0}
-              />
-              {segment === 'sent' ? (
-                <>
-                  <MailBanner mail={mail.data} busy={running} onChange={refreshAll} />
-                  <SentTable
-                    board={board.data}
-                    openId={openId}
-                    onOpen={setOpenId}
-                    onMove={move}
-                    closedOpen={closedOpen}
-                    onClosedOpen={setClosedOpen}
-                    touched={touched}
-                  />
-                </>
-              ) : (
-                <JobsPage
-                  segment={segment}
-                  jobs={jobs.data}
-                  loading={jobs.loading}
-                  filters={filters}
-                  onFilters={changeFilters}
-                  selected={selected}
-                  onSelect={setSelected}
-                  openId={openId}
-                  onOpen={setOpenId}
-                  onReview={decide}
-                  touched={touched}
-                  busyId={busyId}
+            <>
+              <div className={cn('shrink-0 space-y-4 pb-4', openId !== null && 'max-lg:hidden')}>
+                <SetupChecklist setup={setup.data} onGo={goSetup} />
+                <SegmentTabs
+                  value={segment}
+                  onChange={goSegment}
+                  overview={overview.data}
+                  mailPending={mail.data?.account.connected ? mail.data.pending.length : 0}
                 />
-              )}
-            </div>
+                {sent && <MailBanner mail={mail.data} busy={running} onChange={refreshAll} />}
+              </div>
+              <div className="flex min-h-112 flex-1 overflow-hidden rounded-lg border">
+                <section
+                  aria-label="Applications list"
+                  className={cn('flex w-full flex-col lg:w-88 lg:shrink-0 lg:border-r', openId !== null && 'max-lg:hidden')}
+                >
+                  {segment === 'sent' ? (
+                    <SentList board={board.data} openId={openId} onOpen={setOpenId} closedOpen={closedOpen} onClosedOpen={setClosedOpen} touched={touched} />
+                  ) : (
+                    <JobList
+                      segment={segment}
+                      jobs={jobs.data?.page ?? null}
+                      loading={jobs.loading}
+                      filters={filters}
+                      onFilters={changeFilters}
+                      selected={selected}
+                      onSelect={setSelected}
+                      openId={openId}
+                      onOpen={setOpenId}
+                      onReview={decide}
+                      touched={touched}
+                      busyId={busyId}
+                    />
+                  )}
+                </section>
+                <section aria-label="Open application" className={cn('flex min-w-0 flex-1 flex-col', openId === null && 'max-lg:hidden')}>
+                  <JobDetail
+                    job={open}
+                    stale={open !== null && open.application_id !== openId}
+                    board={board.data}
+                    onPrev={prevId === null ? null : () => setOpenId(prevId)}
+                    onNext={nextId === null ? null : () => setOpenId(nextId)}
+                    onBack={() => setOpenId(null)}
+                    actions={{
+                      onReview: reviewOpen,
+                      onRestore: () => open && unskip([open.application_id]),
+                      onApply: (dryRun) => open && run(() => startApply(dryRun, 1, open.application_id)),
+                      onWriteCover: () => run(() => startRun(['cover'])),
+                      onOutcome: (value) => open && outcome(open.application_id, value),
+                      onMove: (lane) => open && move(open.application_id, lane),
+                    }}
+                    onDescription={(text) => (open ? describe(open.application_id, text) : Promise.resolve())}
+                    onAddNote={(text) => (open ? saveNote(open.application_id, text) : Promise.resolve(false))}
+                    onDeleteNote={(noteId) => open && removeNote(open.application_id, noteId)}
+                    onSaveCv={(text) => (open ? editCv(open.application_id, text) : Promise.resolve(false))}
+                    onSaveCover={(text) => (open ? editCover(open.application_id, text) : Promise.resolve(false))}
+                    onRedraft={(master, requests) => (open ? regenerate(open.application_id, master, requests) : Promise.resolve(false))}
+                    busy={running}
+                  />
+                </section>
+              </div>
+            </>
           )}
           {tab === 'stats' && <StatsPage />}
           {tab === 'settings' && (
@@ -399,21 +469,6 @@ export default function App() {
           refreshKey={refreshKey}
         />
       </div>
-      <JobSheet
-        job={sheetPage ? open : null}
-        position={position}
-        onPrev={prevId === null ? null : () => setOpenId(prevId)}
-        onNext={nextId === null ? null : () => setOpenId(nextId)}
-        onClose={() => setOpenId(null)}
-        onReview={reviewOpen}
-        onOutcome={(value, note) => open && outcome(open.application_id, value, note)}
-        onDescription={(text) => (open ? describe(open.application_id, text) : Promise.resolve())}
-        onAddNote={(text) => (open ? saveNote(open.application_id, text) : Promise.resolve(false))}
-        onDeleteNote={(noteId) => open && removeNote(open.application_id, noteId)}
-        onSaveCv={(text) => (open ? editCv(open.application_id, text) : Promise.resolve(false))}
-        onRedraft={(master, requests) => (open ? regenerate(open.application_id, master, requests) : Promise.resolve(false))}
-        busy={running}
-      />
       <AddJobDialog
         open={addOpen}
         onOpenChange={setAddOpen}
@@ -424,6 +479,7 @@ export default function App() {
             goTab('applications')
             setView((v) => ({ ...DEFAULT_VIEW, ...v, tab: 'applications', segment: 'all' }))
             setOpenId(id)
+            repick.current = false // the new one stays open even when it is on a later page
           }
           refreshAll()
         }}

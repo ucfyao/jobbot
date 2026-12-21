@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from jobbot.db import repo
-from jobbot.domain.models import Job
+from jobbot.domain.models import Actor, Job
 from jobbot.facts.profile import Material
 from jobbot.facts.validate import sanitize_text, validate_cover_letter
 from jobbot.llm import prompts
@@ -23,11 +23,12 @@ from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
 from jobbot.pipeline import progress
-from jobbot.pipeline.draft import PdfRenderer
+from jobbot.pipeline.draft import NotEditable, PdfRenderer, editable
 from jobbot.render.pdf import build_cover_html, render_pdf
 from jobbot.settings import DraftSettings
 
 STAGE = "cover"
+UNFINISHED = "cover: has [TODO] placeholders to fill in"
 SIGN_OFFS = {"kind regards,", "regards,", "sincerely,", "best regards,"}
 
 
@@ -92,6 +93,26 @@ def cover_prompt(job: Job, material: Material, cv_text: str, master: str = "") -
     return prompt, prompts.load("cover_system").render(name=name)
 
 
+async def edit_cover(
+    conn: sqlite3.Connection, app_id: int, text: str, *, render: PdfRenderer | None = None
+) -> None:
+    """Save the person's own version of the letter and print it again. No model call: the flags on the
+    old text go, and only a [TODO] still in the new one is flagged."""
+    app, folder = editable(conn, app_id)
+    text = text.strip()
+    if not text:
+        raise NotEditable("the cover letter is empty")
+    if app.cover_path is None:
+        raise NotEditable("there is no cover letter yet")
+    (folder / "cover.txt").write_text(text, encoding="utf-8")
+    pdf = await (render or render_pdf)(build_cover_html(text), folder / "cover.pdf")
+    flags = [flag for flag in app.risk_flags if not flag.startswith("cover: ")]
+    if "[todo" in text.lower():
+        flags.append(UNFINISHED)
+    repo.update_application(conn, app_id, cover_path=pdf, risk_flags=flags)
+    repo.log_event(conn, app_id, "cover letter edited by you", actor=Actor.HUMAN)
+
+
 async def cover(
     conn: sqlite3.Connection,
     llm: LLM,
@@ -134,7 +155,7 @@ async def cover(
         validation = validate_cover_letter(letter, cfg.validation_mode, master)
         flags = [*app.risk_flags, *(f"cover: {p}" for p in (*validation.errors, *validation.warnings))]
         if "[TODO" in letter:
-            flags.append("cover: has [TODO] placeholders to fill in")
+            flags.append(UNFINISHED)
         repo.update_application(conn, app.id, cover_path=pdf, risk_flags=flags)
         report.written += 1
         report.flagged += len(flags) > len(app.risk_flags)

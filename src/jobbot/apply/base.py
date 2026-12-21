@@ -27,6 +27,16 @@ class ApplyContext:
     dry_run: bool = True
 
 
+def finished_cover(cover: Path | None) -> Path | None:
+    """The cover letter, unless its text still has a [TODO]: one with a gap must not be sent."""
+    if cover is None:
+        return None
+    text = cover.with_suffix(".txt")
+    if text.is_file() and "[todo" in text.read_text(encoding="utf-8").lower():
+        return None
+    return cover
+
+
 class Filled(BaseModel):
     """A form with every required field filled, not yet sent."""
 

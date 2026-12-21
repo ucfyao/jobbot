@@ -68,6 +68,10 @@ def track(conn: sqlite3.Connection, cfg: TrackSettings, now: datetime | None = N
 def record(conn: sqlite3.Connection, app_id: int, outcome: str, note: str = "") -> Status:
     """The person's news about an application: submitted by hand, replied, interview, rejected, offer."""
     target = OUTCOMES[outcome]
+    app = repo.get_application(conn, app_id)
+    if target == Status.SUBMITTED and app and app.status in (Status.READY, Status.BLOCKED):
+        # Sent by hand without a form run: it leaves jobbot's hands first, as the state machine asks.
+        repo.transition(conn, app_id, Status.NEEDS_MANUAL, actor=Actor.HUMAN, note="taken over by you")
     repo.transition(conn, app_id, target, actor=Actor.HUMAN, note=note)
     if target != Status.SUBMITTED:
         repo.update_application(conn, app_id, outcome=outcome)

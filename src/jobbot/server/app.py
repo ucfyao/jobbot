@@ -43,6 +43,7 @@ from jobbot.server.contracts import (
     ConfigSaved,
     ConfigText,
     ConfigView,
+    CoverSave,
     CvSave,
     Decision,
     DecisionAnswer,
@@ -224,6 +225,24 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         assert app is not None
         return Moved(application_id=application_id, status=app.status)
 
+    @api.put("/api/applications/{application_id}/cover")
+    async def save_cover(application_id: int, body: CoverSave) -> Moved:
+        from jobbot.pipeline.cover import edit_cover
+        from jobbot.pipeline.draft import NotEditable
+
+        if not body.text.strip():
+            raise HTTPException(422, "the cover letter is empty")
+        with db() as conn:
+            try:
+                await edit_cover(conn, application_id, body.text)
+            except KeyError as error:
+                raise HTTPException(404, f"no application {application_id}") from error
+            except NotEditable as error:
+                raise HTTPException(409, str(error)) from error
+            app = repo.get_application(conn, application_id)
+        assert app is not None
+        return Moved(application_id=application_id, status=app.status)
+
     @api.post("/api/applications/{application_id}/redraft")
     def start_redraft(application_id: int, body: RedraftRequest) -> TaskState:
         from jobbot.facts.profile import load_material
@@ -332,7 +351,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
     @api.post("/api/review")
     def review(body: ReviewDecision) -> list[Moved]:
-        target = Status.READY if body.decision == "ready" else Status.SKIPPED
+        target = {"ready": Status.READY, "skip": Status.SKIPPED, "draft": Status.DRAFTED}[body.decision]
         moved: list[Moved] = []
         with db() as conn:
             for app_id in body.application_ids:
@@ -341,11 +360,27 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                     moved.append(Moved(application_id=app_id, status=target))
                 except (InvalidTransition, KeyError) as error:
                     moved.append(Moved(application_id=app_id, error=str(error)))
-        if target == Status.READY and any(m.status for m in moved):
+            letters = repo.count_pending(conn, repo.Stage.COVER)
+        if target == Status.READY and letters and any(m.status for m in moved):
             # Ready applications get their cover letter now, as `jobbot review --ready` does.
             with contextlib.suppress(Busy):  # if a run is going, the next `cover` stage writes them
                 tasks.start("run", "cover letters", _stages_work(settings, ["cover"]))
         return moved
+
+    @api.post("/api/applications/{application_id}/restore")
+    def restore(application_id: int) -> Moved:
+        """Take back a skip: the application returns to where it was."""
+        with db() as conn:
+            app = repo.get_application(conn, application_id)
+            if app is None:
+                raise HTTPException(404, f"no application {application_id}")
+            if app.status != Status.SKIPPED:
+                raise HTTPException(409, f"it is {app.status}, not skipped")
+            try:
+                app = repo.undo_event(conn, repo.events_for(conn, application_id)[-1].id, note="skip undone")
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from error
+        return Moved(application_id=application_id, status=app.status)
 
     @api.post("/api/applications/{application_id}/outcome")
     def outcome(application_id: int, body: OutcomeChange) -> Moved:
@@ -432,6 +467,10 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
     def start_apply(body: ApplyRequest) -> TaskState:
         from jobbot.facts.profile import load_material
 
+        if body.application_id is not None:
+            with db() as conn:
+                if not repo.pending(conn, repo.Stage.APPLY, only=body.application_id):
+                    raise HTTPException(409, "it is not ready to apply, or its posting is closed")
         _ready(config)
         try:
             material = load_material()
@@ -463,6 +502,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                     manual=manual,
                     dry_run=body.dry_run,
                     limit=body.limit,
+                    only=body.application_id,
                     warn=task.say,
                 )
                 if task.log is not None:
