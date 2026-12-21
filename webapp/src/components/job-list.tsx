@@ -1,7 +1,18 @@
-import { ArrowDownUpIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, TriangleAlertIcon, Undo2Icon, XIcon } from 'lucide-react'
-import type { JobPage, ReviewDecision, Sort } from '@/api/types'
+import { ArrowDownUpIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, TriangleAlertIcon, XIcon } from 'lucide-react'
+import { useState } from 'react'
+import type { JobPage, ReviewDecision, Sort, Status } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
 import { Flash, LiveText, UnseenDot } from '@/components/run/live-mark'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -25,6 +36,9 @@ import { CHOSEN_STEPS, waitsFor } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
 const SORTS: Record<Sort, string> = { score: 'Best score', company: 'Company', discovered: 'Newest found', updated: 'Last updated' }
+// The server's rules for a person's decisions.
+const SKIPPABLE: Status[] = ['discovered', 'scored', 'drafted', 'ready', 'needs_manual', 'blocked']
+const APPROVABLE: Status[] = ['drafted', 'needs_manual', 'blocked']
 const PAGE_SIZES = [25, 50, 100, 200]
 
 interface Props {
@@ -76,6 +90,7 @@ function Flags({ flags }: { flags: string[] }) {
 /** The left side of Applications: the filters that are on, then one short row per application. */
 export function JobList({ segment, jobs, count, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, onRunStep, busy, dryRun, live, unseen }: Props) {
   const listRef = useOpenRowInView(openId)
+  const [confirmSkip, setConfirmSkip] = useState(false)
   const rows = jobs?.items ?? []
   const total = jobs?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / filters.pageSize))
@@ -92,6 +107,15 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
   const selecting = selected.length > 0
   const chosen = rows.filter((job) => selected.includes(job.application_id))
   const canRun = segment === 'ready' || all // elsewhere what waits is the person
+  // Only those the decision is possible for. One selected on another page is sent anyway: its status is not known here.
+  const allowed = (statuses: Status[]) =>
+    selected.filter((id) => {
+      const job = rows.find((row) => row.application_id === id)
+      return !job || statuses.includes(job.status)
+    })
+  const skippable = allowed(SKIPPABLE)
+  const approvable = allowed(APPROVABLE)
+  const countText = (ids: number[]) => (ids.length > 1 ? ` ${ids.length}` : '')
   const toggle = (id: number) => onSelect(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
 
   return (
@@ -119,43 +143,10 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
         </span>
         {selecting ? (
           <>
-            <span className="mr-auto">{selected.length}
-              <span className={cn(canRun && 'sr-only')}> selected</span>
-            </span>
-            {/* In Ready and All the bar also holds Run step: the other buttons are icons there, to fit. */}
-            <Button size={canRun ? 'icon-sm' : 'sm'} variant="outline" aria-label="Skip" title="Skip" onClick={() => onReview(selected, 'skip')}>
-              <XIcon /> {!canRun && 'Skip'}
+            <span className="mr-auto">{selected.length} selected</span>
+            <Button variant="ghost" size="xs" className="-mr-2 font-normal" onClick={() => onSelect([])}>
+              Clear selection
             </Button>
-            {segment === 'ready' ? (
-              <Button size="icon-sm" variant="outline" aria-label="Back to review" title="Back to review" onClick={() => onReview(selected, 'draft')}>
-                <Undo2Icon />
-              </Button>
-            ) : (
-              <Button size="sm" variant={canRun ? 'outline' : 'default'} onClick={() => onReview(selected, 'ready')}>
-                <CheckIcon /> {segment === 'needs' ? 'Try again' : 'Ready'}
-              </Button>
-            )}
-            {canRun && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size="sm" disabled={busy}>
-                    Run step <ChevronDownIcon />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
-                  {CHOSEN_STEPS.map(({ title, stages }) => {
-                    const ids = chosen.filter((job) => waitsFor(job, stages)).map((job) => job.application_id)
-                    return (
-                      <DropdownMenuItem key={title} disabled={ids.length === 0} onSelect={() => onRunStep(stages, ids)}>
-                        {title}
-                        {title === 'Apply' && dryRun && ' (dry run)'}
-                        <span className="ml-auto text-xs text-muted-foreground">{ids.length ? `${ids.length} of ${chosen.length}` : 'none waits for it'}</span>
-                      </DropdownMenuItem>
-                    )
-                  })}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
           </>
         ) : (
           <>
@@ -255,6 +246,58 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
           })}
         </ul>
       </div>
+
+      {/* What to do with the selected ones, in words: under the list there is room for it. */}
+      {selecting && (
+        <div role="group" aria-label="Selected applications" className="flex shrink-0 flex-wrap items-center gap-2 border-t px-3 py-2">
+          <Button size="sm" variant="outline" className="mr-auto" disabled={skippable.length === 0} onClick={() => (skippable.length > 1 ? setConfirmSkip(true) : onReview(skippable, 'skip'))}>
+            Skip{countText(skippable)}
+          </Button>
+          {segment === 'ready' ? (
+            <Button size="sm" variant="outline" onClick={() => onReview(selected, 'draft')}>
+              Back to review
+            </Button>
+          ) : (
+            <Button size="sm" variant={canRun ? 'outline' : 'default'} disabled={approvable.length === 0} onClick={() => onReview(approvable, 'ready')}>
+              {segment === 'needs' ? 'Try again' : 'Ready'}
+              {countText(approvable)}
+            </Button>
+          )}
+          {canRun && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" disabled={busy}>
+                  Run step <ChevronDownIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                {CHOSEN_STEPS.map(({ title, stages }) => {
+                  const ids = chosen.filter((job) => waitsFor(job, stages)).map((job) => job.application_id)
+                  return (
+                    <DropdownMenuItem key={title} disabled={ids.length === 0} onSelect={() => onRunStep(stages, ids)}>
+                      {title}
+                      {title === 'Apply' && dryRun && ' (dry run)'}
+                      <span className="ml-auto text-xs text-muted-foreground">{ids.length ? `${ids.length} of ${chosen.length}` : 'none waits for it'}</span>
+                    </DropdownMenuItem>
+                  )
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      )}
+      <AlertDialog open={confirmSkip} onOpenChange={setConfirmSkip}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Skip {skippable.length} applications?</AlertDialogTitle>
+            <AlertDialogDescription>jobbot will not apply to them. Their CVs and letters are kept, and you can undo the skip later.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => onReview(skippable, 'skip')}>Skip {skippable.length}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {total > PAGE_SIZES[0] && (
         <div className="flex items-center gap-2 border-t px-3 py-2 text-sm text-muted-foreground">
