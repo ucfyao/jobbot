@@ -1,8 +1,10 @@
 import { ChevronDownIcon, ChevronRightIcon, StickyNoteIcon } from 'lucide-react'
 import type { InterviewBoard } from '@/api/types'
 import { StatusBadge } from '@/components/badges'
+import { Flash, LiveText, UnseenDot } from '@/components/run/live-mark'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useOpenRowInView } from '@/hooks/useOpenRowInView'
+import type { LiveRow } from '@/lib/live'
 import { ago, groupSent, isFolded, ROUNDS } from '@/lib/sent'
 import { cn } from '@/lib/utils'
 
@@ -12,11 +14,12 @@ interface Props {
   onOpen: (id: number) => void
   closedOpen: boolean
   onClosedOpen: (open: boolean) => void
-  touched: Set<number> // applications the current or last run worked on
+  live: Map<number, LiveRow> // what the current or last run did, by application
+  unseen: Set<number> // changed by it and not opened since
 }
 
 /** Sent applications grouped by where they stand. The stage is changed in the open application. */
-export function SentList({ board, openId, onOpen, closedOpen, onClosedOpen, touched }: Props) {
+export function SentList({ board, openId, onOpen, closedOpen, onClosedOpen, live, unseen }: Props) {
   const listRef = useOpenRowInView(openId)
   if (!board) return <Skeleton className="m-3 h-64" />
   const groups = groupSent(board)
@@ -58,6 +61,7 @@ export function SentList({ board, openId, onOpen, closedOpen, onClosedOpen, touc
               <ul className="divide-y border-t">
                 {group.rows.map(({ card, lane }) => {
                   const id = card.application_id
+                  const row = live.get(id)
                   return (
                     <li key={id}>
                       <button
@@ -65,14 +69,15 @@ export function SentList({ board, openId, onOpen, closedOpen, onClosedOpen, touc
                         aria-current={openId === id}
                         onClick={() => onOpen(id)}
                         className={cn(
-                          'block w-full cursor-pointer px-3 py-2.5 text-left text-sm hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none',
-                          touched.has(id) && 'bg-emerald-500/5',
+                          'relative block w-full cursor-pointer px-3 py-2.5 text-left text-sm hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none',
                           openId === id && 'bg-muted shadow-[inset_2px_0_0_var(--primary)] hover:bg-muted',
                         )}
                       >
-                        <div className="flex items-baseline gap-2">
-                          <span className="min-w-0 flex-1 truncate font-medium">{card.company}</span>
-                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{ago(card.days)}</span>
+                        {row && <Flash row={row} />}
+                        <div className="flex items-center gap-2">
+                          <span className="truncate font-medium">{card.company}</span>
+                          {unseen.has(id) && !row?.running && <UnseenDot />}
+                          {row?.running ? <LiveText row={row} /> : <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{ago(card.days)}</span>}
                         </div>
                         <div className="flex items-center gap-2 text-muted-foreground">
                           <span className="min-w-0 flex-1 truncate">{card.title}</span>

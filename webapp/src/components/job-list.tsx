@@ -2,6 +2,7 @@ import { ArrowDownUpIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, ListFilt
 import type { JobPage, ReviewDecision, Sort, Status } from '@/api/types'
 import { STATUSES } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
+import { Flash, LiveText, UnseenDot } from '@/components/run/live-mark'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -24,6 +25,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useOpenRowInView } from '@/hooks/useOpenRowInView'
 import { mustFix } from '@/lib/flags'
 import { sentence } from '@/lib/format'
+import type { LiveRow } from '@/lib/live'
 import { type Segment, segmentInfo } from '@/lib/segments'
 import { cn } from '@/lib/utils'
 
@@ -53,8 +55,8 @@ interface Props {
   openId: number | null
   onOpen: (id: number) => void
   onReview: (ids: number[], decision: ReviewDecision) => void
-  touched: Set<number> // applications the current or last run worked on
-  busyId: number | null // the application the run is working on now
+  live: Map<number, LiveRow> // what the current or last run did, by application
+  unseen: Set<number> // changed by it and not opened since
 }
 
 /** One filter in the Filter menu where several values can be ticked. */
@@ -106,7 +108,7 @@ function Flags({ flags }: { flags: string[] }) {
 }
 
 /** The left side of Applications: search and filters, then one short row per application. */
-export function JobList({ segment, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, touched, busyId }: Props) {
+export function JobList({ segment, jobs, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, live, unseen }: Props) {
   const listRef = useOpenRowInView(openId)
   const rows = jobs?.items ?? []
   const total = jobs?.total ?? 0
@@ -253,15 +255,16 @@ export function JobList({ segment, jobs, loading, filters, onFilters, selected, 
             ))}
           {rows.map((job) => {
             const id = job.application_id
+            const row = live.get(id)
             return (
               <li
                 key={id}
                 className={cn(
                   'group relative flex items-center hover:bg-muted/50',
-                  touched.has(id) && 'bg-emerald-500/5',
                   openId === id && 'bg-muted shadow-[inset_2px_0_0_var(--primary)] hover:bg-muted',
                 )}
               >
+                {row && <Flash row={row} />}
                 {/* The checkbox takes the score's place on hover, on focus and while selecting. Touch screens show both. */}
                 <div
                   className={cn(
@@ -288,16 +291,14 @@ export function JobList({ segment, jobs, loading, filters, onFilters, selected, 
                       selecting && 'opacity-0',
                     )}
                   >
-                    {busyId === id ? <Loader2Icon className="size-4 animate-spin text-sky-500" /> : <ScoreBadge score={job.score} />}
+                    {row?.busy ? <Loader2Icon className="size-4 animate-spin text-sky-500" /> : <ScoreBadge score={job.score} />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className="truncate font-medium">{job.company}</span>
                       <Flags flags={mustFix(job.risk_flags)} />
-                      {touched.has(id) && (
-                        <span className="shrink-0 rounded-full bg-emerald-500/10 px-1.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">this run</span>
-                      )}
-                      {mixed && <StatusBadge status={job.status} className="ml-auto" />}
+                      {unseen.has(id) && !row?.running && <UnseenDot />}
+                      {row?.running ? <LiveText row={row} /> : mixed && <StatusBadge status={job.status} className="ml-auto" />}
                     </span>
                     <span className="block truncate text-muted-foreground">{job.title}</span>
                   </span>
