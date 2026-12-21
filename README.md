@@ -280,7 +280,8 @@ are saved as you change them.
 
 1. **Open the dashboard** (`uv run jobbot serve`). The run log at the bottom shows what the last run did.
 2. **Review** under Applications → *To review*. The list is on the left; the open draft is on the
-   right, with the next step on top and the tailored CV beside the job description. Press **R** for
+   right: whether it fits you, the posting, and under *What you send* a row for the CV, the letter and the
+   form answers, each with what is left to do. A row opens its part beside the posting. Press **R** for
    ready, **S** for skip (it can be undone), and **J**/**K** to move. Ready applications get a cover
    letter.
    - Above the CV, **Edit** changes the CV text yourself and prints the PDF again, with no model call.
@@ -288,7 +289,7 @@ are saved as you change them.
      ("leave out the payments line"). It is checked as before; a ready one goes back to review.
 3. **Apply** to one application with the buttons on it under *Ready*, to the ones you tick with **Run step**,
    or to all of them with the Apply step in **Run…**.
-   - A cover letter with a gap (`[TODO: …]`) is marked: **Fill in the letter** opens it at the gap. Until
+   - A cover letter with a gap (`[TODO: …]`) is marked: **Fill in** opens it at the gap. Until
      then the letter is left out of the form.
    - A **dry run** fills each form and stops at submit, so you can check what would be sent.
    - **Apply** sends for real. Each form is filled, then waits for you, with a screenshot
@@ -300,7 +301,7 @@ are saved as you change them.
    (Screening, Assessment, Interviews, Final round…), or record replies with `jobbot track`.
    - With Gmail connected, "N emails to confirm" above the list opens what jobbot was not sure about.
    - Each application has **notes** for calls, interview questions and salary talks. The latest shows
-     on its row.
+     when you point at the note icon on its row.
 5. **Stats** follow the jobs found in a range (7, 30 or 90 days, or all time) from found to offer,
    with why the rest stopped at each step (score below the threshold, waiting for your review, needs
    you…). Split the funnel by source, ATS, score band, master CV, location, work mode or search to see

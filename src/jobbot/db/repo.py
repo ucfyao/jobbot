@@ -435,6 +435,12 @@ def notes_for(conn: sqlite3.Connection, app_id: int) -> list[Note]:
     return [Note.model_validate({**dict(r), "created_at": _dt(r["created_at"])}) for r in rows]
 
 
+def edit_note(conn: sqlite3.Connection, app_id: int, note_id: int, text: str) -> Note | None:
+    """The note keeps its place in time: it says when it was written, not when it was corrected."""
+    conn.execute("UPDATE notes SET text = ? WHERE id = ? AND application_id = ?", (text, note_id, app_id))
+    return next((note for note in notes_for(conn, app_id) if note.id == note_id), None)
+
+
 def delete_note(conn: sqlite3.Connection, app_id: int, note_id: int) -> bool:
     done = conn.execute("DELETE FROM notes WHERE id = ? AND application_id = ?", (note_id, app_id))
     return done.rowcount == 1

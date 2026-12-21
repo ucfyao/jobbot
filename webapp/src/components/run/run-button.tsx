@@ -16,7 +16,7 @@ interface Props {
 export function RunButton({ task, onOpen, onShowConsole, onStopped, onError }: Props) {
   if (!task?.running)
     return (
-      <Button className="pointer-coarse:h-11" aria-haspopup="dialog" onClick={onOpen}>
+      <Button variant="outline" className="pointer-coarse:h-11" aria-haspopup="dialog" onClick={onOpen}>
         <PlayIcon /> Run…
       </Button>
     )

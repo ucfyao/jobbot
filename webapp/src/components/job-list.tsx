@@ -1,4 +1,4 @@
-import { ArrowDownUpIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, TriangleAlertIcon, XIcon } from 'lucide-react'
+import { ArrowDownUpIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, Loader2Icon, StickyNoteIcon, TriangleAlertIcon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { JobPage, ReviewDecision, Sort, Status } from '@/api/types'
 import { ScoreBadge, StatusBadge } from '@/components/badges'
@@ -39,6 +39,8 @@ const SORTS: Record<Sort, string> = { score: 'Best score', company: 'Company', d
 // The server's rules for a person's decisions.
 const SKIPPABLE: Status[] = ['discovered', 'scored', 'drafted', 'ready', 'needs_manual', 'blocked']
 const APPROVABLE: Status[] = ['drafted', 'needs_manual', 'blocked']
+// Nothing more to do with these: they step back, so what is still open stands out.
+const OVER: Status[] = ['skipped', 'gated_out', 'rejected', 'ghosted']
 const PAGE_SIZES = [25, 50, 100, 200]
 
 interface Props {
@@ -88,6 +90,19 @@ function Flags({ flags }: { flags: string[] }) {
   )
 }
 
+function NoteMark({ text }: { text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <StickyNoteIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has a note" />
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs">
+        <span className="line-clamp-4">{text}</span>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 /** The left side of Applications: the filters that are on, then one short row per application. */
 export function JobList({ segment, jobs, count, loading, filters, onFilters, selected, onSelect, openId, onOpen, onReview, onRestore, onRunStep, busy, dryRun, live, unseen }: Props) {
   const listRef = useOpenRowInView(openId)
@@ -117,7 +132,8 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
   const skippable = allowed(SKIPPABLE)
   const approvable = allowed(APPROVABLE)
   const skipped = chosen.filter((job) => job.status === 'skipped').map((job) => job.application_id)
-  const countText = (ids: number[]) => (ids.length > 1 ? ` ${ids.length}` : '')
+  // With several selected, always how many it is for: it may be one of them.
+  const countText = (ids: number[]) => (selected.length > 1 ? ` ${ids.length}` : '')
   const toggle = (id: number) => onSelect(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id])
 
   return (
@@ -135,14 +151,12 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
       )}
 
       <div className="flex h-10 shrink-0 items-center gap-3 border-b px-3 text-xs text-muted-foreground">
-        <span className="flex w-9 justify-center pointer-coarse:w-4">
-          <Checkbox
-            aria-label="Select all"
-            disabled={rows.length === 0}
-            checked={everyRow || (someRows && 'indeterminate')}
-            onCheckedChange={() => onSelect(everyRow ? [] : rows.map((job) => job.application_id))}
-          />
-        </span>
+        <Checkbox
+          aria-label="Select all"
+          disabled={rows.length === 0}
+          checked={everyRow || (someRows && 'indeterminate')}
+          onCheckedChange={() => onSelect(everyRow ? [] : rows.map((job) => job.application_id))}
+        />
         {selecting ? (
           <>
             <span className="mr-auto">{selected.length} selected</span>
@@ -196,47 +210,36 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
           {rows.map((job) => {
             const id = job.application_id
             const row = live.get(id)
+            const over = OVER.includes(job.status)
             return (
               <li
                 key={id}
                 className={cn(
-                  'group relative flex items-center hover:bg-muted/50',
+                  'relative flex items-center hover:bg-muted/50',
                   openId === id && 'bg-muted shadow-[inset_2px_0_0_var(--primary)] hover:bg-muted',
                 )}
               >
                 {row && <Flash row={row} />}
-                {/* The checkbox takes the score's place on hover, on focus and while selecting. Touch screens show both. */}
-                <div
-                  className={cn(
-                    'absolute inset-y-0 left-3 z-10 flex w-9 items-center justify-center focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:static pointer-coarse:ml-3 pointer-coarse:w-4 pointer-coarse:opacity-100',
-                    !selecting && 'opacity-0',
-                  )}
-                >
-                  <Checkbox
-                    className="not-data-checked:bg-background"
-                    aria-label={`Select ${job.company}, ${job.title}`}
-                    checked={selected.includes(id)}
-                    onCheckedChange={() => toggle(id)}
-                  />
-                </div>
+                <Checkbox
+                  className="z-10 ml-3 not-data-checked:bg-background"
+                  aria-label={`Select ${job.company}, ${job.title}`}
+                  checked={selected.includes(id)}
+                  onCheckedChange={() => toggle(id)}
+                />
                 <button
                   type="button"
                   aria-current={openId === id}
                   onClick={() => onOpen(id)}
                   className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                 >
-                  <span
-                    className={cn(
-                      'flex w-9 shrink-0 justify-center group-hover:opacity-0 group-has-[[role=checkbox]:focus]:opacity-0 pointer-coarse:opacity-100!',
-                      selecting && 'opacity-0',
-                    )}
-                  >
+                  <span className={cn('flex w-9 shrink-0 justify-center', over && 'grayscale')}>
                     {row?.busy ? <Loader2Icon className="size-4 animate-spin text-sky-500" /> : <ScoreBadge score={job.score} />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className="truncate font-medium">{job.company}</span>
-                      <Flags flags={mustFix(job.risk_flags)} />
+                      <span className={cn('truncate', over ? 'text-muted-foreground' : 'font-medium')}>{job.company}</span>
+                      {!over && <Flags flags={mustFix(job.risk_flags)} />}
+                      {job.last_note && <NoteMark text={job.last_note} />}
                       {unseen.has(id) && !row?.running && <UnseenDot />}
                       {row?.running ? <LiveText row={row} /> : mixed && <StatusBadge status={job.status} className="ml-auto" />}
                     </span>
@@ -272,7 +275,7 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
               </Button>
             ) : (
               approvable.length > 0 && (
-                <Button size="sm" variant={canRun ? 'outline' : 'default'} onClick={() => onReview(approvable, 'ready')}>
+                <Button size="sm" variant="outline" onClick={() => onReview(approvable, 'ready')}>
                   {segment === 'needs' ? 'Try again' : 'Ready'}
                   {countText(approvable)}
                 </Button>
@@ -281,7 +284,7 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
             {canRun && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button size="sm" disabled={busy}>
+                  <Button size="sm" variant="outline" disabled={busy}>
                     Run step <ChevronDownIcon />
                   </Button>
                 </DropdownMenuTrigger>

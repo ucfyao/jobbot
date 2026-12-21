@@ -86,6 +86,7 @@ SORTS = {
 _LIST_SQL = f"""
 SELECT a.id AS application_id, a.status, a.risk_flags_json, a.updated_at, a.cv_path, a.cover_path,
        a.outcome, a.stage, j.*, e.score, e.ghost_risk, e.reasons_json, e.master,
+       (SELECT text FROM notes WHERE application_id = a.id ORDER BY id DESC LIMIT 1) AS last_note,
        {repo.WAITING_COLUMNS}
 FROM applications a
 JOIN jobs j ON j.id = a.job_id
@@ -301,6 +302,17 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             if repo.get_application(conn, application_id) is None:
                 raise HTTPException(404, f"no application {application_id}")
             return repo.add_note(conn, application_id, text)
+
+    @api.put("/api/applications/{application_id}/notes/{note_id}")
+    def edit_note(application_id: int, note_id: int, body: NoteIn) -> Note:
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(422, "write the note first")
+        with db() as conn:
+            note = repo.edit_note(conn, application_id, note_id, text)
+        if note is None:
+            raise HTTPException(404, f"no note {note_id} on application {application_id}")
+        return note
 
     @api.delete("/api/applications/{application_id}/notes/{note_id}", status_code=204)
     def delete_note(application_id: int, note_id: int) -> Response:
@@ -960,6 +972,7 @@ def _summary(row: sqlite3.Row) -> JobSummary:
         discovered_at=row["discovered_at"],
         updated_at=row["updated_at"],
         waiting_for=repo.waiting_for(row),
+        last_note=row["last_note"],
     )
 
 

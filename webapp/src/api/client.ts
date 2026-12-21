@@ -65,6 +65,8 @@ export const getBoard = () => request<InterviewBoard>('/api/board')
 export const moveLane = (id: number, lane: Lane) => post<Moved>(`/api/applications/${id}/lane`, { lane })
 
 export const addNote = (id: number, text: string) => post<Note>(`/api/applications/${id}/notes`, { text })
+export const editNote = (id: number, noteId: number, text: string) =>
+  post<Note>(`/api/applications/${id}/notes/${noteId}`, { text }, 'PUT')
 export const deleteNote = (id: number, noteId: number) =>
   request<void>(`/api/applications/${id}/notes/${noteId}`, { method: 'DELETE' })
 
