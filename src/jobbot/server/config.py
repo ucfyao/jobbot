@@ -22,6 +22,7 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
+from ruamel.yaml.representer import RoundTripRepresenter
 
 from jobbot.apply.answers import AnswerRule
 from jobbot.domain.models import CandidateProfile
@@ -256,6 +257,7 @@ class ConfigDir:
     def _update_sections(self, name: str, sections: dict[str, Any]) -> None:
         """Write whole sections, keeping the file's comments and other keys."""
         rt = YAML()
+        rt.Representer = _Representer
         rt.preserve_quotes = True
         rt.width = 4096
         rt.indent(mapping=2, sequence=4, offset=2)
@@ -295,6 +297,18 @@ def _has(data: Any, keys: list[str]) -> bool:
             return False
         data = data[key]
     return True
+
+
+class _Representer(RoundTripRepresenter):
+    """Quotes a text such as "yes" or "on": the file is read as YAML 1.1, where a plain one is a boolean."""
+
+    def represent_text(self, data: str) -> Any:
+        plain = yaml.SafeLoader("").resolve(yaml.ScalarNode, data, (True, False))
+        style = None if plain == "tag:yaml.org,2002:str" else '"'
+        return self.represent_scalar("tag:yaml.org,2002:str", data, style=style)
+
+
+_Representer.add_representer(str, _Representer.represent_text)
 
 
 def _dump(rt: YAML, doc: Any) -> str:

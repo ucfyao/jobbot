@@ -1,32 +1,70 @@
 import { PlusIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { FieldProblem, ProfileValues } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Problems, SaveBar, Section, TagInput, useConfigForm } from './form-kit'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { LongInput, Problems, SaveBar, Section, TagInput, useConfigForm } from './form-kit'
 
 const KEYS = ['personal', 'work_authorization', 'availability', 'education_level', 'skills_boundary', 'resume_facts'] as const
 
-const CONTACT: [keyof ProfileValues['personal'], string, string][] = [
-  ['full_name', 'Full name', ''],
-  ['email', 'Email', 'you@example.com'],
-  ['phone', 'Phone', '+61 400 000 000'],
-  ['location', 'Location', 'Sydney, NSW'],
-  ['linkedin_url', 'LinkedIn', 'https://www.linkedin.com/in/…'],
-  ['github_url', 'GitHub', 'https://github.com/…'],
-  ['website_url', 'Website', 'https://…'],
+interface Contact {
+  key: keyof ProfileValues['personal']
+  label: string
+  placeholder?: string
+  type?: 'email' | 'tel' | 'url'
+  autoComplete?: string
+  looksRight?: RegExp // what a filled-in value should look like; `hint` says so when it does not
+  hint?: string
+}
+
+const CONTACT: Contact[] = [
+  { key: 'full_name', label: 'Full name', autoComplete: 'name' },
+  {
+    key: 'email',
+    label: 'Email',
+    placeholder: 'you@example.com',
+    type: 'email',
+    autoComplete: 'email',
+    looksRight: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+    hint: 'This does not look like an email address.',
+  },
+  { key: 'phone', label: 'Phone', placeholder: '+61 400 000 000', type: 'tel', autoComplete: 'tel' },
+  { key: 'location', label: 'Location', placeholder: 'Sydney, NSW' },
+  {
+    key: 'linkedin_url',
+    label: 'LinkedIn',
+    placeholder: 'https://www.linkedin.com/in/…',
+    type: 'url',
+    looksRight: /^(https?:\/\/)?([\w-]+\.)?linkedin\.com\/\S+$/i,
+    hint: 'This does not look like a LinkedIn address.',
+  },
+  {
+    key: 'github_url',
+    label: 'GitHub',
+    placeholder: 'https://github.com/…',
+    type: 'url',
+    looksRight: /^(https?:\/\/)?(www\.)?github\.com\/\S+$/i,
+    hint: 'This does not look like a GitHub address.',
+  },
+  {
+    key: 'website_url',
+    label: 'Website',
+    placeholder: 'https://…',
+    type: 'url',
+    autoComplete: 'url',
+    looksRight: /^(https?:\/\/)?[^\s/.]+(\.[^\s/.]+)+(\/\S*)?$/i,
+    hint: 'This does not look like a web address.',
+  },
 ]
 
 // Facts a posting's requirements may hinge on. The common ones get a field; anything else is a row.
 type FactKey = 'work_authorization' | 'availability'
-const KNOWN: Record<FactKey, [string, string, string][]> = {
-  work_authorization: [
-    ['status', 'Work rights', 'e.g. Australian citizen'],
-    ['sponsorship_needed', 'Needs visa sponsorship', 'yes or no'],
-  ],
-  availability: [['notice_period', 'Notice period', 'e.g. 2 weeks']],
+const KNOWN: Record<FactKey, string[]> = {
+  work_authorization: ['status', 'sponsorship_needed'],
+  availability: ['notice_period'],
 }
 
 // Facts and skill groups are edited as rows: in an object, a name typed past an existing one ("backend" on the
@@ -36,7 +74,7 @@ type SkillRow = { name: string; value: string[] }
 type Draft = Omit<ProfileValues, FactKey | 'skills_boundary'> & Record<FactKey, FactRow[]> & { skills_boundary: SkillRow[] }
 
 const factRows = (group: FactKey, facts: Record<string, string>): FactRow[] => {
-  const fields = KNOWN[group].map(([key]) => key)
+  const fields = KNOWN[group]
   return [
     ...Object.entries(facts).map(([name, value]) => ({ name, value, field: fields.includes(name) })),
     ...fields.filter((key) => !(key in facts)).map((name) => ({ name, value: '', field: true })),
@@ -109,33 +147,31 @@ export function ProfileSettings({ values, onSaved, onOpenFile }: Props) {
     <div className="space-y-6">
       <Section title="Contact" description="The header of every CV and cover letter, and the answers to contact questions on forms.">
         <FieldGroup className="grid gap-4 sm:grid-cols-2">
-          {CONTACT.map(([key, label, placeholder]) => (
-            <Field key={key} className={key === 'full_name' ? 'sm:col-span-2' : undefined}>
-              <FieldLabel htmlFor={`p-${key}`}>{label}</FieldLabel>
-              <Input
-                id={`p-${key}`}
-                placeholder={placeholder}
-                aria-invalid={form.invalid(`personal.${key}`) || undefined}
-                value={d.personal[key]}
-                onChange={(e) => form.set('personal', { ...d.personal, [key]: e.target.value })}
-              />
-              <Problems errors={form.problemsAt(`personal.${key}`)} />
-            </Field>
+          {CONTACT.map((contact) => (
+            <ContactField key={contact.key} form={form} contact={contact} />
           ))}
         </FieldGroup>
       </Section>
 
       <Section title="Work rights and availability" description="Scoring checks these against what a posting asks for.">
         <FieldGroup className="grid gap-4 sm:grid-cols-2">
-          <Facts form={form} name="work_authorization" />
-          <Facts form={form} name="availability" />
+          <Field className="sm:col-span-2">
+            <FieldLabel htmlFor="p-status">Work rights</FieldLabel>
+            <LongInput id="p-status" aria-describedby="p-status-about" placeholder="e.g. Australian citizen" {...factField(form, 'work_authorization', 'status')} />
+            <FieldDescription id="p-status-about">For a visa: its name, subclass and expiry date, all here.</FieldDescription>
+          </Field>
+          <Sponsorship form={form} />
           <Field>
+            <FieldLabel htmlFor="p-notice">Notice period</FieldLabel>
+            <LongInput id="p-notice" placeholder="e.g. 2 weeks" {...factField(form, 'availability', 'notice_period')} />
+          </Field>
+          <Field className="sm:col-span-2">
             <FieldLabel htmlFor="p-education">Education</FieldLabel>
-            <Input
+            <LongInput
               id="p-education"
               placeholder="e.g. Master of Information Technology"
               value={d.education_level}
-              onChange={(e) => form.set('education_level', e.target.value)}
+              onChange={(value) => form.set('education_level', value)}
             />
           </Field>
         </FieldGroup>
@@ -174,23 +210,68 @@ export function ProfileSettings({ values, onSaved, onOpenFile }: Props) {
 
 type ProfileForm = ReturnType<typeof useConfigForm<Draft, (typeof KEYS)[number]>>
 
-/** The known keys of one fact group as labelled fields; an emptied field leaves the file. */
-function Facts({ form, name }: { form: ProfileForm; name: FactKey }) {
-  const rows = form.draft?.[name] ?? []
+/** One contact detail. Leaving the field checks what it looks like; that is a hint only, it can still be saved. */
+function ContactField({ form, contact: { key, label, looksRight, hint, ...input } }: { form: ProfileForm; contact: Contact }) {
+  const [editing, setEditing] = useState(false)
+  const value = form.draft?.personal[key] ?? ''
+  const odd = !editing && looksRight !== undefined && value.trim() !== '' && !looksRight.test(value.trim())
   return (
-    <>
-      {KNOWN[name].map(([key, label, placeholder]) => (
-        <Field key={key}>
-          <FieldLabel htmlFor={`p-${key}`}>{label}</FieldLabel>
-          <Input
-            id={`p-${key}`}
-            placeholder={placeholder}
-            value={rows.find((row) => row.field && row.name === key)?.value ?? ''}
-            onChange={(e) => form.set(name, rows.map((row) => (row.field && row.name === key ? { ...row, value: e.target.value } : row)))}
-          />
-        </Field>
-      ))}
-    </>
+    <Field className={key === 'full_name' ? 'sm:col-span-2' : undefined}>
+      <FieldLabel htmlFor={`p-${key}`}>{label}</FieldLabel>
+      <Input
+        {...input}
+        id={`p-${key}`}
+        aria-invalid={form.invalid(`personal.${key}`) || undefined}
+        aria-describedby={odd ? `p-${key}-hint` : undefined}
+        value={value}
+        onFocus={() => setEditing(true)}
+        onBlur={() => setEditing(false)}
+        onChange={(e) => form.draft && form.set('personal', { ...form.draft.personal, [key]: e.target.value })}
+      />
+      {odd && (
+        <p id={`p-${key}-hint`} className="text-sm text-amber-700 dark:text-amber-400">
+          {hint}
+        </p>
+      )}
+      <Problems errors={form.problemsAt(`personal.${key}`)} />
+    </Field>
+  )
+}
+
+/** The value of a fact that has a field, and how to change it; an emptied one leaves the file. */
+function factField(form: ProfileForm, group: FactKey, name: string) {
+  const rows = form.draft?.[group] ?? []
+  const mine = (row: FactRow) => row.field && row.name === name
+  return {
+    value: rows.find(mine)?.value ?? '',
+    onChange: (value: string) => form.set(group, rows.map((row) => (mine(row) ? { ...row, value } : row))),
+  }
+}
+
+/** Yes or no, the only answers jobbot can give on a form; anything else in the file is shown to be replaced. */
+function Sponsorship({ form }: { form: ProfileForm }) {
+  const { value, onChange } = factField(form, 'work_authorization', 'sponsorship_needed')
+  const answer = value.trim().toLowerCase()
+  const other = answer !== '' && answer !== 'yes' && answer !== 'no'
+  return (
+    <Field>
+      <FieldLabel htmlFor="p-sponsorship">Needs visa sponsorship</FieldLabel>
+      <Select value={other ? '' : answer || 'unset'} onValueChange={(v) => onChange(v === 'unset' ? '' : v)}>
+        <SelectTrigger id="p-sponsorship" className="w-full" aria-describedby={other ? 'p-sponsorship-hint' : undefined}>
+          <SelectValue placeholder="Choose" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="yes">Yes</SelectItem>
+          <SelectItem value="no">No</SelectItem>
+          <SelectItem value="unset">Not set</SelectItem>
+        </SelectContent>
+      </Select>
+      {other && (
+        <p id="p-sponsorship-hint" className="text-sm text-amber-700 dark:text-amber-400">
+          The file says “{value}”. Forms are only answered from Yes or No.
+        </p>
+      )}
+    </Field>
   )
 }
 
@@ -210,7 +291,7 @@ function OtherFacts({ form }: { form: ProfileForm }) {
           const problem = nameProblem(d[group], i)
           return (
             <div key={`${group}-${i}`} className="space-y-1">
-              <div className="flex gap-2">
+              <div className="grid gap-2 sm:grid-cols-[11rem_1fr_2.25rem] sm:items-start">
                 <Input
                   aria-label="Fact"
                   placeholder="e.g. clearance"
@@ -218,8 +299,8 @@ function OtherFacts({ form }: { form: ProfileForm }) {
                   value={row.name}
                   onChange={(e) => change(group, i, { name: e.target.value })}
                 />
-                <Input aria-label="Value" placeholder="e.g. Baseline" value={row.value} onChange={(e) => change(group, i, { value: e.target.value })} />
-                <Button variant="ghost" size="icon" aria-label="Remove fact" onClick={() => form.set(group, d[group].filter((_, j) => j !== i))}>
+                <LongInput aria-label="Value" placeholder="e.g. Baseline" value={row.value} onChange={(value) => change(group, i, { value })} />
+                <Button variant="ghost" size="icon" aria-label={`Remove ${row.name || 'fact'}`} onClick={() => form.set(group, d[group].filter((_, j) => j !== i))}>
                   <Trash2Icon />
                 </Button>
               </div>

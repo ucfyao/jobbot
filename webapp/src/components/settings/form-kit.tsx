@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { errorText } from '@/lib/format'
 import { useUnsaved } from '@/lib/unsaved'
 
@@ -111,6 +112,19 @@ export function Section({ title, description, children }: { title: string; descr
 
 export function Problems({ errors }: { errors: { message: string }[] }) {
   return errors.length > 0 ? <FieldError errors={errors} /> : null
+}
+
+/** One line of text that may be long: it wraps and grows, so all of it shows, but takes no line breaks. */
+export function LongInput({ onChange, ...props }: Omit<React.ComponentProps<'textarea'>, 'onChange'> & { onChange: (v: string) => void }) {
+  return (
+    <Textarea
+      rows={1}
+      {...props}
+      className="min-h-8 resize-none py-1 leading-5.5"
+      onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.preventDefault()}
+      onChange={(e) => onChange(e.target.value.replace(/\s*\n\s*/g, ' '))}
+    />
+  )
 }
 
 /** A list of short strings as chips in one box: Enter, comma or leaving the box adds; × or Backspace removes. */
