@@ -46,7 +46,7 @@ interface Props {
   unseen: Set<number> // changed by it and not opened since
 }
 
-/** A filter that is on, above the list where the filters share one menu (below xl). Clicking it takes it off. */
+/** A filter that is on, above the list where the filters share one menu (below 90rem). Clicking it takes it off. */
 function FilterChip({ text, onRemove }: { text: string; onRemove: () => void }) {
   return (
     <Button variant="secondary" size="xs" className="max-w-full font-normal" aria-label={`Remove filter: ${text}`} onClick={onRemove}>
@@ -97,7 +97,7 @@ export function JobList({ segment, jobs, count, loading, filters, onFilters, sel
   return (
     <>
       {active > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-3 pt-3 pb-1 xl:hidden">
+        <div className="flex flex-wrap gap-1.5 px-3 pt-3 pb-1 min-[90rem]:hidden">
           {status.map((s) => (
             <FilterChip key={s} text={sentence(s)} onRemove={() => onFilters({ status: status.filter((x) => x !== s) })} />
           ))}

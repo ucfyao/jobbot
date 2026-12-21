@@ -1,7 +1,6 @@
 import { BriefcaseBusinessIcon } from 'lucide-react'
-import type { TaskState } from '@/api/types'
+import type { ReactNode } from 'react'
 import { PageLink } from '@/components/page-link'
-import { RunButton } from '@/components/run/run-button'
 import { cn } from '@/lib/utils'
 import { hashOf, type Tab, type View } from '@/lib/view'
 
@@ -14,14 +13,10 @@ const TABS: { id: Tab; title: string }[] = [
 interface Props {
   view: View
   onGo: (change: Partial<View>) => void
-  task: TaskState | null
-  onRun: () => void
-  onShowConsole: () => void
-  onStopped: () => void
-  onError: (message: string) => void
+  children?: ReactNode // at the right end
 }
 
-export function SiteHeader({ view, onGo, task, onRun, onShowConsole, onStopped, onError }: Props) {
+export function SiteHeader({ view, onGo, children }: Props) {
   const { tab } = view
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-4 sm:gap-3 lg:px-6">
@@ -47,9 +42,7 @@ export function SiteHeader({ view, onGo, task, onRun, onShowConsole, onStopped, 
           </PageLink>
         ))}
       </nav>
-      <div className="ml-auto flex items-center gap-2">
-        <RunButton task={task} onOpen={onRun} onShowConsole={onShowConsole} onStopped={onStopped} onError={onError} />
-      </div>
+      <div className="ml-auto">{children}</div>
     </header>
   )
 }
