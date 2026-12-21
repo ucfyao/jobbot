@@ -17,8 +17,10 @@ import { StatsPage } from '@/components/stats-page'
 import { Button } from '@/components/ui/button'
 import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 import { useRefreshable } from '@/hooks/useRefreshable'
+import { useUnseen } from '@/hooks/useUnseen'
 import { useWide } from '@/hooks/useWide'
 import { errorText } from '@/lib/format'
+import { liveRows } from '@/lib/live'
 import { type Segment, segmentInfo, segmentOf } from '@/lib/segments'
 import { sentOrder } from '@/lib/sent'
 import { cn } from '@/lib/utils'
@@ -151,8 +153,8 @@ export default function App() {
     else toast.dismiss('connection')
   }, [overview.error])
 
-  const touched = new Set((task.data?.events ?? []).flatMap((e) => (e.application_id !== null ? [e.application_id] : [])))
-  const busyId = task.data?.running ? (task.data.current?.application_id ?? null) : null
+  const live = liveRows(task.data)
+  const unseen = useUnseen(task.data?.run_id ?? null, live, openId)
 
   // The open application's place in what the segment shows, to step through it with J/K.
   const sent = segment === 'sent'
@@ -400,7 +402,7 @@ export default function App() {
                   className={cn('flex w-full flex-col lg:w-88 lg:shrink-0 lg:border-r', openId !== null && 'max-lg:hidden')}
                 >
                   {segment === 'sent' ? (
-                    <SentList board={board.data} openId={openId} onOpen={setOpenId} closedOpen={closedOpen} onClosedOpen={setClosedOpen} touched={touched} />
+                    <SentList board={board.data} openId={openId} onOpen={setOpenId} closedOpen={closedOpen} onClosedOpen={setClosedOpen} live={live} unseen={unseen} />
                   ) : (
                     <JobList
                       segment={segment}
@@ -413,8 +415,8 @@ export default function App() {
                       openId={openId}
                       onOpen={setOpenId}
                       onReview={decide}
-                      touched={touched}
-                      busyId={busyId}
+                      live={live}
+                      unseen={unseen}
                     />
                   )}
                 </section>

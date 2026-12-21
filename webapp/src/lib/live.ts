@@ -1,0 +1,35 @@
+import type { RunEvent, TaskState } from '@/api/types'
+
+/** What the run is doing with an application, or did last. */
+export interface LiveRow {
+  event: RunEvent
+  busy: boolean // being worked on now
+  running: boolean // the run is still going
+}
+
+const DOING: Record<string, string> = { enrich: 'reading', score: 'scoring', draft: 'drafting CV', cover: 'writing letter', apply: 'filling form' }
+const DONE: Record<string, string> = { enrich: 'read', score: 'scored', draft: 'CV drafted', cover: 'letter written', apply: 'form filled' }
+
+/** The current or last run, by application. */
+export function liveRows(task: TaskState | null): Map<number, LiveRow> {
+  const rows = new Map<number, LiveRow>()
+  if (!task) return rows
+  for (const event of task.events) {
+    if (event.application_id !== null && event.kind === 'item' && event.result !== 'busy')
+      rows.set(event.application_id, { event, busy: false, running: task.running })
+  }
+  const now = task.running ? task.current : null
+  if (now && now.application_id !== null) rows.set(now.application_id, { event: now, busy: true, running: true })
+  return rows
+}
+
+export function liveText({ event, busy }: LiveRow): string {
+  if (busy) return DOING[event.stage] ?? 'working'
+  if (event.result === 'error') return 'failed'
+  if (event.result === 'skip') return event.stage === 'score' ? 'left out' : 'skipped'
+  if (event.stage === 'apply') {
+    if (event.text.startsWith('submitted')) return 'sent'
+    if (event.result === 'warn') return 'check the log'
+  }
+  return DONE[event.stage] ?? 'updated'
+}
