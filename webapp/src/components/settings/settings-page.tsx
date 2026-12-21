@@ -1,7 +1,8 @@
-import { FileCogIcon, FileTextIcon, PlugIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
+import { FileCogIcon, FileTextIcon, PlugIcon, RefreshCwIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { getConfig } from '@/api/client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { cn } from '@/lib/utils'
@@ -12,8 +13,29 @@ import { CONFIG_FILES, YOUR_FILES } from './file-groups'
 import { IntegrationsSettings } from './integrations-settings'
 import { ProfileSettings } from './profile-settings'
 
-// The editor (CodeMirror) loads only when a page with files opens.
-const FilesSettings = lazy(() => import('./files-settings').then((m) => ({ default: m.FilesSettings })))
+// The editor (CodeMirror) loads only when a page with files opens. A tab opened before an update asks for a
+// file the update removed: say so, as a failed load would otherwise take the whole page down.
+const FilesSettings = lazy(() =>
+  import('./files-settings').then(
+    (m) => ({ default: m.FilesSettings }),
+    () => ({ default: Outdated }),
+  ),
+)
+
+function Outdated() {
+  return (
+    <Alert>
+      <RefreshCwIcon />
+      <AlertTitle>The editor did not load</AlertTitle>
+      <AlertDescription>
+        <p>jobbot was probably updated after you opened this page. Reload to get the new version.</p>
+        <Button size="sm" className="mt-2" onClick={() => window.location.reload()}>
+          Reload
+        </Button>
+      </AlertDescription>
+    </Alert>
+  )
+}
 
 const TABS: { id: SettingsTab; title: string; description: string; icon: React.ReactNode }[] = [
   { id: 'profile', title: 'Profile', description: 'Your details, work rights and skills: every CV and application form uses them.', icon: <UserIcon /> },
