@@ -18,14 +18,15 @@ export function CoverSection({ job, editing, onEditing, onSave }: Props) {
   if (editing && job.cover_text !== null) return <CoverEditor text={job.cover_text} onClose={() => onEditing(false)} onSave={onSave} />
   return (
     <div className="max-w-3xl space-y-3">
-      <div className="flex items-center gap-2">
+      <div className="flex min-h-7 items-center justify-end gap-1">
+        {TODO.test(job.cover_text ?? '') && EDITABLE.includes(job.status) && <p className="mr-auto text-xs text-muted-foreground">Until the gap is filled in, the letter is left out of the form.</p>}
         {EDITABLE.includes(job.status) && job.cover_text !== null && (
-          <Button variant="outline" size="sm" onClick={() => onEditing(true)}>
+          <Button variant="ghost" size="sm" onClick={() => onEditing(true)}>
             <PencilIcon /> Edit
           </Button>
         )}
         {job.has_cover && (
-          <Button variant="ghost" size="sm" className="ml-auto" asChild>
+          <Button variant="ghost" size="sm" asChild>
             <a href={`${coverUrl(job.application_id)}?v=${encodeURIComponent(job.updated_at)}`} target="_blank" rel="noreferrer">
               <FileTextIcon /> PDF
             </a>
@@ -61,7 +62,13 @@ function CoverEditor({ text: saved, onClose, onSave }: { text: string; onClose: 
     if (!el) return
     el.focus({ preventScroll: true })
     const gap = TODO.exec(el.value)
-    if (gap) el.setSelectionRange(gap.index, gap.index + gap[0].length)
+    if (gap) {
+      el.setSelectionRange(gap.index, gap.index + gap[0].length)
+      // The letter can be higher than the pane: scroll to about where the gap is in it, not to its middle.
+      const y = (el.offsetHeight * gap.index) / el.value.length
+      el.style.scrollMarginTop = `${-y}px`
+      el.style.scrollMarginBottom = `${y - el.offsetHeight}px`
+    }
     el.scrollIntoView({ block: 'center' })
   }, [])
 

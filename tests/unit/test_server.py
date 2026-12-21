@@ -197,6 +197,22 @@ def test_notes_are_kept_per_application_newest_first(client: TestClient, db) -> 
     assert [n["text"] for n in client.get(f"/api/jobs/{a}").json()["notes"]] == ["Technical round on Monday"]
 
 
+def test_a_note_can_be_corrected_and_the_list_shows_the_newest(client: TestClient, db) -> None:  # noqa: ANN001
+    a = add(db, 1, 90)
+    b = add(db, 2, 80)
+    old = client.post(f"/api/applications/{a}/notes", json={"text": "Salary 150k"}).json()
+    client.post(f"/api/applications/{a}/notes", json={"text": "HR call booked"})
+    url = f"/api/applications/{a}/notes/{old['id']}"
+    assert client.put(url, json={"text": " "}).status_code == 422
+    assert client.put(f"/api/applications/{b}/notes/{old['id']}", json={"text": "x"}).status_code == 404
+    edited = client.put(url, json={"text": " Salary 160k "}).json()
+    assert (edited["text"], edited["created_at"]) == ("Salary 160k", old["created_at"])
+    notes = client.get(f"/api/jobs/{a}").json()["notes"]
+    assert [n["text"] for n in notes] == ["HR call booked", "Salary 160k"]  # an edit does not move it up
+    listed = {job["application_id"]: job["last_note"] for job in client.get("/api/jobs").json()["items"]}
+    assert listed == {a: "HR call booked", b: None}
+
+
 def test_the_interview_board_moves_applications_between_lanes(client: TestClient, db) -> None:  # noqa: ANN001
     def sent(n: int) -> int:
         app_id = add(db, n, 80)

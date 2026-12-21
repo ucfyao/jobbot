@@ -58,6 +58,7 @@ export interface JobSummary {
   discovered_at: string
   updated_at: string
   waiting_for: string[] // stages that would take it now
+  last_note: string | null // the newest thing the person wrote about it
 }
 
 export interface JobPage {
@@ -118,7 +119,17 @@ export interface ApplyTry {
   answers: GivenAnswer[]
 }
 
+/** The posting read for the person: what the job is, and how it meets their CV. */
+export interface Brief {
+  what: string
+  facts: string[] // a few words each, beside the place and the pay
+  fits: string[]
+  unsure: string[]
+  against: string[]
+}
+
 export interface JobDetail extends JobSummary {
+  brief?: Brief | null
   description: string
   enriched: boolean // jobbot has tried to read the posting
   salary: string | null

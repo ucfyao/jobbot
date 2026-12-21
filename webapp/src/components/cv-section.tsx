@@ -12,9 +12,8 @@ import { Textarea } from '@/components/ui/textarea'
 export const EDITABLE: Status[] = ['drafted', 'ready', 'needs_manual', 'blocked']
 const REDRAFTABLE: Status[] = ['drafted', 'ready']
 
-// Beside the job description it fills its column. Above it, it is narrower than the page: the PDF scrolls by itself,
-// so the margin beside it scrolls the page.
-const SECTION = 'flex min-w-0 max-w-3xl flex-col gap-2 @4xl:max-w-none'
+// It fills its column, which has the job beside it when there is room.
+const SECTION = 'flex min-w-0 max-w-3xl flex-1 flex-col gap-2 @4xl:max-w-none'
 
 interface Props {
   job: JobDetail
@@ -40,7 +39,6 @@ export function CvSection({ job, busy, onSave, onRedraft }: Props) {
   if (text !== null) {
     return (
       <section className={SECTION}>
-        <SectionTitle title="CV" />
         <div className="flex flex-1 flex-col overflow-hidden rounded-lg border">
           <Textarea
             aria-label="CV text"
@@ -66,18 +64,19 @@ export function CvSection({ job, busy, onSave, onRedraft }: Props) {
   const src = `${cvUrl(job.application_id)}?v=${encodeURIComponent(job.updated_at)}`
   return (
     <section className={SECTION}>
-      <SectionTitle title="CV">
+      <SectionTitle>
+        <span className="mr-auto" />
         {canEdit && (
-          <Button variant="outline" size="sm" onClick={() => setText(job.cv_text)}>
+          <Button variant="ghost" size="sm" onClick={() => setText(job.cv_text)}>
             <PencilIcon /> Edit
           </Button>
         )}
         {canRedraft && (
-          <Button variant="outline" size="sm" aria-expanded={asking} disabled={busy} onClick={() => setAsking(!asking)}>
+          <Button variant="ghost" size="sm" aria-expanded={asking} disabled={busy} onClick={() => setAsking(!asking)}>
             <RefreshCwIcon /> Regenerate
           </Button>
         )}
-        <Button variant="ghost" size="sm" className="ml-auto" asChild>
+        <Button variant="ghost" size="sm" asChild>
           <a href={src} target="_blank" rel="noreferrer">
             Open in a new tab <ExternalLinkIcon />
           </a>

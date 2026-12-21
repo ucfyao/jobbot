@@ -46,6 +46,7 @@ class JobSummary(BaseModel):
     discovered_at: datetime
     updated_at: datetime
     waiting_for: list[str] = Field(default_factory=list)  # stages that would take it now
+    last_note: str | None = None  # the newest thing the person wrote about it
 
 
 class JobPage(BaseModel):

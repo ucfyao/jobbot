@@ -1,12 +1,11 @@
 import { ChevronRightIcon } from 'lucide-react'
 import { useState } from 'react'
 import { tryScreenshotUrl } from '@/api/client'
-import type { ApplyTry, GivenAnswer } from '@/api/types'
+import type { ApplyTry as Try, GivenAnswer } from '@/api/types'
+import { shortError } from '@/lib/activity'
+import { LONG_ANSWER, sortAnswers, SOURCE } from '@/lib/answers'
 import { formatTime, sentence } from '@/lib/format'
 import { cn } from '@/lib/utils'
-
-// Answers jobbot can trace to the person's own files; the rest the form agent worked out or guessed.
-const SOURCE: Record<string, string> = { rule: 'answers.yaml', config: 'profile', cover: 'cover letter', human: 'you' }
 
 const RESULT: Record<string, string> = {
   dry_run: 'Dry run: filled, not sent',
@@ -14,63 +13,62 @@ const RESULT: Record<string, string> = {
   submitted: 'Sent',
   unconfirmed: 'Sent, no confirmation seen',
 }
+const SENT = ['submitted', 'unconfirmed']
 
-/** The answers that did not come from the person's files. */
-export const answersToCheck = (item: ApplyTry) => item.answers.filter((a) => !(a.source in SOURCE))
-
-function heading(item: ApplyTry) {
-  const when = item.created_at ? `${formatTime(item.created_at)} · ` : ''
-  return `${when}${RESULT[item.result] ?? sentence(item.result)}${item.steps ? ` · ${item.steps} steps` : ''}`
+/** The form as the last go left it. */
+export function FormShot({ applicationId, item }: { applicationId: number; item: Try }) {
+  const url = tryScreenshotUrl(applicationId, item.id)
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="block">
+      <img className="w-full rounded-lg border" src={url} alt="The form as it was left" />
+    </a>
+  )
 }
 
-/** What the last go at the application form put in it, so a dry run can be checked before a real send. */
-export function ApplyTries({ applicationId, tries }: { applicationId: number; tries: ApplyTry[] }) {
-  const [showKnown, setShowKnown] = useState(false)
-  const [last, ...older] = tries
-  if (!last) return null
-  const toCheck = answersToCheck(last)
-  const known = last.answers.filter((a) => a.source in SOURCE)
+/** What the last go at the application form put in it, the answers that need the person first. Earlier goes are in the history. */
+export function ApplyTry({ item }: { item: Try }) {
+  const { check, key, rest } = sortAnswers(item)
+  const failed = item.result === 'failed'
+  // The applier starts its notes with the job ("Acme — Engineer: "), which the page says already.
+  const notes = failed ? shortError(item.notes) : item.notes.replace(/^[^\n]{1,200}? — [^\n]{1,200}?: /, '')
   return (
-    <div className="space-y-3">
-      <p className="text-sm font-medium">{heading(last)}</p>
-      {last.notes && <p className="text-sm whitespace-pre-line text-muted-foreground">{last.notes}</p>}
-      {toCheck.length > 0 && (
-        <>
-          <p className="text-sm text-amber-700 dark:text-amber-300">
-            {toCheck.length === 1 ? 'This answer is' : `These ${toCheck.length} answers are`} not from your files. Check before you send:
-          </p>
-          <Answers answers={toCheck} />
-        </>
-      )}
-      {known.length > 0 && (
+    <div className="space-y-4 wrap-anywhere">
+      <p className="text-sm text-muted-foreground">
+        <span className="font-medium text-foreground">{RESULT[item.result] ?? sentence(item.result)}</span>
+        {item.created_at && ` · ${formatTime(item.created_at)}`}
+      </p>
+      {check.length > 0 && (
         <div className="space-y-2">
-          <button
-            type="button"
-            aria-expanded={showKnown}
-            onClick={() => setShowKnown(!showKnown)}
-            className="flex cursor-pointer items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ChevronRightIcon className={cn('size-4 transition-transform', showKnown && 'rotate-90')} />
-            {known.length} answer{known.length === 1 ? '' : 's'} from your files
-          </button>
-          {showKnown && <Answers answers={known} />}
+          <h4 className="text-sm font-medium">{SENT.includes(item.result) ? 'Not from your files' : 'Check these: they are not from your files'}</h4>
+          <Answers answers={check} />
         </div>
       )}
-      {last.has_screenshot && (
-        <a href={tryScreenshotUrl(applicationId, last.id)} target="_blank" rel="noreferrer" className="block">
-          <img className="max-h-80 w-full rounded-lg border object-cover object-top" src={tryScreenshotUrl(applicationId, last.id)} alt="The form as it was left" />
-        </a>
+      {key.length > 0 && (
+        <div className="space-y-2">
+          <h4 className="text-sm font-medium">From your files, and they matter</h4>
+          <Answers answers={key} />
+        </div>
       )}
-      {older.length > 0 && (
-        <ul className="space-y-1 text-xs text-muted-foreground">
-          {older.map((item) => (
-            <li key={item.id}>
-              {heading(item)}
-              {item.notes && `: ${item.notes}`}
-            </li>
-          ))}
-        </ul>
+      {notes && <p className="max-w-3xl text-sm whitespace-pre-line text-muted-foreground">{notes}</p>}
+      {rest.length > 0 && (
+        <Fold title={`${rest.length} ${check.length + key.length > 0 ? 'other ' : ''}answer${rest.length === 1 ? '' : 's'}`}>
+          <Answers answers={rest} />
+        </Fold>
       )}
+    </div>
+  )
+}
+
+/** One line that opens what is good to have but seldom needed. */
+export function Fold({ title, from = false, children }: { title: string; from?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(from)
+  return (
+    <div className="space-y-2">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex cursor-pointer items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <ChevronRightIcon className={cn('size-4 transition-transform', open && 'rotate-90')} />
+        {title}
+      </button>
+      {open && children}
     </div>
   )
 }
@@ -78,15 +76,18 @@ export function ApplyTries({ applicationId, tries }: { applicationId: number; tr
 function Answers({ answers }: { answers: GivenAnswer[] }) {
   return (
     <dl className="divide-y rounded-lg border text-sm">
-      {answers.map((given, index) => (
-        <div key={`${index}-${given.question}`} className="grid grid-cols-5 gap-3 px-3 py-1.5">
-          <dt className="col-span-2 text-muted-foreground">{given.question}</dt>
-          <dd className="col-span-3 break-words">
-            {given.answer}
-            {given.source in SOURCE && <span className="ml-2 text-xs text-muted-foreground">{SOURCE[given.source]}</span>}
-          </dd>
-        </div>
-      ))}
+      {answers.map((given, index) => {
+        const long = given.answer.length > LONG_ANSWER
+        return (
+          <div key={`${index}-${given.question}`} className={cn('px-3 py-1.5', long ? 'space-y-1' : 'grid grid-cols-5 gap-3')}>
+            <dt className="col-span-2 text-muted-foreground">{given.question}</dt>
+            <dd className="col-span-3 max-w-3xl break-words">
+              {given.answer}
+              {given.source in SOURCE && <span className="ml-2 text-xs text-muted-foreground">{SOURCE[given.source]}</span>}
+            </dd>
+          </div>
+        )
+      })}
     </dl>
   )
 }

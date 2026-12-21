@@ -52,7 +52,8 @@ export function scoreTone(score: number | null): string {
   return 'bg-muted text-muted-foreground'
 }
 
-/** Some job sites run a bold heading into its text ("**The role**We are…"): puts the text in a paragraph of its own. */
+/** Some job sites run a bold heading into its text ("**The role**We are…", or with four stars, which Markdown shows as they are):
+ * puts the heading and the text in paragraphs of their own. Rows of stars written as decoration are left out. */
 export function splitHeadings(markdown: string): string {
-  return markdown.replace(/^(\*\*[^*\n]+\*\*)(?=[A-Z])/gm, '$1\n\n')
+  return markdown.replace(/ ?(?:\\\*){2,} ?/g, '').replace(/(?:^|(?<=\*{4}))\*{4}([^*\n]+)\*{4}/gm, '\n\n**$1**\n\n').replace(/^(\*\*[^*\n]+\*\*)(?=[A-Z])/gm, '$1\n\n')
 }

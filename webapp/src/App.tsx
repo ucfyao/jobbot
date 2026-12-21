@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { addNote, deleteNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, restore, review, saveCover, saveCv, saveDescription, startRun } from '@/api/client'
+import { addNote, deleteNote, editNote, getBoard, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, restore, review, saveCover, saveCv, saveDescription, startRun } from '@/api/client'
 import type { JobDetail as Job, Lane, Outcome, ReviewDecision, SetupId } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
 import { FilterBar } from '@/components/filter-bar'
@@ -321,9 +321,9 @@ export default function App() {
     refreshAll()
   }
 
-  async function saveNote(id: number, text: string): Promise<boolean> {
+  async function saveNote(id: number, text: string, noteId?: number): Promise<boolean> {
     try {
-      await addNote(id, text)
+      await (noteId === undefined ? addNote(id, text) : editNote(id, noteId, text))
       refreshAll()
       return true
     } catch (e) {
@@ -465,6 +465,7 @@ export default function App() {
                     }}
                     onDescription={(text) => (open ? describe(open.application_id, text) : Promise.resolve())}
                     onAddNote={(text) => (open ? saveNote(open.application_id, text) : Promise.resolve(false))}
+                    onEditNote={(noteId, text) => (open ? saveNote(open.application_id, text, noteId) : Promise.resolve(false))}
                     onDeleteNote={(noteId) => open && removeNote(open.application_id, noteId)}
                     onSaveCv={(text) => (open ? editCv(open.application_id, text) : Promise.resolve(false))}
                     onSaveCover={(text) => (open ? editCover(open.application_id, text) : Promise.resolve(false))}
