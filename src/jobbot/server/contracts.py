@@ -13,7 +13,8 @@ Routes (all under /api):
   POST /decisions/{id}                      -> TaskState        body: DecisionAnswer
   GET  /decisions/{id}/screenshot           -> the PNG
   GET  /stats?days=                         -> StatsView
-  GET  /brief                               -> Brief
+  GET  /runs?before=&limit=                 -> list[RunSummary]  (the history, newest first)
+  GET  /runs/{id}                           -> RunDetail
 """
 
 from __future__ import annotations
@@ -177,32 +178,93 @@ class DecisionAnswer(BaseModel):
     answer: Literal["send", "decline", "continue", "later", "skip"]
 
 
+class RunEvent(BaseModel):
+    at: datetime
+    stage: str
+    kind: Literal["start", "item", "end"]
+    result: Literal["ok", "skip", "warn", "error", "busy", "info"]
+    text: str = ""
+    application_id: int | None = None
+    label: str = ""
+
+
+class StageProgress(BaseModel):
+    stage: str
+    state: Literal["running", "done", "failed"]
+    done: int
+    total: int | None
+    summary: str
+    errors: list[str]
+    seconds: float
+
+
+class RunSummary(BaseModel):
+    id: int
+    kind: str
+    label: str
+    trigger: Literal["dashboard", "cli", "schedule"]
+    started_at: datetime
+    finished_at: datetime | None
+    outcome: Literal["ok", "error", "stopped", "running", "interrupted"]
+    summary: str
+    error: str | None
+    stages: list[StageProgress]
+
+
+class RunDetail(RunSummary):
+    events: list[RunEvent]
+
+
 class TaskState(BaseModel):
     kind: Literal["run", "apply", "login", "mail"]
     label: str
     running: bool
-    lines: list[str] = Field(default_factory=list)
     error: str | None = None
     decisions: list[Decision] = Field(default_factory=list)
     started_at: datetime
     finished_at: datetime | None = None
+    run_id: int | None = None
+    summary: str = ""  # how the run ended, once the caller has set it
+    stages: list[StageProgress] = Field(default_factory=list)
+    events: list[RunEvent] = Field(default_factory=list)  # the latest 200
+    current: RunEvent | None = None  # the item being worked on
 
 
-class Rate(BaseModel):
+class StatsReason(BaseModel):
+    text: str
+    count: int
+    waiting: bool  # still in progress, not lost
+
+
+class FunnelStep(BaseModel):
+    key: str  # found | passed | drafted | approved | sent | answered | interview | offer
+    label: str
+    count: int
+    reasons: list[StatsReason]  # why applications at the step before stopped there; top 3, then "other"
+
+
+class WeekCount(BaseModel):
+    week: str  # the Monday the ISO week starts
+    found: int
+    drafted: int
+    sent: int
+    answered: int
+
+
+class BreakdownRow(BaseModel):
     key: str
+    found: int
+    passed: int
     sent: int
     answered: int
     interviews: int
 
 
 class StatsView(BaseModel):
-    funnel: dict[str, int]
-    total: Rate
-    by: dict[str, list[Rate]]
-
-
-class Brief(BaseModel):
-    text: str | None
+    days: int | None  # the range: jobs found in the last N days; None for all time
+    funnel: list[FunnelStep]
+    weekly: list[WeekCount]  # the last 12 ISO weeks, oldest first; ignores the range
+    by: dict[str, list[BreakdownRow]]  # source | ats | score | master | location | work_mode | query
 
 
 # ── Settings ─────────────────────────────────────────────────────────────────

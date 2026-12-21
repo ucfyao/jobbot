@@ -1,112 +1,75 @@
 import { useState } from 'react'
 import { getStats } from '@/api/client'
-import type { Rate, Status } from '@/api/types'
-import { STATUSES } from '@/api/types'
-import { StatusBadge } from '@/components/badges'
+import type { Dimension } from '@/api/types'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 import { useRefreshable } from '@/hooks/useRefreshable'
+import { Breakdown, DIMENSIONS } from './stats/breakdown'
+import { Funnel } from './stats/funnel'
+import { SMALL } from './stats/shared'
+import { Weekly } from './stats/weekly'
 
-const pct = (n: number, of: number) => (of ? `${Math.round((100 * n) / of)}%` : '–')
-
-function RateCard({ title, rows }: { title: string; rows: Rate[] }) {
-  return (
-    <Card className="gap-3">
-      <CardHeader>
-        <CardTitle className="text-sm">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing sent yet.</p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead />
-                <TableHead className="text-right">Sent</TableHead>
-                <TableHead className="text-right">Answered</TableHead>
-                <TableHead className="text-right">Interviews</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.key}>
-                  <TableCell className="capitalize">{row.key.replaceAll('_', ' ')}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.sent}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {row.answered} <span className="text-muted-foreground">{pct(row.answered, row.sent)}</span>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {row.interviews} <span className="text-muted-foreground">{pct(row.interviews, row.sent)}</span>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
+const RANGES = [
+  { value: '7', title: 'Last 7 days' },
+  { value: '30', title: 'Last 30 days' },
+  { value: '90', title: 'Last 90 days' },
+  { value: 'all', title: 'All time' },
+]
 
 export function StatsPage() {
-  const [days, setDays] = useState('all')
-  const { data } = useRefreshable(() => getStats(days === 'all' ? null : Number(days)), [days])
-  const t = data?.total
+  const [days, setDays] = useLocalStorageState('jobbot-stats-range', 'all')
+  const [stored, setDimension] = useState<Dimension>('source')
+  const range = RANGES.some((r) => r.value === days) ? days : 'all'
+  const dimension = DIMENSIONS.some((d) => d.id === stored) ? stored : 'source'
+  const { data } = useRefreshable(() => getStats(range === 'all' ? null : Number(range)), [range])
+
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <Select value={days} onValueChange={setDays}>
-          <SelectTrigger className="w-40" size="sm">
+    <div className="@container/stats space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="text-sm text-muted-foreground">
+          Jobs found in the range, followed through every later step. A rate over fewer than {SMALL} applications shows as –.
+        </p>
+        <Select value={range} onValueChange={setDays}>
+          <SelectTrigger className="w-40" size="sm" aria-label="Jobs found in">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All time</SelectItem>
-            <SelectItem value="7">Last 7 days</SelectItem>
-            <SelectItem value="30">Last 30 days</SelectItem>
-            <SelectItem value="90">Last 90 days</SelectItem>
+            {RANGES.map((r) => (
+              <SelectItem key={r.value} value={r.value}>
+                {r.title}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {[
-          ['Sent', t?.sent, null],
-          ['Answer rate', t ? pct(t.answered, t.sent) : undefined, t ? `${t.answered} answered` : null],
-          ['Interview rate', t ? pct(t.interviews, t.sent) : undefined, t ? `${t.interviews} interviews` : null],
-        ].map(([title, value, hint]) => (
-          <Card key={String(title)} className="gap-2">
-            <CardHeader>
-              <CardDescription>{title}</CardDescription>
-              <CardTitle className="text-3xl font-semibold tabular-nums">
-                {value ?? <Skeleton className="h-9 w-16" />}
-              </CardTitle>
-            </CardHeader>
-            {hint && <CardContent className="text-sm text-muted-foreground">{hint}</CardContent>}
-          </Card>
-        ))}
-      </div>
-      <Card className="gap-3">
+
+      <Card className="gap-4">
         <CardHeader>
-          <CardTitle className="text-sm">Funnel</CardTitle>
-          <CardDescription>Where every application is now</CardDescription>
+          <CardTitle>Funnel</CardTitle>
+          <CardDescription>Each share is of the step before. Beside it, why the rest stopped there.</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          {data &&
-            STATUSES.filter((s: Status) => data.funnel[s]).map((status) => (
-              <div key={status} className="flex items-center gap-1.5 rounded-lg border px-2 py-1">
-                <span className="font-semibold tabular-nums">{data.funnel[status]}</span>
-                <StatusBadge status={status} />
-              </div>
-            ))}
+        <CardContent>{data ? <Funnel steps={data.funnel} /> : <Skeleton className="h-64" />}</CardContent>
+      </Card>
+
+      <Card className="gap-4">
+        <CardHeader>
+          <CardTitle>Last 12 weeks</CardTitle>
+          <CardDescription>Counted in the week each one happened, whatever the range above.</CardDescription>
+        </CardHeader>
+        <CardContent>{data ? <Weekly weeks={data.weekly} /> : <Skeleton className="h-28" />}</CardContent>
+      </Card>
+
+      <Card className="gap-4">
+        <CardHeader>
+          <CardTitle>Breakdown</CardTitle>
+          <CardDescription>The funnel split by one thing at a time, most jobs first.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {data ? <Breakdown dimension={dimension} onDimension={setDimension} rows={data.by[dimension] ?? []} /> : <Skeleton className="h-48" />}
         </CardContent>
       </Card>
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
-        <RateCard title="By platform" rows={data?.by.platform ?? []} />
-        <RateCard title="By ATS" rows={data?.by.ats ?? []} />
-        <RateCard title="By score" rows={data?.by.score ?? []} />
-      </div>
     </div>
   )
 }

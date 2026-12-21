@@ -14,8 +14,11 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def connect(path: Path | str) -> sqlite3.Connection:
-    """Open the database in autocommit mode and create missing tables. Use `transaction()` to group writes."""
+def connect(path: Path | str, *, migrate: bool = True) -> sqlite3.Connection:
+    """Open the database in autocommit mode. Use `transaction()` to group writes.
+
+    `migrate` brings the schema up to date first. A CLI command does that on its one connection; the server
+    does it once when it starts and opens each request's connection with migrate=False."""
     if str(path) != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, isolation_level=None, timeout=30, check_same_thread=False)
@@ -24,7 +27,8 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout = 30000")
     if str(path) != ":memory:":
         conn.execute("PRAGMA journal_mode = WAL")
-    create_schema(conn)
+    if migrate:
+        create_schema(conn)
     return conn
 
 
@@ -33,16 +37,22 @@ def connect(path: Path | str) -> sqlite3.Connection:
 ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("applications", "stage", "TEXT"),
     ("answers_log", "run_id", "INTEGER REFERENCES apply_runs(id) ON DELETE CASCADE"),
+    ("job_sources", "query", "TEXT"),
 ]
 
 
 def create_schema(conn: sqlite3.Connection) -> None:
-    """Run schema.sql, then add any column an older database lacks. Safe on every connect."""
+    """Run schema.sql, then add any column an older database lacks. Safe to run again."""
     sql = resources.files("jobbot.db").joinpath("schema.sql").read_text(encoding="utf-8")
     conn.executescript(sql)
     for table, column, decl in ADDED_COLUMNS:
         if column not in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            except sqlite3.OperationalError as e:
+                # Another connection (a concurrent request, or the CLI) added it between the check and here.
+                if "duplicate column name" not in str(e):
+                    raise
 
 
 @contextmanager

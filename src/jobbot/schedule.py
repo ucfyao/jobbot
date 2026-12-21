@@ -45,6 +45,7 @@ def job_for(stages: list[str], hour: int, minute: int, data_dir: Path) -> Job:
         "JOBBOT_CONFIG_DIR": str(paths.config_dir().resolve()),
         "JOBBOT_DATA_DIR": str(data_dir.expanduser().resolve()),
         "PYTHONUNBUFFERED": "1",  # launchd logs are files: write them as the run goes
+        "JOBBOT_TRIGGER": "schedule",  # its runs show as scheduled in the history
     }
     return Job(
         python=Path(sys.executable).resolve(),

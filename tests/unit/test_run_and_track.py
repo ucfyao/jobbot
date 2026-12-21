@@ -15,9 +15,10 @@ from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, Evaluation, GhostRisk, Platform, RawJob, Status
-from jobbot.notify import brief, last_run, report_run, send
+from jobbot.notify import brief, report_run, send
+from jobbot.pipeline import progress
 from jobbot.pipeline.runner import STAGE_ORDER, StageResult, UnknownStage, resolve, run
-from jobbot.pipeline.track import record, stats, track
+from jobbot.pipeline.track import record, track
 from jobbot.settings import NotifySettings, Settings, TrackSettings
 
 runner = CliRunner()
@@ -121,20 +122,6 @@ def test_the_person_records_news(conn: sqlite3.Connection) -> None:
     assert repo.events_for(conn, app_id)[-1].note == "phone screen Tue"
 
 
-def test_stats_count_answers_and_interviews_by_dimension(conn: sqlite3.Connection) -> None:
-    a = sent(conn, 1, 2, score=90)
-    b = sent(conn, 2, 3, score=70, platform=Platform.INDEED)
-    sent(conn, 3, 40, score=90)
-    record(conn, a, "interview")
-    record(conn, b, "rejected")
-    result = stats(conn, now=NOW)
-    assert (result.total.sent, result.total.answered, result.total.interviews) == (3, 2, 1)
-    assert result.by["score"]["85+"].interviews == 1 and result.by["score"]["60-74"].answered == 1
-    assert result.by["platform"]["indeed"].sent == 1
-    assert stats(conn, days=7, now=NOW).total.sent == 2
-    assert "67%" in result.total.line("all")
-
-
 # ── brief and channels ───────────────────────────────────────────────────────
 
 
@@ -164,26 +151,16 @@ def test_brief_lists_what_waits_and_is_sent_to_every_channel(
     assert (tmp_path / "notes/jb.md").read_text() == text and out.read_text() == text
 
 
-def test_a_run_is_kept_so_the_brief_can_be_shown_again_later(
-    conn: sqlite3.Connection, tmp_path: Path
-) -> None:
+def test_reporting_a_run_writes_the_brief(conn: sqlite3.Connection, tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path / "data")
     due = sent(conn, 2, 15)
     report = track(conn, TrackSettings(), now=NOW)
     summary, problems = report_run(conn, settings, ["track: 1 to follow up"], report.follow_ups, now=NOW)
     assert problems == [] and summary == "1 to follow up"
-    assert "## This run\n- track: 1 to follow up" in (tmp_path / "data/brief.md").read_text()
-    run = last_run(settings)
-    assert run is not None and run.lines == ["track: 1 to follow up"] and run.at == NOW
-    assert run.follow_ups[0].application_id == due
-
-    drafted = application(conn, 3)  # something to review since the run
-    for status in (Status.SCORED, Status.DRAFTED):
-        repo.transition(conn, drafted, status, actor=Actor.SYSTEM)
-    later, _ = brief(conn, settings, run.lines, run.follow_ups, ran_at=run.at, where="dashboard")
-    assert later.startswith(f"# jobbot — last run {NOW.astimezone():%Y-%m-%d %H:%M}")
-    assert "- 1 to review (Applications → To review)" in later  # counted now, in the dashboard's words
-    assert f"- {due} Company 2 — Engineer 2: sent 15 days ago" in later
+    text = (tmp_path / "data/brief.md").read_text()
+    assert "## This run\n- track: 1 to follow up" in text
+    assert f"- {due} Company 2 — Engineer 2: sent 15 days ago" in text
+    assert not (tmp_path / "data/last_run.json").exists()  # the run itself is in the runs table now
 
 
 def test_brief_counts_model_calls_per_stage(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -218,6 +195,7 @@ def test_the_launchd_job_avoids_v1s_traps(tmp_path: Path, monkeypatch: pytest.Mo
     assert env["PATH"].startswith("/Users/me/.local/bin") and env["JOBBOT_DATA_DIR"] == str(
         (tmp_path / "data").resolve()
     )
+    assert env["JOBBOT_TRIGGER"] == "schedule" and "JOBBOT_TRIGGER=schedule" in schedule.cron_line(job)
     assert "site-packages" in env["PYTHONPATH"]
     assert spec["StandardOutPath"].endswith("Library/Logs/jobbot/run.log")
     assert spec["StartCalendarInterval"] == {"Hour": 8, "Minute": 30}
@@ -252,8 +230,13 @@ def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> N
     assert runner.invoke(app, ["run", "bogus"]).exit_code == 1
     result = runner.invoke(app, ["run", "track"])
     assert result.exit_code == 0, result.output
-    assert "track: 0 to follow up, 0 marked ghosted" in result.output and "nothing waiting" in result.output
+    assert "track     done: 0 to follow up, 0 marked ghosted" in result.output
+    assert "nothing waiting" in result.output
     assert "# jobbot" in (tmp_path / "data" / "brief.md").read_text()
+    conn = connect(tmp_path / "data" / "jobbot.db")
+    [kept] = conn.execute("SELECT trigger, outcome, summary FROM runs").fetchall()
+    assert tuple(kept) == ("cli", "ok", "nothing waiting")
+    conn.close()
     conn = connect(tmp_path / "data" / "jobbot.db")
     app_id = sent(conn, 1, 1)
     conn.commit()
@@ -261,7 +244,25 @@ def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> N
     result = runner.invoke(app, ["track", "--replied", str(app_id)])
     assert f"{app_id} -> replied" in result.output
     result = runner.invoke(app, ["stats"])
-    assert "sent    1  answered   1 (100%)" in result.output
+    assert result.exit_code == 0, result.output
+    assert "Sent" in result.output and "Answered" in result.output and "by source" in result.output
+    assert runner.invoke(app, ["stats", "--by", "colour"]).exit_code != 0
+
+
+def test_the_cli_prints_why_a_stage_failed(
+    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert runner.invoke(app, ["init"]).exit_code == 0
+
+    async def boom() -> StageResult:
+        raise RuntimeError("no network")
+
+    monkeypatch.setattr("jobbot.pipeline.runner.build_stages", lambda settings, conn: {"track": boom})
+    result = runner.invoke(app, ["run", "track"])
+    assert "  ! RuntimeError: no network" in result.output
+    conn = connect(tmp_path / "data" / "jobbot.db")
+    assert conn.execute("SELECT outcome FROM runs").fetchone()[0] == "error"
+    conn.close()
 
 
 def test_skills_are_linked(config_dir: Path, tmp_path: Path) -> None:
@@ -271,3 +272,27 @@ def test_skills_are_linked(config_dir: Path, tmp_path: Path) -> None:
     assert linked == ["jobbot", "jobbot-add", "jobbot-facts", "jobbot-plugin"]
     assert all((tmp_path / "skills" / name / "SKILL.md").is_file() for name in linked)
     assert "kept" in runner.invoke(app, ["install-skills", "--target", str(tmp_path / "skills")]).output
+
+
+async def test_the_runner_marks_each_stage_even_a_failing_one() -> None:
+    async def ok() -> StageResult:
+        return StageResult("discover", "3 new")
+
+    async def boom() -> StageResult:
+        raise RuntimeError("no network")
+
+    async def capped() -> StageResult:
+        return StageResult("score", "1 scored", stopped="quota")
+
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await run(["discover", "enrich", "score"], {"discover": ok, "enrich": boom, "score": capped})
+    assert [(e.stage, e.kind, e.result, e.text) for e in seen] == [
+        ("discover", "start", "info", ""),
+        ("discover", "end", "ok", "3 new"),
+        ("enrich", "start", "info", ""),
+        ("enrich", "end", "error", "failed"),
+        ("score", "start", "info", ""),
+        ("score", "end", "warn", "1 scored"),
+    ]
+    assert seen[3].errors == ("RuntimeError: no network",) and seen[5].stopped == "quota"

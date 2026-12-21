@@ -26,6 +26,7 @@ from jobbot.llm import prompts
 from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
+from jobbot.pipeline import progress
 from jobbot.render.pdf import build_resume_html, parse_resume, render_pdf
 from jobbot.settings import DraftSettings
 
@@ -202,7 +203,9 @@ async def draft(
     and move the application to drafted."""
     to_pdf = render or render_pdf
     report = DraftReport()
-    for app in repo.pending(conn, repo.Stage.DRAFT, limit):
+    apps = repo.pending(conn, repo.Stage.DRAFT, limit)
+    progress.expect("draft", len(apps))
+    for app in apps:
         job = repo.get_job(conn, app.job_id)
         evaluation = repo.latest_evaluation(conn, app.job_id)
         if job is None:
@@ -212,6 +215,8 @@ async def draft(
             if evaluation and evaluation.master in material.masters
             else next(iter(material.masters))
         )
+        label = progress.job_label(job.company, job.title)
+        progress.item("draft", "busy", f"tailoring from {master}", application_id=app.id, label=label)
         try:
             tailored = await tailor_resume(llm, material, master, job, cfg)
         except (UsageLimitError, QuotaExceeded) as error:
@@ -219,16 +224,22 @@ async def draft(
             break
         except ProviderError as error:
             report.errors.append(f"{job.company} — {job.title}: {error}")
+            progress.item("draft", "error", str(error), application_id=app.id, label=label)
             continue
         if not tailored.text:
-            report.errors.append(
-                f"{job.company} — {job.title}: no usable CV after {tailored.attempts} attempts"
-            )
+            why = f"no usable CV after {tailored.attempts} attempts"
+            report.errors.append(f"{job.company} — {job.title}: {why}")
+            progress.item("draft", "error", why, application_id=app.id, label=label)
             continue
         await _save(conn, app.id, output / str(job.id), master, tailored, to_pdf)
         repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM, note=f"{master}: {tailored.status}")
         report.drafted += 1
         report.flagged += bool(tailored.risk_flags)
+        flags = len(tailored.risk_flags)
+        if flags:
+            progress.item("draft", "warn", f"{master}: {flags} to check", application_id=app.id, label=label)
+        else:
+            progress.item("draft", "ok", f"{master}: {tailored.status}", application_id=app.id, label=label)
     return report
 
 

@@ -35,3 +35,6 @@ webapp/dist/
 # OS
 .DS_Store
 .gstack/
+
+# Brainstorming mockups
+.superpowers/

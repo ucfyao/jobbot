@@ -159,28 +159,99 @@ export interface Decision {
 
 export type Answer = 'send' | 'decline' | 'continue' | 'later' | 'skip'
 
+export type EventResult = 'ok' | 'skip' | 'warn' | 'error' | 'busy' | 'info'
+
+export interface RunEvent {
+  at: string
+  stage: string
+  kind: 'start' | 'item' | 'end'
+  result: EventResult
+  text: string
+  application_id: number | null
+  label: string
+}
+
+export interface StageProgress {
+  stage: string
+  state: 'running' | 'done' | 'failed'
+  done: number
+  total: number | null
+  summary: string
+  errors: string[]
+  seconds: number
+}
+
+export type RunOutcome = 'ok' | 'error' | 'stopped' | 'running' | 'interrupted'
+
+export interface RunSummary {
+  id: number
+  kind: string
+  label: string
+  trigger: 'dashboard' | 'cli' | 'schedule'
+  started_at: string
+  finished_at: string | null
+  outcome: RunOutcome
+  summary: string
+  error: string | null
+  stages: StageProgress[]
+}
+
+export interface RunDetail extends RunSummary {
+  events: RunEvent[]
+}
+
 export interface TaskState {
   kind: 'run' | 'apply' | 'login' | 'mail'
   label: string
   running: boolean
-  lines: string[]
   error: string | null
   decisions: Decision[]
   started_at: string
   finished_at: string | null
+  run_id: number | null
+  summary: string
+  stages: StageProgress[]
+  events: RunEvent[]
+  current: RunEvent | null
 }
 
-export interface Rate {
+export interface StatsReason {
+  text: string
+  count: number
+  waiting: boolean // still in progress, not lost
+}
+
+export interface FunnelStep {
+  key: 'found' | 'passed' | 'drafted' | 'approved' | 'sent' | 'answered' | 'interview' | 'offer'
+  label: string
+  count: number
+  reasons: StatsReason[] // why applications at the step before stopped there; top 3, then "other"
+}
+
+export interface WeekCount {
+  week: string // the Monday the ISO week starts
+  found: number
+  drafted: number
+  sent: number
+  answered: number
+}
+
+export interface BreakdownRow {
   key: string
+  found: number
+  passed: number
   sent: number
   answered: number
   interviews: number
 }
 
+export type Dimension = 'source' | 'ats' | 'score' | 'master' | 'location' | 'work_mode' | 'query'
+
 export interface StatsView {
-  funnel: Partial<Record<Status, number>>
-  total: Rate
-  by: Record<string, Rate[]>
+  days: number | null // jobs found in the last N days; null for all time
+  funnel: FunnelStep[]
+  weekly: WeekCount[] // the last 12 ISO weeks, oldest first; ignores the range
+  by: Record<Dimension, BreakdownRow[]>
 }
 
 export interface JobQuery {

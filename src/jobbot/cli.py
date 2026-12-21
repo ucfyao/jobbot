@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
@@ -19,6 +22,7 @@ from jobbot.settings import ConfigError, Employers, Settings, load_employers, lo
 
 if TYPE_CHECKING:
     from jobbot.apply.base import Filled
+    from jobbot.db.run_log import RunLog
     from jobbot.facts.profile import Material
     from jobbot.pipeline.discover import DiscoverReport
     from jobbot.pipeline.enrich import EnrichReport
@@ -323,6 +327,41 @@ def _ask_manual(question: str) -> str:
     )
 
 
+_TONES = {"ok": typer.colors.GREEN, "warn": typer.colors.YELLOW, "error": typer.colors.RED}
+
+
+@contextmanager
+def _recorded(db: Path, kind: str, label: str) -> Iterator[RunLog]:
+    """Keep this command as a run in the history and print its events as they come.
+
+    The log writes on a connection of its own: a rollback on the pipeline's would drop its rows."""
+    from jobbot.db.run_log import RunLog
+    from jobbot.pipeline import progress
+
+    trigger = "schedule" if os.environ.get("JOBBOT_TRIGGER") == "schedule" else "cli"
+    conn = connect(db, migrate=False)
+    try:
+        log = RunLog.start(conn, kind, label, trigger)
+
+        def show(event: progress.Event) -> None:
+            if text := progress.line(event, ids=True):
+                typer.secho(text, fg=_TONES.get(event.result))
+            if event.kind == "end":
+                for error in event.errors:
+                    typer.secho(f"  ! {error}", fg=typer.colors.RED)
+
+        try:
+            with progress.reporting(log, show):
+                yield log
+        except BaseException as error:
+            log.finish(error=f"{type(error).__name__}: {error}" if str(error) else type(error).__name__)
+            raise
+        else:
+            log.finish()
+    finally:
+        conn.close()
+
+
 @app.command("apply")
 def apply_cmd(
     dry_run: Annotated[bool, typer.Option("--dry-run/--live", help="Fill forms without sending.")] = True,
@@ -330,6 +369,7 @@ def apply_cmd(
 ) -> None:
     """Fill ready applications; send each only after your confirmation (never in --dry-run)."""
     from jobbot.apply.session import apply_ready
+    from jobbot.pipeline import progress
 
     settings = _settings()
     material = _material()
@@ -341,24 +381,24 @@ def apply_cmd(
     async def manual(question: str) -> Literal["continue", "later", "skip"]:
         return await asyncio.to_thread(_ask_manual, question)  # type: ignore[return-value]
 
-    report = asyncio.run(
-        apply_ready(
-            settings,
-            conn,
-            material,
-            approve=approve,
-            manual=manual,
-            dry_run=dry_run,
-            limit=limit,
-            warn=lambda text: typer.secho(text, fg=typer.colors.YELLOW),
+    with _recorded(settings.data.db, "apply", "apply (dry run)" if dry_run else "apply") as log:
+        report = asyncio.run(
+            apply_ready(
+                settings,
+                conn,
+                material,
+                approve=approve,
+                manual=manual,
+                dry_run=dry_run,
+                limit=limit,
+                warn=lambda text: progress.item("apply", "warn", text),
+            )
         )
-    )
-    from jobbot.notify import report_run
+        from jobbot.notify import report_run
 
-    _, problems = report_run(conn, settings, report.brief_lines(dry_run), stopped=report.stopped)
+        _, problems = report_run(conn, settings, report.brief_lines(dry_run), stopped=report.stopped)
+        log.summary = report.summary(dry_run)
     conn.close()
-    for line in report.lines:
-        typer.echo(f"  {line}")
     for problem in problems:
         typer.secho(f"  ! {problem}", fg=typer.colors.YELLOW)
     typer.echo(
@@ -400,12 +440,10 @@ def run(
         raise typer.Exit(1)
     settings.data.ensure()
     conn = connect(settings.data.db)
-    report = asyncio.run(run_stages(names, build_stages(settings, conn)))
-    for line, stage in zip(report.lines(), report.stages, strict=True):
-        typer.echo(line)
-        for error in stage.errors:
-            typer.secho(f"  ! {error}", fg=typer.colors.RED)
-    summary, problems = brief_after(conn, settings, report)
+    with _recorded(settings.data.db, "run", "run " + " ".join(names)) as log:
+        report = asyncio.run(run_stages(names, build_stages(settings, conn)))
+        summary, problems = brief_after(conn, settings, report)
+        log.summary = summary
     conn.close()
     for problem in problems:
         typer.secho(f"  ! {problem}", fg=typer.colors.YELLOW)
@@ -581,23 +619,46 @@ def serve(
         raise typer.Exit(1) from error
 
 
+SMALL_SAMPLE = 5  # a rate over fewer applications than this is not shown
+
+
 @app.command()
 def stats(
-    days: Annotated[int | None, typer.Option(help="Only applications sent in the last N days.")] = None,
+    days: Annotated[int | None, typer.Option(help="Only jobs found in the last N days.")] = None,
+    by: Annotated[
+        str, typer.Option(help="Split by: source, ats, score, master, location, work_mode or query.")
+    ] = "source",
 ) -> None:
-    """Funnel and response rates by platform, ATS and score band."""
-    from jobbot.pipeline.track import stats as read_stats
+    """The funnel from found to offer, with why applications stopped, and a breakdown by one dimension."""
+    from jobbot.pipeline.stats import DIMENSIONS
+    from jobbot.pipeline.stats import stats as read_stats
 
+    if by not in DIMENSIONS:
+        raise typer.BadParameter(f"pick one of {', '.join(DIMENSIONS)}", param_hint="--by")
     settings = _settings()
     conn = connect(settings.data.db)
     result = read_stats(conn, days)
     conn.close()
-    typer.echo("funnel: " + "  ".join(f"{status} {n}" for status, n in result.funnel.items() if n))
-    typer.echo(result.total.line("all sent" + (f" ({days}d)" if days else "")))
-    for dimension, rates in result.by.items():
-        typer.echo(f"\nby {dimension}")
-        for key, rate in sorted(rates.items(), key=lambda item: -item[1].sent):
-            typer.echo("  " + rate.line(str(key)))
+
+    def pct(n: int, of: int) -> str:
+        return f"{round(100 * n / of)}%" if of >= SMALL_SAMPLE else "–"
+
+    typer.echo(f"jobs found in the last {days} days" if days else "jobs found, all time")
+    previous = None
+    for step in result.funnel:
+        share = f"{pct(step.count, previous):>5}" if previous is not None else "     "
+        reasons = ", ".join(
+            f"{r.text} {r.count}" + (" (in progress)" if r.waiting else "") for r in step.reasons
+        )
+        typer.echo(f"  {step.label:<16} {step.count:>5} {share}  {reasons}".rstrip())
+        previous = step.count
+    typer.echo(f"\nby {by}: found, passed the gate, sent, answered, interview")
+    for row in result.by[by]:
+        typer.echo(
+            f"  {row.key[:28]:<28} {row.found:>5} {pct(row.passed, row.found):>5} {row.sent:>5}"
+            f" {pct(row.answered, row.sent):>5} {pct(row.interviews, row.sent):>5}"
+        )
+    typer.echo(f"(a rate over fewer than {SMALL_SAMPLE} shows as –)")
 
 
 config_app = typer.Typer(help="The config folder: profile, answers, settings, masters.", no_args_is_help=True)

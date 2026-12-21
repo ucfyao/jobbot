@@ -64,12 +64,15 @@ def _application(row: sqlite3.Row) -> Application:
 # ── Jobs ─────────────────────────────────────────────────────────────────────
 
 
-def add_discovered(conn: sqlite3.Connection, raw: RawJob, *, ats: Ats = Ats.UNKNOWN) -> tuple[Job, bool]:
+def add_discovered(
+    conn: sqlite3.Connection, raw: RawJob, *, ats: Ats = Ats.UNKNOWN, query: str | None = None
+) -> tuple[Job, bool]:
     """Store a job found by a source. Returns (job, created).
 
     A job already known by fingerprint gains a new source row; added by hand, it also gains whatever it
     lacked (apply link, ATS, a longer description). A new job also gets its application, status
-    `discovered`, and the first event.
+    `discovered`, and the first event. `query` is the search that found it, kept from the first time a
+    source saw it.
     """
     fp = make_fingerprint(raw.company, raw.title, raw.location)
     stamp = now()
@@ -129,9 +132,11 @@ def add_discovered(conn: sqlite3.Connection, raw: RawJob, *, ats: Ats = Ats.UNKN
                 },
             )
         conn.execute(
-            """INSERT INTO job_sources (source, source_id, job_id, url, seen_at) VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT (source, source_id) DO UPDATE SET seen_at = excluded.seen_at""",
-            (raw.source, raw.source_id, job_id, raw.url, stamp),
+            """INSERT INTO job_sources (source, source_id, job_id, url, seen_at, query)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT (source, source_id) DO UPDATE SET seen_at = excluded.seen_at,
+               query = COALESCE(job_sources.query, excluded.query)""",
+            (raw.source, raw.source_id, job_id, raw.url, stamp, query),
         )
     job = get_job(conn, int(job_id))  # type: ignore[arg-type]
     assert job is not None

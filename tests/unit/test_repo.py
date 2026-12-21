@@ -28,6 +28,22 @@ def test_reopening_a_file_database_keeps_data(tmp_path: Path, raw_job: RawJob) -
     again.close()
 
 
+def test_a_column_added_by_another_connection_mid_check_is_not_an_error(tmp_path: Path) -> None:
+    path = tmp_path / "race.db"
+    connect(path).close()
+
+    class StaleCheck(sqlite3.Connection):
+        # Sees every column as missing, as a connection does when another one adds it right after the check.
+        def execute(self, sql: str, parameters: tuple[object, ...] = ()) -> sqlite3.Cursor:  # type: ignore[override]
+            if sql.startswith("PRAGMA table_info"):
+                return super().execute("SELECT 1 WHERE 0")
+            return super().execute(sql, parameters)
+
+    late = sqlite3.connect(path, factory=StaleCheck)
+    create_schema(late)
+    late.close()
+
+
 def test_a_database_from_before_a_column_existed_gets_it(tmp_path: Path) -> None:
     path = tmp_path / "old.db"
     old = sqlite3.connect(path)
