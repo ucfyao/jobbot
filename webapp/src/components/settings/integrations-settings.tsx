@@ -53,7 +53,7 @@ export function IntegrationsSettings({ busy }: { busy: boolean }) {
     try {
       await startLogin(platform)
       toast.info(`A browser window opened for ${PLATFORMS[platform]?.title ?? platform}`, {
-        description: platform === 'linkedin' ? 'jobbot notices when you are signed in.' : 'Sign in, then confirm in the Run panel.',
+        description: platform === 'linkedin' ? 'jobbot notices when you are signed in.' : 'Sign in, then confirm in the run log below.',
       })
     } catch (error) {
       toast.error(errorText(error))

@@ -4,24 +4,18 @@ The brief is a Markdown file, always written (`notify.brief_path`, by default da
 a notes folder such as Obsidian to read it there). Two more channels are optional: a macOS notification,
 and any command, which gets the brief on stdin (`curl -d @- ntfy.sh/<topic>`, a mail or chat script), so
 a new channel needs no code here. A channel that fails is logged and never fails the run.
-
-The run itself is kept too (data/last_run.json), so the dashboard can show the brief again later with
-what waits counted at that moment: the file is as of the run, the page is current.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import shlex
 import sqlite3
 import subprocess
 import sys
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
 
 from jobbot.db import repo
 from jobbot.domain.models import Status
@@ -30,24 +24,13 @@ from jobbot.settings import Settings
 
 log = logging.getLogger(__name__)
 
-# What waits, and where to act on it: with the CLI (the brief file and its channels) or in the dashboard.
+# What waits, and how to act on it from the CLI.
 WAITING = (
-    (Status.DRAFTED, "to review", "jobbot review", "Applications → To review"),
-    (Status.READY, "ready to apply", "jobbot apply", "Run → Apply to ready applications"),
-    (Status.NEEDS_MANUAL, "need you", "listed below", "listed below"),
-    (Status.BLOCKED, "blocked", "captcha, sign-in or a broken page", "captcha, sign-in or a broken page"),
+    (Status.DRAFTED, "to review", "jobbot review"),
+    (Status.READY, "ready to apply", "jobbot apply"),
+    (Status.NEEDS_MANUAL, "need you", "listed below"),
+    (Status.BLOCKED, "blocked", "captcha, sign-in or a broken page"),
 )
-Where = Literal["cli", "dashboard"]
-
-
-@dataclass
-class Run:
-    """What the last run (stages or apply) said, kept to show its brief again."""
-
-    at: datetime
-    lines: list[str]
-    follow_ups: list[FollowUp] = field(default_factory=list)
-    stopped: str = ""
 
 
 def brief_path(settings: Settings) -> Path:
@@ -66,17 +49,11 @@ def brief(
     follow_ups: Sequence[FollowUp] = (),
     stopped: str = "",
     now: datetime | None = None,
-    *,
-    ran_at: datetime | None = None,
-    where: Where = "cli",
 ) -> tuple[str, str]:
-    """The brief in Markdown, and a one-line summary of it. What waits is counted `now`; with `ran_at`
-    the run it reports on was earlier, and the title says when."""
+    """The brief in Markdown, and a one-line summary of it. What waits is counted `now`."""
     now = now or datetime.now(UTC)
     counts = repo.count_by_status(conn)
-    title = (
-        f"last run {ran_at.astimezone():%Y-%m-%d %H:%M}" if ran_at else f"{now.astimezone():%Y-%m-%d %H:%M}"
-    )
+    title = f"{now.astimezone():%Y-%m-%d %H:%M}"
     out = [f"# jobbot — {title}", ""]
     if lines:
         out += ["## This run", *[f"- {line}" for line in lines], ""]
@@ -84,8 +61,7 @@ def brief(
         out += [f"**Stopped early:** {stopped}", ""]
     out += ["## Waiting for you"]
     short = []
-    for status, label, cli_hint, page_hint in WAITING:
-        hint = page_hint if where == "dashboard" else cli_hint
+    for status, label, hint in WAITING:
         if counts.get(status):
             out.append(f"- {counts[status]} {label} ({hint})")
             short.append(f"{counts[status]} {label}")
@@ -121,23 +97,6 @@ def brief(
     return "\n".join(out) + "\n", summary
 
 
-def _run_path(settings: Settings) -> Path:
-    return settings.data.root / "last_run.json"
-
-
-def last_run(settings: Settings) -> Run | None:
-    try:
-        data = json.loads(_run_path(settings).read_text(encoding="utf-8"))
-        return Run(
-            at=datetime.fromisoformat(data["at"]),
-            lines=list(data["lines"]),
-            follow_ups=[FollowUp(**item) for item in data.get("follow_ups", [])],
-            stopped=data.get("stopped", ""),
-        )
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-
-
 def report_run(
     conn: sqlite3.Connection,
     settings: Settings,
@@ -146,18 +105,9 @@ def report_run(
     stopped: str = "",
     now: datetime | None = None,
 ) -> tuple[str, list[str]]:
-    """After a run or an apply: keep the run, write the brief and send it. (summary, channel problems)"""
-    run = Run(now or datetime.now(UTC), list(lines), list(follow_ups), stopped)
-    problems: list[str] = []
-    try:
-        path = _run_path(settings)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        data = {**asdict(run), "at": run.at.isoformat()}
-        path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    except OSError as error:
-        problems.append(f"last run {_run_path(settings)}: {error}")
-    text, summary = brief(conn, settings, run.lines, run.follow_ups, run.stopped, run.at)
-    return summary, problems + send(settings, text, summary)
+    """After a run or an apply: write the brief and send it. (summary, channel problems)"""
+    text, summary = brief(conn, settings, lines, follow_ups, stopped, now)
+    return summary, send(settings, text, summary)
 
 
 def send(settings: Settings, text: str, summary: str) -> list[str]:

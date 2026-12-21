@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 from jobbot.cli import app
 from jobbot.db import repo
 from jobbot.domain.models import Platform, RawJob
+from jobbot.pipeline import progress
 from jobbot.pipeline.discover import discover
 from jobbot.settings import LocationFilters, SearchQuery, SearchSettings
 from jobbot.sources.base import SourceError
@@ -59,6 +60,7 @@ async def test_stores_new_jobs_and_merges_duplicates_across_sources(conn: sqlite
     the_job = repo.get_job(conn, stored[0].job_id)
     assert the_job is not None and the_job.platform == Platform.LINKEDIN  # the first source's record is kept
     assert len(repo.job_sources(conn, the_job.id)) == 2
+    assert {row["query"] for row in repo.job_sources(conn, the_job.id)} == {"engineer"}
 
 
 async def test_exclusions_locations_and_known_companies_are_not_stored(conn: sqlite3.Connection) -> None:
@@ -123,3 +125,26 @@ def test_discover_reports_sources_that_cannot_run(config_dir: Path) -> None:
     assert "workday: no Workday sites" in result.output
     assert "seek: not available" in result.output
     assert "0 new postings" in result.output
+
+
+async def test_discover_reports_each_source_and_query(conn: sqlite3.Connection) -> None:
+    flaky = FakeSource(
+        "linkedin", {"engineer": SourceError("bot-check page"), "developer": [job("Developer")]}
+    )
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        await discover(conn, [flaky], SEARCH)  # type: ignore[list-item]
+    assert seen[0].kind == "start" and seen[0].total == 2
+    assert [(e.result, e.label, e.text) for e in seen[1:]] == [
+        ("error", "linkedin", "'engineer': bot-check page"),
+        ("warn", "linkedin", "'developer': 1 found, 1 new"),  # FakeSource leaves a note per search
+    ]
+
+
+async def test_discover_warns_when_a_source_reports_a_warning(conn: sqlite3.Connection) -> None:
+    source = FakeSource("linkedin", {"engineer": [job("Engineer")]})  # FakeSource adds a warning per search
+    seen: list[progress.Event] = []
+    with progress.reporting(seen.append):
+        report = await discover(conn, [source], SEARCH)  # type: ignore[list-item]
+    assert [e.result for e in seen[1:]] == ["warn", "warn"]
+    assert report.sources[0].errors == ["note for engineer", "note for developer"]

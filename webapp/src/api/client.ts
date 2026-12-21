@@ -1,4 +1,4 @@
-import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, Overview, ScheduleView, SetupView, StatsView, TaskState } from './types'
+import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatsView, TaskState } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -70,6 +70,8 @@ export const recordOutcome = (id: number, outcome: Outcome, note = '') =>
   post<Moved>(`/api/applications/${id}/outcome`, { outcome, note })
 
 export const getTask = () => request<TaskState | null>('/api/task')
+export const getRuns = (before?: number) => request<RunSummary[]>(before ? `/api/runs?before=${before}` : '/api/runs')
+export const getRun = (id: number) => request<RunDetail>(`/api/runs/${id}`)
 export const startRun = (stages: string[]) => post<TaskState>('/api/runs', { stages })
 export const startApply = (dryRun: boolean, limit: number) =>
   post<TaskState>('/api/apply', { dry_run: dryRun, limit })
@@ -78,7 +80,6 @@ export const screenshotUrl = (id: number) => `/api/decisions/${id}/screenshot`
 export const tryScreenshotUrl = (applicationId: number, runId: number) => `/api/applications/${applicationId}/tries/${runId}/screenshot`
 
 export const getStats = (days: number | null) => request<StatsView>(days ? `/api/stats?days=${days}` : '/api/stats')
-export const getBrief = () => request<{ text: string | null }>('/api/brief')
 
 export const getConfig = () => request<ConfigView>('/api/config')
 export const getConfigFile = (name: string) => request<ConfigText>(`/api/config/file?name=${encodeURIComponent(name)}`)

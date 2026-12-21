@@ -46,14 +46,14 @@ work and leaves the decisions to you:
 | **Tailor** | Rewrites the chosen master for the job, checks it for fabrication, and prints a clean PDF. Writes a cover letter for each application you approve |
 | **Apply** | LinkedIn Easy Apply, email applications, and any other ATS form through a browser agent that drives a real Chrome. Standard answers come from your `answers.yaml`. Closed postings are skipped before anything is filled |
 | **Track** | Reads replies from Gmail (read-only) and moves applications to received, interview, offer or rejected. Sure answers apply at once and can be undone; the rest wait for you. Marks silent applications ghosted and lists follow-ups |
-| **Dashboard** | Reviews with keyboard shortcuts, runs and applies with live logs, an Emails inbox, stats by platform, ATS and score band, and settings forms plus an editor for every config file |
+| **Dashboard** | One page for your applications (to review, ready, needs you, sent, all) with keyboard shortcuts, a live run log with the history of every run, stats (a funnel from found to offer with why jobs stopped, a weekly trend, and a breakdown by source, ATS, score, master CV, location, work mode or search), and settings forms plus an editor for every config file |
 | **Schedule** | A daily run through launchd (or cron) that finds, scores and tailors, reads email, and leaves you a brief |
 | **Claude Code skills** | Lets you drive it in plain words: "what's new today", "mark 12 ready", "fix my profile from this old CV" |
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/applications.png" alt="The applications list with status cards"></td>
-<td width="50%"><img src="docs/images/run.png" alt="The Run panel: pipeline stages and applying"></td>
+<td width="50%"><img src="docs/images/applications.png" alt="The applications page: segments for what to review, what is ready, what needs you and what was sent"></td>
+<td width="50%"><img src="docs/images/run.png" alt="The run log: each stage and job as it happens, and the history of runs"></td>
 </tr>
 <tr>
 <td><img src="docs/images/settings.png" alt="Settings: searches as a form"></td>
@@ -88,10 +88,10 @@ Each stage stops at its own daily cap (Settings → Advanced), and the stages af
 what is left carries over to the next run, and the run's summary says how many still wait. When your
 subscription's limit is reached, every model stage pauses until the next day. Jobs you add by hand go
 first. After them, enriching and scoring take the newest postings and tailoring the highest scores. After every run, and after every apply, jobbot writes a **brief**: what
-waits for you, what changed, and how many calls it used. The Brief page shows the latest one with what
-waits counted when you open it, so it stays current after you review or apply in the dashboard.
-
-<img src="docs/images/brief.png" width="700" alt="The brief written after a run">
+waits for you, what changed, and how many calls it used. It goes where `notify` says: a file, a macOS
+notification, any command. In the dashboard, the run log docked at the bottom shows each run as it
+happens, stage by stage and job by job, and keeps every run for 90 days, the scheduled and CLI ones
+included. `jobbot run` and `jobbot apply` print the same lines in the terminal.
 
 ## Quick start
 
@@ -220,8 +220,10 @@ Once connected, every `track` stage looks for new recruiting email over the last
 each email to an application. The search terms cover the common ATS, plus SEEK, Indeed and LinkedIn.
 
 - If the model is at least 95% sure (`mail.auto_confidence`), the status changes at once, and the
-  email is recorded in the application's history. You can **undo** it on the Emails page.
-- Anything less waits on the **Emails** page, with the model's guess, for you to confirm or dismiss.
+  email is recorded in the application's history. You can **undo** it from Applications → *Sent* →
+  **Emails**.
+- Anything less waits for you to confirm or dismiss, with the model's guess: Applications → *Sent*
+  shows "N emails to confirm".
 
 ### 7. The daily run (optional)
 
@@ -233,6 +235,7 @@ uv run jobbot schedule install --at 08:00      # status, remove
 
 Every day it runs discover → enrich → score → draft → track, then writes the brief. **It never
 applies.** On macOS it is a launch agent. Off macOS the command prints a crontab line to add instead.
+After upgrading jobbot, run `jobbot schedule install` again so the launch agent marks its runs as scheduled in the history.
 
 > [!IMPORTANT]
 > macOS protects Desktop, Documents and Downloads from background jobs. If jobbot lives in one of
@@ -241,7 +244,7 @@ applies.** On macOS it is a launch agent. Off macOS the command prints a crontab
 
 ## Daily use
 
-1. **Open the dashboard** (`uv run jobbot serve`) and read the brief.
+1. **Open the dashboard** (`uv run jobbot serve`). The run log at the bottom shows what the last run did.
 2. **Review** under Applications → *To review*. Each draft opens beside the list, with the tailored
    CV, the job, the score reasons and any risk flags. Press **R** for ready, **S** for skip, and
    **J**/**K** to move. Ready applications get a cover letter.
@@ -253,14 +256,16 @@ applies.** On macOS it is a launch agent. Off macOS the command prints a crontab
    - Tick **Send after I confirm** to send for real. Each form then waits for you, with a screenshot
      of the filled page.
    - Forms jobbot could not finish appear under **Needs you**, with the reason.
-4. **Track** on the **Emails** page: confirm what jobbot was not sure about. Record anything else on
-   the application (replied, interview, rejected, offer), or with `jobbot track`.
-   - The **Interviews** page shows every sent application in lanes: Applied, Replied, Screening,
-     Assessment, Interviews, Final round, Offer and Closed. Move a card with its arrow as it progresses.
+4. **Track** under Applications → *Sent*. Sent applications are grouped by where they stand: In
+   interviews, Offer, Replied, Waiting and Closed. Change a row's stage as it progresses (Screening,
+   Assessment, Interviews, Final round…), or record replies with `jobbot track`.
+   - With Gmail connected, "N emails to confirm" above the list opens what jobbot was not sure about.
    - Each application has **notes** for calls, interview questions and salary talks. The latest shows
-     on its card.
-5. **Stats** show which platforms, ATS and score bands lead to answers and interviews, so you can
-   tune your searches and threshold.
+     on its row.
+5. **Stats** follow the jobs found in a range (7, 30 or 90 days, or all time) from found to offer,
+   with why the rest stopped at each step (score below the threshold, waiting for your review, needs
+   you…). Split the funnel by source, ATS, score band, master CV, location, work mode or search to see
+   what leads to answers and interviews, and tune your searches and threshold.
 
 ## Claude Code skills
 
@@ -295,7 +300,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 | `mail` | Read new recruiting email now |
 | `add URL` · `add - --title … --company …` | Add a posting by hand, from a link, or a description piped in on stdin |
 | `login linkedin\|seek\|indeed\|gmail` | Sign in and keep the session. For Gmail, allow read access (`--client file.json`) |
-| `stats [--days N]` | Show the funnel, and answer and interview rates by platform, ATS and score band |
+| `stats [--days N] [--by source]` | Show the funnel of the jobs found in the last N days, with why they stopped, and a breakdown by source, ats, score, master, location, work_mode or query |
 | `config check` | Report what in the config would fail |
 | `schedule install --at HH:MM` · `status` · `remove` | Manage the daily run |
 | `install-skills` | Link the Claude Code skills into `~/.claude/skills` |

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from jobbot.db import repo
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import RawJob
+from jobbot.pipeline import progress
 from jobbot.settings import SearchSettings
 from jobbot.sources.base import Source, SourceError
 from jobbot.sources.common import exclusion_reason, location_ok
@@ -56,7 +57,13 @@ def _drain(source: Source) -> list[str]:
     return drained
 
 
-def store(conn: sqlite3.Connection, raw: RawJob, search: SearchSettings, report: SourceReport) -> None:
+def store(
+    conn: sqlite3.Connection,
+    raw: RawJob,
+    search: SearchSettings,
+    report: SourceReport,
+    query: str | None = None,
+) -> None:
     report.found += 1
     if exclusion_reason(raw.title, raw.company, raw.description, search) or not location_ok(
         raw.location, search.location_filter()
@@ -66,7 +73,7 @@ def store(conn: sqlite3.Connection, raw: RawJob, search: SearchSettings, report:
     if company_known(conn, raw.company):
         report.skipped_company += 1
         return
-    _, created = repo.add_discovered(conn, raw, ats=initial_ats(raw))
+    _, created = repo.add_discovered(conn, raw, ats=initial_ats(raw), query=query)
     if created:
         report.new += 1
     else:
@@ -75,18 +82,29 @@ def store(conn: sqlite3.Connection, raw: RawJob, search: SearchSettings, report:
 
 async def discover(conn: sqlite3.Connection, sources: list[Source], search: SearchSettings) -> DiscoverReport:
     report = DiscoverReport()
+    progress.expect("discover", len(sources) * len(search.queries))
     for source in sources:
         source_report = SourceReport(source.name)
         report.sources.append(source_report)
         for query in search.queries:
+            found_before, new_before = source_report.found, source_report.new
             try:
                 found = await source.search(query, limit=search.max_per_query)
             except SourceError as error:
                 source_report.errors.append(f"'{query.keywords}': {error}")
                 log.warning("%s failed for %r: %s", source.name, query.keywords, error)
+                progress.item("discover", "error", f"'{query.keywords}': {error}", label=source.name)
                 continue
             finally:
-                source_report.errors += _drain(source)
+                warnings = _drain(source)
+                source_report.errors += warnings
             for raw in found:
-                store(conn, raw, search, source_report)
+                store(conn, raw, search, source_report, query.keywords)
+            progress.item(
+                "discover",
+                "warn" if warnings else "ok",
+                f"'{query.keywords}': {source_report.found - found_before} found,"
+                f" {source_report.new - new_before} new",
+                label=source.name,
+            )
     return report
