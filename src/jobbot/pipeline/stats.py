@@ -184,7 +184,7 @@ def _why(app: _App, step: str) -> tuple[str, bool]:
     if step == "drafted":
         return "waiting for a CV", True
     if step == "approved":
-        return "new, waiting for you", True
+        return "matched, waiting for you", True
     if step == "sent":
         if s == Status.READY and app.apply_reason:  # its last try stopped
             return f"could not fill the form: {app.apply_reason}", True

@@ -95,18 +95,22 @@ included. `jobbot run` and `jobbot apply` print the same lines in the terminal.
 
 ## Quick start
 
-You need macOS or Linux, Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 20+, and the
+You need macOS or Linux, Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 20.19+ or 22.12+ (for the dashboard build), and the
 [Claude Code](https://claude.com/claude-code) CLI signed in (or the Codex CLI).
 
 ```bash
 git clone https://github.com/ucfyao/jobbot && cd jobbot
 uv sync
-uv run patchright install chromium           # the browser that fills forms (install this one first)
-uv run playwright install chromium           # a headless browser for reading pages and printing PDFs
+uv run patchright install chromium           # the browser that fills forms
+uv run playwright install chromium           # a headless browser for reading pages and printing PDFs (after patchright)
 (cd webapp && npm install && npm run build)  # the dashboard
 uv run jobbot init                           # config/ from the examples, and the database
 uv run jobbot serve                          # prints the address and opens it: http://127.0.0.1:8420
 ```
+
+Install the two browsers one after the other, patchright first: they share one browser folder, and
+patchright's install removes the browser Playwright uses. `serve --no-open` starts the dashboard without
+opening a browser tab. Setting jobbot up with an AI coding agent? Point it at [AGENTS.md](AGENTS.md).
 
 `init` gives you a working example setup with "Alex Example" as the candidate. You can click **Run…**
 straight away to see the whole flow before you add your own details.
@@ -312,8 +316,8 @@ are saved as you change them.
    - Each application has **notes** for calls, interview questions and salary talks. The latest shows
      when you point at the note icon on its row.
 5. **Stats** follow the jobs found in a range (7, 30 or 90 days, or all time) from found to offer,
-   with why the rest stopped at each step (score below the threshold, waiting for your review, needs
-   you…). Split the funnel by source, ATS, score band, master CV, location, work mode or search to see
+   with why the rest stopped at each step (score too low, waiting for a CV, matched and waiting for you,
+   could not fill the form, no reply…). Split the funnel by source, ATS, score band, master CV, location, work mode or search to see
    what leads to answers and interviews, and tune your searches and threshold.
 
 ## Claude Code skills

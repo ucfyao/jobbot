@@ -12,7 +12,7 @@ export interface SegmentInfo {
 }
 
 const EMPTY: Record<Segment, string> = {
-  review: 'Nothing new. Jobs that fit you show up here after a run, each with a CV made for it.',
+  review: 'No matches yet. Jobs that fit you show up here after a run, each with a CV made for it.',
   ready: 'Nothing on the way. Press Apply on a job under Matched to start.',
   sent: 'Not applied to any job yet.',
   all: 'No applications yet. Run discover, or add a job by hand.',
