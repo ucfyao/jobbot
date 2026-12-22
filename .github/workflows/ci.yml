@@ -22,6 +22,19 @@ jobs:
       - run: uv run pyright
       - run: uv run pytest -q
 
+  # jobbot runs natively on Windows (no WSL): the whole test suite runs there too
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run patchright install chromium
+      - run: uv run playwright install chromium
+      - run: uv run pytest -q
+
   webapp:
     runs-on: ubuntu-latest
     defaults:

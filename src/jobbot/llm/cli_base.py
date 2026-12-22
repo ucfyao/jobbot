@@ -1,7 +1,8 @@
 """What the claude and codex providers share: finding the binary, running it, spotting usage limits.
 
 Includes the absolute-path fallbacks that launchd needs
-(its PATH is only /usr/bin:/bin, so `shutil.which` finds nothing there).
+(its PATH is only /usr/bin:/bin, so `shutil.which` finds nothing there), and where the installers put
+them on Windows.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import contextlib
 import os
 import shutil
 import signal
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,12 +25,14 @@ _CANDIDATES: dict[str, list[Path]] = {
         Path.home() / ".claude/local/claude",
         Path("/opt/homebrew/bin/claude"),
         Path("/usr/local/bin/claude"),
+        Path.home() / ".local/bin/claude.exe",  # Windows: the native installer
     ],
     "codex": [
         Path.home() / ".local/bin/codex",
         Path("/opt/homebrew/bin/codex"),
         Path("/usr/local/bin/codex"),
         Path("/Applications/Codex.app/Contents/Resources/codex"),
+        Path.home() / ".local/bin/codex.exe",  # Windows
     ],
 }
 
@@ -69,10 +73,22 @@ class Completed:
 Runner = Callable[[list[str], str, dict[str, str], Path, float], Awaitable[Completed]]
 
 
+WINDOWS = sys.platform == "win32"
+
+
 async def _kill(process: asyncio.subprocess.Process) -> None:
     """End a CLI and everything it started: a child left behind would hold its output open, and the wait."""
-    with contextlib.suppress(ProcessLookupError, PermissionError):  # ended already (macOS: EPERM)
-        os.killpg(process.pid, signal.SIGKILL)
+    if WINDOWS:  # no process groups: taskkill ends the tree under it
+        ending = await asyncio.create_subprocess_exec(
+            "taskkill", "/T", "/F", "/PID", str(process.pid),
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+        )  # fmt: skip
+        await ending.wait()
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()  # in case taskkill could not
+    else:
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # ended already (macOS: EPERM)
+            os.killpg(process.pid, signal.SIGKILL)  # pyright: ignore[reportAttributeAccessIssue]
     await process.wait()
 
 
@@ -87,7 +103,7 @@ async def run_process(
         stderr=asyncio.subprocess.PIPE,
         env=env,
         cwd=cwd,
-        process_group=0,  # its own group, so that ending it also ends what it started
+        process_group=None if WINDOWS else 0,  # its own group, so that ending it also ends what it started
     )
     try:
         out, err = await asyncio.wait_for(process.communicate(stdin.encode()), timeout=timeout)

@@ -7,7 +7,8 @@ Two macOS traps, both handled here:
   The job therefore starts the real Python interpreter (uv keeps it outside the project) with the
   project's packages on PYTHONPATH, and logs to ~/Library/Logs/jobbot. When the project, config or data
   is in a guarded folder, that interpreter needs Full Disk Access, which only the person can grant.
-Elsewhere, a crontab line is printed instead.
+Elsewhere jobbot does not install it: it prints a crontab line (Linux) or a PowerShell command that
+registers a Task Scheduler task (Windows), for the person to run once.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 from jobbot import paths
 
 LABEL = "com.jobbot.run"
+TASK = "jobbot"  # the Task Scheduler task on Windows
 GUARDED = ("Desktop", "Documents", "Downloads")
 
 
@@ -54,7 +56,9 @@ def job_for(stages: list[str], hour: int, minute: int, data_dir: Path) -> Job:
         hour=hour,
         minute=minute,
         env=env,
-        logs=Path.home() / "Library" / "Logs" / "jobbot",
+        logs=data_dir.expanduser().resolve() / "logs"
+        if sys.platform == "win32"
+        else Path.home() / "Library" / "Logs" / "jobbot",
     )
 
 
@@ -86,6 +90,34 @@ def cron_line(job: Job) -> str:
     env = " ".join(f"{key}={value}" for key, value in job.env.items() if key != "PYTHONUNBUFFERED")
     command = f"{sys.executable} -m jobbot {' '.join(job.arguments)}"
     return f"{job.minute} {job.hour} * * * {env} {command} >> {job.logs / 'run.log'} 2>&1"
+
+
+def task_command(job: Job) -> str:
+    """A PowerShell command that registers the daily Task Scheduler task (Windows).
+
+    The task runs with the person's own environment, so their PATH (claude, codex, node) is there: only
+    jobbot's own variables are set, by cmd, before the run."""
+    sets = " && ".join(
+        f'set "{key}={value}"' for key, value in job.env.items() if key not in ("PATH", "PYTHONUNBUFFERED")
+    )
+    run = f'"{job.python}" -m jobbot {" ".join(job.arguments)} >> "{job.logs / "run.log"}" 2>&1'
+    argument = f"/c {sets} && {run}".replace("'", "''")  # inside a single-quoted PowerShell string
+    return (
+        f"New-Item -ItemType Directory -Force '{str(job.logs).replace(chr(39), chr(39) * 2)}' | Out-Null; "
+        f"Register-ScheduledTask -TaskName {TASK} -Force "
+        f"-Trigger (New-ScheduledTaskTrigger -Daily -At {job.hour:02d}:{job.minute:02d}) "
+        f"-Action (New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '{argument}')"
+    )
+
+
+REMOVE_TASK = f"Unregister-ScheduledTask -TaskName {TASK} -Confirm:$false"
+
+
+def by_hand(job: Job) -> tuple[str, str]:
+    """Off macOS: what the person runs once to schedule the job, and how to say it."""
+    if sys.platform == "win32":
+        return "Run this once in PowerShell", task_command(job)
+    return "Add this line with crontab -e", cron_line(job)
 
 
 def agent_file() -> Path:

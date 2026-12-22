@@ -2,22 +2,53 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from pathlib import Path
 
 import pytest
 
+from jobbot.llm import cli_base
 from jobbot.llm.cli_base import is_usage_limit, resolve_bin, run_process
 from jobbot.llm.provider import ProviderError
 
 
 async def test_run_process_feeds_stdin(tmp_path: Path) -> None:
-    done = await run_process(["/bin/cat"], "hello", dict(os.environ), tmp_path, 10)
+    echo = [sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read())"]
+    done = await run_process(echo, "hello", dict(os.environ), tmp_path, 10)
     assert done.returncode == 0 and done.stdout == "hello"
 
 
 async def test_run_process_kills_on_timeout(tmp_path: Path) -> None:
     with pytest.raises(ProviderError, match="timed out"):
-        await run_process(["/bin/sleep", "5"], "", dict(os.environ), tmp_path, 0.2)
+        await run_process(
+            [sys.executable, "-c", "import time; time.sleep(5)"], "", dict(os.environ), tmp_path, 0.2
+        )
+
+
+async def test_on_windows_a_cli_is_ended_with_everything_it_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows has no process groups: taskkill /T ends the CLI and the processes under it."""
+    started: list[tuple[str, ...]] = []
+
+    class Ended:
+        async def wait(self) -> int:
+            return 0
+
+    class Cli(Ended):
+        pid = 4321
+        killed = False
+
+        def kill(self) -> None:
+            self.killed = True
+
+    async def start(*command: str, **_: object) -> Ended:
+        started.append(command)
+        return Ended()
+
+    monkeypatch.setattr(cli_base, "WINDOWS", True)
+    monkeypatch.setattr(cli_base.asyncio, "create_subprocess_exec", start)
+    cli = Cli()
+    await cli_base._kill(cli)  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+    assert started == [("taskkill", "/T", "/F", "/PID", "4321")] and cli.killed
 
 
 def test_resolve_prefers_override(tmp_path: Path) -> None:

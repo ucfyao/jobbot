@@ -204,6 +204,22 @@ def test_the_launchd_job_avoids_v1s_traps(tmp_path: Path, monkeypatch: pytest.Mo
     assert "30 8 * * *" in schedule.cron_line(job)
 
 
+def test_on_windows_the_daily_run_is_a_task_to_register_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(schedule.sys, "platform", "win32")
+    data = tmp_path / "it's data"
+    job = schedule.job_for(["discover"], 7, 5, data)
+    how, command = schedule.by_hand(job)
+    assert how == "Run this once in PowerShell"
+    assert command.startswith("New-Item") and "Register-ScheduledTask -TaskName jobbot -Force" in command
+    assert "New-ScheduledTaskTrigger -Daily -At 07:05" in command
+    assert "-m jobbot run discover" in command and 'set "JOBBOT_TRIGGER=schedule"' in command
+    assert job.logs == data.resolve() / "logs" and str(job.logs / "run.log") in command.replace("''", "'")
+    assert "it''s data" in command  # a quote in a path is doubled inside PowerShell's quotes
+    assert 'set "PATH=' not in command  # the task has the person's own PATH
+
+
 def test_guarded_folders_are_named(tmp_path: Path) -> None:
     job = schedule.job_for([], 8, 0, Path.home() / "Documents" / "jobbot-data")
     assert Path.home() / "Documents" / "jobbot-data" in schedule.guarded(job)
@@ -278,7 +294,27 @@ def test_skills_are_linked(config_dir: Path, tmp_path: Path) -> None:
     linked = sorted(p.name for p in (tmp_path / "skills").iterdir())
     assert linked == ["jobbot", "jobbot-add", "jobbot-facts", "jobbot-plugin"]
     assert all((tmp_path / "skills" / name / "SKILL.md").is_file() for name in linked)
-    assert "kept" in runner.invoke(app, ["install-skills", "--target", str(tmp_path / "skills")]).output
+    again = runner.invoke(app, ["install-skills", "--target", str(tmp_path / "skills")]).output
+    assert "kept" in again or "copied" in again  # copied where links cannot be made (Windows)
+
+
+def test_skills_are_copied_where_links_cannot_be_made(
+    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(*_: object, **__: object) -> None:
+        raise OSError("symbolic links need Developer Mode")
+
+    monkeypatch.setattr(Path, "symlink_to", refused)
+    target = tmp_path / "skills"
+    (target / "mine").mkdir(parents=True)  # the person's own skill is never touched
+    first = runner.invoke(app, ["install-skills", "--target", str(target)])
+    assert first.exit_code == 0, first.output
+    assert (target / "jobbot" / "SKILL.md").is_file() and not (target / "jobbot").is_symlink()
+    (target / "jobbot" / "SKILL.md").write_text("stale")
+    again = runner.invoke(app, ["install-skills", "--target", str(target)])
+    said = [line.split()[0] for line in again.output.splitlines()]
+    assert said == ["copied"] * 4  # copied again, so an update reaches them
+    assert (target / "jobbot" / "SKILL.md").read_text() != "stale" and (target / "mine").is_dir()
 
 
 async def test_the_runner_marks_each_stage_even_a_failing_one() -> None:

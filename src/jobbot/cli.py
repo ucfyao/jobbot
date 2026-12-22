@@ -691,7 +691,7 @@ def schedule_install(
         list[str] | None, typer.Argument(help="Stages to run (default: as `jobbot run`).")
     ] = None,
 ) -> None:
-    """Install the daily job (or print a crontab line off macOS)."""
+    """Install the daily job (off macOS: print what to run once, a crontab line or a PowerShell command)."""
     import sys
 
     from jobbot import schedule
@@ -705,8 +705,9 @@ def schedule_install(
         raise typer.Exit(1) from error
     job = schedule.job_for(names, hour, minute, _settings().data.root)
     if sys.platform != "darwin":
-        typer.echo("Add this line with `crontab -e`:")
-        typer.echo(schedule.cron_line(job))
+        how, line = schedule.by_hand(job)
+        typer.echo(f"{how}:")
+        typer.echo(line)
         return
     target = schedule.install(job)
     typer.echo(f"installed {target}: every day at {hour:02d}:{minute:02d}, logs in {job.logs}")
@@ -723,24 +724,44 @@ def schedule_install(
 @schedule_app.command("remove")
 def schedule_remove() -> None:
     """Remove the daily job."""
+    import sys
+
     from jobbot import schedule
 
-    typer.echo("removed" if schedule.remove() else "not installed")
+    if sys.platform == "win32":
+        typer.echo(f"Run this once in PowerShell:\n{schedule.REMOVE_TASK}")
+    elif sys.platform != "darwin":
+        typer.echo("Remove the jobbot line with `crontab -e`.")
+    else:
+        typer.echo("removed" if schedule.remove() else "not installed")
 
 
 @schedule_app.command("status")
 def schedule_status() -> None:
     """Whether the daily job is installed, and how its last run ended."""
+    import sys
+
     from jobbot import schedule
 
-    typer.echo(schedule.status())
+    if sys.platform == "win32":
+        typer.echo(f"See the task '{schedule.TASK}' in Task Scheduler: Get-ScheduledTaskInfo {schedule.TASK}")
+    elif sys.platform != "darwin":
+        typer.echo("See your crontab (crontab -l).")
+    else:
+        typer.echo(schedule.status())
 
 
 @app.command("install-skills")
 def install_skills(
     target: Annotated[Path, typer.Option(help="Where Claude Code reads skills.")] = Path("~/.claude/skills"),
 ) -> None:
-    """Link jobbot's Claude Code skills (skills/*) into your skills folder."""
+    """Link jobbot's Claude Code skills (skills/*) into your skills folder.
+
+    Where links cannot be made (Windows without Developer Mode), the skills are copied, and copied again
+    on the next run so they follow updates."""
+    import shutil
+
+    copied = ".jobbot-copy"  # marks a copy this command made, which it may replace
     source = paths.PROJECT_ROOT / "skills"
     folder = target.expanduser()
     folder.mkdir(parents=True, exist_ok=True)
@@ -748,11 +769,21 @@ def install_skills(
         link = folder / skill.name
         if link.is_symlink() and link.resolve() == skill.resolve():
             typer.echo(f"kept    {link}")
+            continue
+        if (link / copied).is_file():
+            shutil.rmtree(link)
         elif link.exists() or link.is_symlink():
             typer.secho(f"skipped {link}: something else is there", fg=typer.colors.YELLOW)
-        else:
+            continue
+        try:
             link.symlink_to(skill.resolve(), target_is_directory=True)
             typer.echo(f"linked  {link} -> {skill}")
+        except OSError:  # Windows: links need Developer Mode or an administrator
+            shutil.copytree(skill, link)
+            (link / copied).write_text(
+                "copied by `jobbot install-skills`; run it again after updating jobbot\n"
+            )
+            typer.echo(f"copied  {link} <- {skill}")
 
 
 if __name__ == "__main__":

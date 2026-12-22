@@ -759,7 +759,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         from jobbot.pipeline.runner import UnknownStage, resolve
 
         if sys.platform != "darwin":
-            raise HTTPException(422, "scheduling from here needs macOS: add the crontab line instead")
+            raise HTTPException(422, "scheduling from here needs macOS: run the command shown instead")
         try:
             names = resolve(body.stages) if body.stages else []
         except UnknownStage as error:
@@ -889,7 +889,8 @@ def _schedule_view(settings: Settings) -> ScheduleView:
         logs=str(job.logs),
         guarded=[str(p) for p in schedule.guarded(job)],
         python=str(job.python),
-        cron_line=None if mac else schedule.cron_line(job),
+        by_hand=None if mac else schedule.by_hand(job)[1],
+        by_hand_how=None if mac else schedule.by_hand(job)[0],
         default_stages=list(DEFAULT_STAGES),
     )
 
