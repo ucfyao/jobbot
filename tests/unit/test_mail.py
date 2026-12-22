@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -100,7 +101,8 @@ def test_a_client_file_must_hold_an_id_and_secret(tmp_path: Path) -> None:
     with pytest.raises(gmail.GmailError):
         gmail.save_client(tmp_path, '{"web": {}}')
     assert gmail.save_client(tmp_path, CLIENT_JSON).client_id.startswith("id.")
-    assert (tmp_path / gmail.CLIENT_FILE).stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # Windows keeps access in ACLs, not mode bits
+        assert (tmp_path / gmail.CLIENT_FILE).stat().st_mode & 0o777 == 0o600
 
 
 async def test_a_dropped_grant_asks_to_connect_again(tmp_path: Path) -> None:

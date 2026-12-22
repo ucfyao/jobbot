@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -77,26 +78,55 @@ def test_usage_limit_detection(text: str, limited: bool) -> None:
     assert is_usage_limit(text) is limited
 
 
+def _alive(pid: int) -> bool:
+    """Whether a process still runs. On Windows `os.kill(pid, 0)` would end it, so tasklist is asked."""
+    if sys.platform == "win32":
+        listed = subprocess.run(
+            ["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, check=False
+        )
+        return str(pid) in listed.stdout
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+async def _started(going: asyncio.Task[object], pid: Path) -> int:
+    while not (pid.is_file() and pid.read_text().strip()):
+        if going.done():  # it could not start: say why rather than wait for ever
+            going.result()
+        await asyncio.sleep(0.01)
+    return int(pid.read_text())
+
+
 async def test_run_process_leaves_nothing_behind_when_stopped(tmp_path: Path) -> None:
     pid = tmp_path / "pid"
-    command = ["/bin/sh", "-c", f"echo $$ > {pid}; exec sleep 30"]
+    script = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(30)"
+    command = [sys.executable, "-c", script, str(pid)]
     going = asyncio.create_task(run_process(command, "", dict(os.environ), tmp_path, 30))
-    while not (pid.is_file() and pid.read_text().strip()):
-        await asyncio.sleep(0.01)
+    cli = await _started(going, pid)
     going.cancel()
     with pytest.raises(asyncio.CancelledError):
         await going
-    with pytest.raises(ProcessLookupError):
-        os.kill(int(pid.read_text()), 0)
+    assert not _alive(cli)
 
 
 async def test_a_stop_does_not_wait_for_what_the_cli_started(tmp_path: Path) -> None:
+    """What the CLI started is ended with it, and a stop does not wait for it to end by itself."""
     pid = tmp_path / "pid"
-    command = ["/bin/sh", "-c", f"sleep 30 & echo $! > {pid}; wait"]
+    script = (
+        "import subprocess, sys; "
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        "open(sys.argv[1], 'w').write(str(child.pid)); child.wait()"
+    )
+    command = [sys.executable, "-c", script, str(pid)]
     going = asyncio.create_task(run_process(command, "", dict(os.environ), tmp_path, 30))
-    while not (pid.is_file() and pid.read_text().strip()):
-        await asyncio.sleep(0.01)
+    child = await _started(going, pid)
     going.cancel()
     with pytest.raises(asyncio.CancelledError):
         async with asyncio.timeout(5):
             await going
+    async with asyncio.timeout(5):
+        while _alive(child):
+            await asyncio.sleep(0.05)

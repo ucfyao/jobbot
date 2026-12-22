@@ -186,6 +186,7 @@ def test_a_failing_channel_is_reported_not_raised(tmp_path: Path) -> None:
 # ── schedule ─────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="launchd is macOS")
 def test_the_launchd_job_avoids_v1s_traps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", "/Users/me/.local/bin:/opt/homebrew/bin:/usr/bin:/bin")
     job = schedule.job_for(["discover", "score"], 8, 30, tmp_path / "data")
