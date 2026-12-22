@@ -25,6 +25,7 @@ jobs:
   # jobbot runs natively on Windows (no WSL): the whole test suite runs there too
   windows:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -33,7 +34,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run patchright install chromium
       - run: uv run playwright install chromium
-      - run: uv run pytest -q
+      - run: uv run pytest -v -o faulthandler_timeout=120
 
   webapp:
     runs-on: ubuntu-latest

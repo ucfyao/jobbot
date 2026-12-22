@@ -95,8 +95,9 @@ included. `jobbot run` and `jobbot apply` print the same lines in the terminal.
 
 ## Quick start
 
-You need macOS or Linux, Python 3.12+ with [uv](https://docs.astral.sh/uv/), Node 20.19+ or 22.12+ (for the dashboard build), and the
-[Claude Code](https://claude.com/claude-code) CLI signed in (or the Codex CLI).
+You need macOS, Linux or Windows 10/11 (natively: no WSL), Python 3.12+ with [uv](https://docs.astral.sh/uv/),
+Node 20.19+ or 22.12+ (for the dashboard build), and the [Claude Code](https://claude.com/claude-code)
+CLI signed in (or the Codex CLI).
 
 ```bash
 git clone https://github.com/ucfyao/jobbot && cd jobbot
@@ -107,6 +108,21 @@ uv run playwright install chromium           # a headless browser for reading pa
 uv run jobbot init                           # config/ from the examples, and the database
 uv run jobbot serve                          # prints the address and opens it: http://127.0.0.1:8420
 ```
+
+On Windows, run the same in PowerShell; only the dashboard line differs:
+
+```powershell
+git clone https://github.com/ucfyao/jobbot; cd jobbot
+uv sync
+uv run patchright install chromium
+uv run playwright install chromium
+cd webapp; npm install; npm run build; cd ..
+uv run jobbot init
+uv run jobbot serve
+```
+
+Install Claude Code on Windows with its native installer (it needs Git for Windows), so that `claude`
+is a program jobbot can start.
 
 Install the two browsers one after the other, patchright first: they share one browser folder, and
 patchright's install removes the browser Playwright uses. `serve --no-open` starts the dashboard without
@@ -257,7 +273,9 @@ uv run jobbot schedule install --at 08:00      # status, remove
 ```
 
 Every day it runs the steps you picked (from the terminal: discover → enrich → score → draft → track), then writes the brief. **It never
-applies.** On macOS it is a launch agent. Off macOS the command prints a crontab line to add instead.
+applies.** On macOS it is a launch agent. On Linux the command prints a crontab line to add; on Windows,
+a PowerShell command to run once, which registers a Task Scheduler task (`jobbot schedule remove`
+prints the one that takes it away). The dashboard shows the same line.
 After upgrading jobbot, run `jobbot schedule install` again so the launch agent marks its runs as scheduled in the history.
 
 > [!IMPORTANT]
