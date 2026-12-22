@@ -19,7 +19,7 @@ from pathlib import Path
 
 from jobbot.db import repo
 from jobbot.domain.models import Actor, Application, Job, Status
-from jobbot.domain.state import EDITABLE, REDRAFTABLE, InvalidTransition
+from jobbot.domain.state import EDITABLE, FILLING, REDRAFTABLE, InvalidTransition
 from jobbot.facts.profile import Material
 from jobbot.facts.resume import TailoredResume, assemble_resume_text
 from jobbot.facts.validate import BANNED_WORDS, validate_resume
@@ -278,6 +278,8 @@ def editable(conn: sqlite3.Connection, app_id: int, *, redraft: bool = False) ->
         )
     if app.cv_path is None:
         raise NotEditable("there is no CV yet")
+    if repo.filling(app.filling_since, repo.at_work(conn)):  # what it sends must not change under it
+        raise NotEditable(FILLING)
     return app, Path(app.cv_path).parent
 
 
@@ -320,8 +322,8 @@ async def redraft(
 ) -> Tailored:
     """Tailor the CV again, from `master` (default: the one it came from) and with the person's requests.
 
-    A ready application goes back to review and loses its cover letter, which was written for the old CV:
-    the next Ready writes a new one. Model errors are raised for the caller to report."""
+    It keeps its status and loses its cover letter, which was written for the old CV. Model errors are
+    raised for the caller to report."""
     app, folder = editable(conn, app_id, redraft=True)
     master = master or last_master(folder) or next(iter(material.masters))
     if master not in material.masters:
@@ -335,9 +337,8 @@ async def redraft(
     note = f"redrafted from {master}: {tailored.status}" + (
         f"; asked: {requests.strip()}" if requests.strip() else ""
     )
-    if app.status == Status.READY:
-        repo.update_application(conn, app_id, cover_path=None)
-        repo.transition(conn, app_id, Status.DRAFTED, actor=Actor.HUMAN, note=note)
-    else:
-        repo.log_event(conn, app_id, note, actor=Actor.HUMAN)
+    # Making the CV again is work on the material, not a decision: the status stays. The letter was
+    # written for the old CV, so it goes, and the next step is to write it again.
+    repo.update_application(conn, app_id, cover_path=None)
+    repo.log_event(conn, app_id, note, actor=Actor.HUMAN)
     return tailored

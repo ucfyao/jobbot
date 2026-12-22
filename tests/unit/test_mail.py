@@ -215,8 +215,7 @@ def test_an_application_sent_by_hand_is_marked_sent_by_its_receipt(conn: sqlite3
     for target in (Status.SCORED, Status.DRAFTED):
         repo.transition(conn, app_id, target, actor=Actor.SYSTEM)
     repo.update_application(conn, app_id, cv_path=Path("/tmp/cv.pdf"))
-    for target in (Status.READY, Status.NEEDS_MANUAL):
-        repo.transition(conn, app_id, target, actor=Actor.SYSTEM)
+    repo.transition(conn, app_id, Status.READY, actor=Actor.SYSTEM)
     conn.execute(
         """INSERT INTO mail_messages (gmail_id, received_at, relevant, state, created_at)
            VALUES ('r', '2026-12-18', 1, 'pending', '2026-12-18')"""
@@ -226,7 +225,7 @@ def test_an_application_sent_by_hand_is_marked_sent_by_its_receipt(conn: sqlite3
     assert app is not None and app.status == Status.SUBMITTED and app.submitted_at is not None
     inbox.undo(conn, 1)
     app = repo.get_application(conn, app_id)
-    assert app is not None and app.status == Status.NEEDS_MANUAL and app.submitted_at is None
+    assert app is not None and app.status == Status.READY and app.submitted_at is None
 
 
 # ── dashboard ────────────────────────────────────────────────────────────────

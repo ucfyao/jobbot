@@ -6,12 +6,8 @@ export type Status =
   | 'gated_out'
   | 'drafted'
   | 'ready'
-  | 'filling'
-  | 'awaiting_submit'
   | 'submitted'
   | 'skipped'
-  | 'blocked'
-  | 'needs_manual'
   | 'replied'
   | 'interview'
   | 'rejected'
@@ -24,10 +20,6 @@ export const STATUSES: Status[] = [
   'gated_out',
   'drafted',
   'ready',
-  'filling',
-  'awaiting_submit',
-  'needs_manual',
-  'blocked',
   'submitted',
   'replied',
   'interview',
@@ -63,8 +55,19 @@ export interface JobSummary {
   posted_at: string | null
   reasons: string[] // of the score
   submitted_at: string | null
-  stage: string | null // the interview round
+  round: string | null // the interview round
+  confirmed: boolean // sent, and that was confirmed (a page, an email or the person)
+  filling: boolean // jobbot has its form open: nothing can be changed until it is done
+  stuck: string | null // ready, and jobbot could not fill its form last time: why
   moves: Status[] // where the person may move it now: the server's rules
+  decisions: ReviewDecision[] // the person's decisions open to it now (state.DECISIONS)
+}
+
+/** What the page shows for each status: the server's words and lists (domain/state.py). */
+export interface StatesView {
+  words: Record<Status, string>
+  lists: Record<'new' | 'applying' | 'applied', Status[]>
+  rounds: Record<string, string> // interview rounds by id, in order
 }
 
 export interface JobPage {
@@ -162,7 +165,8 @@ export interface Overview {
   waiting: Record<string, number> // applications waiting for each stage
 }
 
-export type ReviewDecision = 'ready' | 'skip' | 'draft' | 'rescue' // draft: a ready one goes back to New; rescue: a CV for one that is not a match
+// ready: Apply; draft: Back to Matched; rescue: Apply anyway; not_sent: It was not sent (state.DECISIONS)
+export type ReviewDecision = 'ready' | 'skip' | 'draft' | 'rescue' | 'not_sent'
 
 export interface Moved {
   application_id: number

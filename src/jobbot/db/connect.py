@@ -35,16 +35,26 @@ def connect(path: Path | str, *, migrate: bool = True) -> sqlite3.Connection:
 # Columns added after their table first shipped: CREATE TABLE IF NOT EXISTS leaves an older table as it
 # was, so each is added here when missing. Every one is also in schema.sql, for new databases.
 ADDED_COLUMNS: list[tuple[str, str, str]] = [
-    ("applications", "stage", "TEXT"),
     ("answers_log", "run_id", "INTEGER REFERENCES apply_runs(id) ON DELETE CASCADE"),
     ("job_sources", "query", "TEXT"),
 ]
+
+
+class OldDatabase(RuntimeError):
+    """A database from before the statuses of docs/states.md: it is not migrated."""
 
 
 def create_schema(conn: sqlite3.Connection) -> None:
     """Run schema.sql, then add any column an older database lacks. Safe to run again."""
     sql = resources.files("jobbot.db").joinpath("schema.sql").read_text(encoding="utf-8")
     conn.executescript(sql)
+    try:
+        conn.execute("SELECT confirmed FROM applications LIMIT 0")
+    except sqlite3.OperationalError:
+        raise OldDatabase(
+            "this database is from an older jobbot whose statuses are gone: move it away "
+            "(for example data/jobbot.db to data/jobbot.old.db) and start again"
+        ) from None
     for table, column, decl in ADDED_COLUMNS:
         if column not in {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}:
             try:

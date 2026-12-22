@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { addNote, answer, ApiError, deleteNote, editNote, getBoard, getConfig, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, restore, review, saveCover, saveCv, saveDescription, startRun, undoNews } from '@/api/client'
+import { addNote, answer, ApiError, confirmSent, deleteNote, editNote, getBoard, getConfig, getJob, getJobs, getMail, getSetup, getStatus, getTask, moveLane, recordOutcome, redraft, restore, review, saveCover, saveCv, saveDescription, startRun, undoNews } from '@/api/client'
 import type { Answer, JobDetail as Job, JobSummary, Lane, Outcome, ReviewDecision, SetupId } from '@/api/types'
 import { AddJobDialog } from '@/components/add-job-dialog'
 import { FilterBar } from '@/components/filter-bar'
@@ -33,7 +33,8 @@ import { DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
 import { mayLeave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 import { type SettingsTab, viewAt } from '@/lib/view'
-import { FILLING, type TabId } from '@/lib/workbench'
+import { STATES } from '@/lib/states'
+import type { TabId } from '@/lib/workbench'
 
 const DEFAULT_FILTERS: Filters = { status: [], platform: [], minScore: null, search: '', sort: 'score', sentSort: 'progress', page: 1, pageSize: 50 }
 
@@ -414,7 +415,7 @@ export default function App() {
     try {
       const [moved] = await review([id], 'rescue')
       if (moved.error) throw new Error(moved.error)
-      toast.success(running ? 'jobbot makes a CV for it after the current run' : 'jobbot makes a CV for it now', { description: 'Then it is under New, for you to check.' })
+      toast.success(running ? 'jobbot makes a CV for it after the current run' : 'jobbot makes a CV for it now', { description: 'Then it is under Matched, for you to check.' })
     } catch (e) {
       setStarting(null)
       toast.error(errorText(e))
@@ -435,7 +436,7 @@ export default function App() {
       const stays = segment !== 'all' && decision !== 'skip' && segmentInfo(segment).statuses.includes(decision === 'ready' ? 'ready' : 'drafted') // tried again: it does not leave this list
       const quiet = !stays && wide && done.length === 1 && segment !== 'all' && order.includes(done[0])
       if (stays) release(done)
-      else if (decision === 'skip') keep(done, 'Skipped', (id) => unskip([id]))
+      else if (decision === 'skip') keep(done, whereIs('skipped'), (id) => unskip([id]))
       else keep(done, whereIs(decision === 'ready' ? 'ready' : 'drafted'), decision === 'ready' && drafted ? (id) => unapply([id]) : undefined)
       if (quiet) {
         // no message
@@ -447,7 +448,12 @@ export default function App() {
           duration: 8000,
           action: drafted ? { label: 'Undo', onClick: () => unapply(done) } : undefined, // back to review: right only for those that came from there
         })
-      else if (done.length) toast.success(what('back in New'))
+      else if (done.length && decision === 'not_sent') toast.success(what('back in Applying'), { description: 'Nothing is sent until you fill in the form again.' })
+      else if (done.length)
+        toast.success(what(`back in ${whereIs(STATES.lists.new[0])}`), {
+          duration: 8000,
+          action: { label: 'Undo', onClick: () => takeBack(done) },
+        })
       for (const m of failed) toast.error(`Application ${m.application_id}`, { description: m.error })
       setSelected([])
       if (!stays && index >= 0 && moved.some((m) => m.application_id === openId && !m.error)) {
@@ -457,6 +463,27 @@ export default function App() {
     } catch (e) {
       toast.error(errorText(e))
     }
+    refreshAll()
+  }
+
+  /** Takes back the latest change of each: what the server allows (state.undo_target). */
+  async function takeBack(ids: number[]) {
+    release(ids)
+    const results = await Promise.allSettled(ids.map((id) => undoNews(id)))
+    for (const result of results) if (result.status === 'rejected') toast.error(errorText(result.reason))
+    await jobs.refresh()
+    refreshAll()
+  }
+
+  /** A send without a confirmation did go: the person found its email. */
+  async function confirmOpen(id: number) {
+    try {
+      await confirmSent(id)
+      toast.success('Marked as sent')
+    } catch (e) {
+      toast.error(errorText(e))
+    }
+    await jobs.refresh()
     refreshAll()
   }
 
@@ -565,8 +592,8 @@ export default function App() {
       const pane = document.querySelector('[data-scroll]')
       if ((key === 'j' || key === 'arrowdown') && nextId !== null) setOpenId(nextId)
       else if ((key === 'k' || key === 'arrowup') && prevId !== null) setOpenId(prevId)
-      else if (key === 'r' && open?.status === 'drafted' && open.moves.includes('ready')) reviewOpen('ready')
-      else if (key === 's' && open?.status === 'drafted' && open.moves.includes('skipped')) reviewOpen('skip')
+      else if (key === 'r' && open?.decisions.includes('ready')) reviewOpen('ready')
+      else if (key === 's' && open?.status === 'drafted' && open.decisions.includes('skip')) reviewOpen('skip')
       else if ((key === 'arrowright' || key === 'arrowleft') && beside) beside.click()
       else if (key === ' ' && pane && !target.closest('a, button:not([aria-current="true"]), [role="checkbox"]')) pane.scrollBy({ top: pane.clientHeight * (e.shiftKey ? -0.85 : 0.85) })
       else if (key === 'escape' && !wide) setOpenId(null)
@@ -665,7 +692,7 @@ export default function App() {
                     now={{
                       stage: open && stageOf(open.application_id),
                       check: open?.application_id === checkId ? check : null,
-                      sending: open !== null && open.application_id === sendingId && FILLING.includes(open.status),
+                      sending: open !== null && open.application_id === sendingId && open.filling,
                       sendsItself,
                     }}
                     tab={part}
@@ -687,6 +714,7 @@ export default function App() {
                       onWriteCover: () => open && run(() => startRun(['cover'], { ids: [open.application_id] }), { id: open.application_id, stage: 'cover' }),
                       onOutcome: (value) => open && outcome(open.application_id, value),
                       onMove: (lane, from) => open && move(open.application_id, lane, from),
+                      onConfirmSent: () => open && confirmOpen(open.application_id),
                     }}
                     onDescription={(text) => (open ? describe(open.application_id, text) : Promise.resolve())}
                     onAddNote={(text) => (open ? saveNote(open.application_id, text) : Promise.resolve(false))}

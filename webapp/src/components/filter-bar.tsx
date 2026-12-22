@@ -16,7 +16,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { activeCount, type Filters } from '@/lib/filters'
 import { sentence } from '@/lib/format'
-import { groupsOn, type Segment, STATUS_GROUPS } from '@/lib/segments'
+import { groupsOn, type Segment, statusGroups } from '@/lib/segments'
 import { cn } from '@/lib/utils'
 
 const PLATFORMS = ['linkedin', 'seek', 'indeed', 'glassdoor', 'greenhouse', 'lever', 'ashby', 'workday', 'company_site', 'email', 'manual']
@@ -72,9 +72,9 @@ export function FilterBar({ segment, filters, onFilters }: Props) {
             width: 'w-48',
             options: (
               <ManyOptions
-                options={STATUS_GROUPS.map((g) => g.title)}
+                options={statusGroups().map((g) => g.title)}
                 value={groupsOn(filters.status).map((g) => g.title)}
-                onChange={(titles) => onFilters({ status: STATUS_GROUPS.filter((g) => titles.includes(g.title)).flatMap((g) => g.statuses) })}
+                onChange={(titles) => onFilters({ status: statusGroups().filter((g) => titles.includes(g.title)).flatMap((g) => g.statuses) })}
               />
             ),
           },

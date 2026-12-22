@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { getJobs } from '@/api/client'
 import type { JobSummary } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { errorText } from '@/lib/format'
+import { errorText, statusText } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const MOST = 50 // the latest ones; the rest are in All
@@ -17,7 +17,7 @@ interface Props {
   onRestore: (id: number) => void
 }
 
-/** Under New: what was skipped, folded away, each with the way back. */
+/** Under Matched: what was skipped, folded away, each with the way back. */
 export function SkippedFold({ count, besides, refreshKey, openId, onOpen, onRestore }: Props) {
   const [open, setOpen] = useState(false)
   const [jobs, setJobs] = useState<JobSummary[] | null>(null)
@@ -40,7 +40,7 @@ export function SkippedFold({ count, besides, refreshKey, openId, onOpen, onRest
   }, [open, count, refreshKey])
 
   return (
-    <section aria-label="Skipped" className="border-t">
+    <section aria-label={statusText('skipped')} className="border-t">
       <button
         type="button"
         aria-expanded={open}
@@ -48,7 +48,7 @@ export function SkippedFold({ count, besides, refreshKey, openId, onOpen, onRest
         className="flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left text-sm text-foreground/70 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11"
       >
         <ChevronRightIcon className={cn('size-4 transition-transform motion-reduce:transition-none', open && 'rotate-90')} aria-hidden />
-        Skipped <span className="tabular-nums">{count}</span>
+        {statusText('skipped')} <span className="tabular-nums">{count}</span>
       </button>
       {open && error && <p className="px-3 pb-3 text-sm text-destructive">{error}</p>}
       {open && jobs && (
@@ -68,7 +68,7 @@ export function SkippedFold({ count, besides, refreshKey, openId, onOpen, onRest
               </Button>
             </li>
           ))}
-          {count > rows.length && <li className="px-9 py-2.5 text-xs text-foreground/70">The latest {rows.length}. The rest are in All, under Status: Skipped.</li>}
+          {count > rows.length && <li className="px-9 py-2.5 text-xs text-foreground/70">The latest {rows.length}. The rest are in All, under Status: {statusText('skipped')}.</li>}
         </ul>
       )}
     </section>

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from jobbot.db import repo
-from jobbot.db.connect import connect, create_schema
+from jobbot.db.connect import OldDatabase, connect, create_schema
 from jobbot.domain.models import Actor, ApplyRun, Ats, Evaluation, GhostRisk, RawJob, Status
 from jobbot.domain.state import InvalidTransition
 
@@ -48,20 +48,27 @@ def test_a_database_from_before_a_column_existed_gets_it(tmp_path: Path) -> None
     path = tmp_path / "old.db"
     old = sqlite3.connect(path)
     old.execute(
-        """CREATE TABLE applications (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL UNIQUE,
-           status TEXT NOT NULL, cv_path TEXT, cover_path TEXT, risk_flags_json TEXT NOT NULL DEFAULT '[]',
-           submitted_at TEXT, outcome TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
-    )
-    old.execute(
         """CREATE TABLE answers_log (id INTEGER PRIMARY KEY, application_id INTEGER NOT NULL,
            question TEXT NOT NULL, answer TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL)"""
     )
     old.close()
     conn = connect(path)
-    assert "stage" in {row["name"] for row in conn.execute("PRAGMA table_info(applications)")}
     assert "run_id" in {row["name"] for row in conn.execute("PRAGMA table_info(answers_log)")}
     conn.close()
     connect(path).close()  # and again: nothing left to add
+
+
+def test_a_database_with_the_old_statuses_is_refused_not_migrated(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.execute(
+        """CREATE TABLE applications (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL UNIQUE,
+           status TEXT NOT NULL, cv_path TEXT, cover_path TEXT, risk_flags_json TEXT NOT NULL DEFAULT '[]',
+           submitted_at TEXT, outcome TEXT, stage TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
+    )
+    old.close()
+    with pytest.raises(OldDatabase, match="move it away"):
+        connect(path)
 
 
 def test_a_posting_seen_again_is_known_by_its_source_id(conn: sqlite3.Connection, raw_job: RawJob) -> None:
@@ -263,10 +270,10 @@ def test_submitted_sets_timestamp(conn: sqlite3.Connection, raw_job: RawJob, tmp
     app = repo.application_for_job(conn, job.id)
     assert app is not None
     repo.update_application(conn, app.id, cv_path=tmp_path / "cv.pdf")
-    for target in (Status.SCORED, Status.DRAFTED, Status.READY, Status.FILLING, Status.AWAITING_SUBMIT):
+    for target in (Status.SCORED, Status.DRAFTED, Status.READY):
         repo.transition(conn, app.id, target, actor=Actor.SYSTEM)
     done = repo.transition(conn, app.id, Status.SUBMITTED, actor=Actor.HUMAN)
-    assert done.submitted_at is not None
+    assert done.submitted_at is not None and done.confirmed
     assert repo.count_by_status(conn) == {Status.SUBMITTED: 1}
 
 

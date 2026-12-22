@@ -12,7 +12,7 @@ import sqlite3
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -69,6 +69,7 @@ from jobbot.server.contracts import (
     ScheduleRequest,
     ScheduleView,
     SetupView,
+    StatesView,
     StatsView,
     TaskState,
     ValueSave,
@@ -89,8 +90,11 @@ SORTS = {
 
 _LIST_SQL = f"""
 SELECT a.id AS application_id, a.status, a.risk_flags_json, a.updated_at, a.cv_path, a.cover_path,
-       a.outcome, a.stage, a.submitted_at, j.*, e.score, e.ghost_risk, e.reasons_json, e.master,
+       a.outcome, a.round, a.confirmed, a.filling_since, a.submitted_at, j.*, e.score, e.ghost_risk,
+       e.reasons_json, e.master,
        (SELECT text FROM notes WHERE application_id = a.id ORDER BY id DESC LIMIT 1) AS last_note,
+       (SELECT CASE WHEN r.result = 'blocked' THEN COALESCE(NULLIF(r.reason, ''), 'stopped') END
+        FROM apply_runs r WHERE r.application_id = a.id ORDER BY r.id DESC LIMIT 1) AS stuck,
        {repo.WAITING_COLUMNS}
 FROM applications a
 JOIN jobs j ON j.id = a.job_id
@@ -178,6 +182,16 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             items=[_summary(row, held) for row in rows], total=total, page=page, page_size=page_size
         )
 
+    @api.get("/api/states")
+    def states() -> StatesView:
+        from jobbot.pipeline.board import LANES, ROUNDS
+
+        return StatesView(
+            words=state.WORDS,
+            lists={name: [s for s in Status if s in members] for name, members in state.LISTS.items()},
+            rounds={lane: LANES[lane] for lane in ROUNDS},
+        )
+
     @api.get("/api/jobs/{application_id}")
     def job(application_id: int) -> JobDetail:
         with db() as conn:
@@ -202,9 +216,9 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             cv_text=cv.read_text(encoding="utf-8") if cv and cv.is_file() else None,
             masters=sorted(p.stem for p in (config.folder / "masters").glob("*.md")),
             outcome=row["outcome"],
-            undo=state.undo_target(events[-1]),
-            can_edit=row["status"] in state.EDITABLE,
-            can_redraft=row["status"] in state.REDRAFTABLE,
+            undo=state.undo_target(state.latest_change(events)),
+            can_edit=row["status"] in state.EDITABLE and not _filling(row, held),
+            can_redraft=row["status"] in state.REDRAFTABLE and not _filling(row, held),
             events=events,
             notes=notes,
             tries=tries,
@@ -297,7 +311,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             task.say(
                 f"new CV ({tailored.status}), " + (f"{len(flags)} to check" if flags else "nothing flagged")
             )
-            task.say("back in New" if row["status"] == "ready" else "still in New")
+            task.say("back in Matched" if row["status"] == "ready" else "still in Matched")
 
         return _start(tasks, "run", f"redraft {row['company']}", work)
 
@@ -373,18 +387,13 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
     @api.post("/api/review")
     def review(body: ReviewDecision) -> list[Moved]:
-        target = {
-            "ready": Status.READY,
-            "skip": Status.SKIPPED,
-            "draft": Status.DRAFTED,
-            "rescue": Status.SCORED,
-        }[body.decision]
+        target = state.DECISIONS[body.decision][0]
         moved: list[Moved] = []
         with db() as conn:
             held = _at_work(conn)
             for app_id in body.application_ids:
                 try:
-                    repo.transition(conn, app_id, target, actor=Actor.HUMAN, held=held)
+                    repo.decide(conn, app_id, body.decision, going=held)
                     moved.append(Moved(application_id=app_id, status=target))
                 except (InvalidTransition, KeyError) as error:
                     moved.append(Moved(application_id=app_id, error=str(error)))
@@ -442,10 +451,23 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
         with db() as conn:
             try:
-                status = record(conn, application_id, body.outcome, body.note, held=_at_work(conn))
+                status = record(conn, application_id, body.outcome, body.note, going=_at_work(conn))
             except (InvalidTransition, KeyError) as error:
                 raise HTTPException(409, str(error)) from error
         return Moved(application_id=application_id, status=status)
+
+    @api.post("/api/applications/{application_id}/sent")
+    def sent(application_id: int) -> Moved:
+        """The person found that a send without a confirmation did go (an email, the site's list)."""
+        with db() as conn:
+            try:
+                said = "you confirmed it was sent"
+                if not repo.confirm_sent(conn, application_id, said, actor=Actor.HUMAN):
+                    raise HTTPException(409, "it is not a send waiting for its confirmation")
+                status = repo.get_application(conn, application_id)
+            except KeyError as error:
+                raise HTTPException(404, f"no application {application_id}") from error
+        return Moved(application_id=application_id, status=status.status if status else None)
 
     @api.post("/api/applications/{application_id}/undo")
     def undo(application_id: int) -> Moved:
@@ -1003,6 +1025,10 @@ def _json(text: str | None) -> list[str]:
 
 
 def _summary(row: sqlite3.Row, held: bool) -> JobSummary:
+    status = Status(row["status"])
+    moves = state.moves(
+        status, has_cv=bool(row["cv_path"]), confirmed=bool(row["confirmed"]), filling=_filling(row, held)
+    )
     return JobSummary(
         application_id=row["application_id"],
         job_id=row["id"],
@@ -1026,9 +1052,18 @@ def _summary(row: sqlite3.Row, held: bool) -> JobSummary:
         posted_at=row["posted_at"],
         reasons=_json(row["reasons_json"]),
         submitted_at=row["submitted_at"],
-        stage=row["stage"],
-        moves=state.moves(Status(row["status"]), has_cv=bool(row["cv_path"]), held=held),
+        round=row["round"],
+        confirmed=bool(row["confirmed"]),
+        filling=_filling(row, held),
+        stuck=row["stuck"] if row["status"] == Status.READY else None,
+        moves=moves,
+        decisions=state.decisions(status, moves),
     )
+
+
+def _filling(row: sqlite3.Row, going: bool) -> bool:
+    since = row["filling_since"]
+    return repo.filling(datetime.fromisoformat(since) if since else None, going)
 
 
 def port_free(host: str, port: int) -> bool:

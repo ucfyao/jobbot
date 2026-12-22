@@ -1,5 +1,6 @@
 import type { JobSummary, Status } from '@/api/types'
-import { segmentInfo, SEGMENTS } from '@/lib/segments'
+import { statusText } from '@/lib/format'
+import { segmentInfo, segments } from '@/lib/segments'
 
 /** An application dealt with here that belongs to another list now. Its row stays, to see what became of it, until the list is left. */
 export interface Handled {
@@ -19,6 +20,6 @@ export function withHandled(items: JobSummary[], handled: Handled[]): JobSummary
 
 /** The list an application with this status is in, in words. */
 export function whereIs(status: Status): string {
-  if (status === 'skipped') return 'Skipped'
-  return SEGMENTS.find((s) => s.statuses.includes(status))?.title ?? segmentInfo('all').title
+  if (status === 'skipped') return statusText(status)
+  return segments().find((s) => s.statuses.includes(status))?.title ?? segmentInfo('all').title
 }

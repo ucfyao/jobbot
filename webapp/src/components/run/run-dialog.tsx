@@ -34,7 +34,7 @@ interface Props {
   busy: boolean
   configErrors: string[]
   onFixConfig: () => void
-  onReview: () => void // the CVs that wait, in New
+  onReview: () => void // the CVs that wait, in Matched
   onStarted: () => void
   onError: (message: string) => void
 }

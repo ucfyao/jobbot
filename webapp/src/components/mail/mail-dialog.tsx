@@ -8,17 +8,13 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useRefreshable } from '@/hooks/useRefreshable'
-import { errorText, formatDate } from '@/lib/format'
+import { errorText, formatDate, statusText } from '@/lib/format'
 
-const STAGES: Record<MailStage, string> = {
-  applied: 'Application received',
-  replied: 'Replied',
-  interview: 'Interview',
-  offer: 'Offer',
-  rejected: 'Rejected',
-  no_change: 'Nothing new',
-}
-const OPEN: Status[] = ['ready', 'blocked', 'needs_manual', 'awaiting_submit', 'submitted', 'replied', 'interview', 'ghosted']
+// What an email can mean: news is called by the word of the status it leads to (read when shown: the words
+// arrive after this module loads).
+const STAGES: MailStage[] = ['applied', 'replied', 'interview', 'offer', 'rejected', 'no_change']
+const stageText = (stage: MailStage) => (stage === 'applied' ? 'Application received' : stage === 'no_change' ? 'Nothing new' : statusText(stage))
+const OPEN: Status[] = ['ready', 'submitted', 'replied', 'interview', 'ghosted'] // mail/sync.py OPEN
 
 function sender(raw: string) {
   return raw.replace(/\s*<[^>]+>$/, '').replace(/^"|"$/g, '') || raw
@@ -74,9 +70,9 @@ function Pending({ item, applications, onDone }: { item: MailItem; applications:
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {Object.entries(STAGES).map(([id, label]) => (
+            {STAGES.map((id) => (
               <SelectItem key={id} value={id}>
-                {label}
+                {stageText(id)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -154,7 +150,7 @@ function MailLists({ mail, busy, onChange }: { mail: MailView; busy: boolean; on
                 </div>
               </div>
               <Badge variant={item.state === 'changed' ? 'default' : 'secondary'}>
-                {item.state === 'changed' ? `→ ${STAGES[item.stage]}` : 'Linked'}
+                {item.state === 'changed' ? `→ ${stageText(item.stage)}` : 'Linked'}
               </Badge>
               {item.state === 'changed' && (
                 <Button size="sm" variant="ghost" onClick={() => undo(item)}>

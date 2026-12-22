@@ -91,7 +91,7 @@ def context(tmp_path: Path, url: str, *, dry_run: bool) -> ApplyContext:
         ats=Ats.GREENHOUSE,
         discovered_at=NOW,
     )
-    app = Application(id=7, job_id=1, status=Status.FILLING, cv_path=cv, created_at=NOW, updated_at=NOW)
+    app = Application(id=7, job_id=1, status=Status.READY, cv_path=cv, created_at=NOW, updated_at=NOW)
     return ApplyContext(application=app, job=job, cv_path=cv, cover_path=None, dry_run=dry_run)
 
 

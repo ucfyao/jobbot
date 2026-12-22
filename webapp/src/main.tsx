@@ -4,7 +4,10 @@ import { createRoot } from 'react-dom/client'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import App from './App.tsx'
+import { loadStates } from '@/lib/states'
 import './index.css'
+
+await loadStates() // the words of every status, before anything shows one
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

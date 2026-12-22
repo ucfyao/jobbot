@@ -25,6 +25,7 @@ from jobbot.domain.models import (
     RawJob,
     Status,
 )
+from jobbot.domain.state import InvalidTransition
 from jobbot.llm.provider import UsageLimitError
 from jobbot.pipeline import progress
 from jobbot.pipeline.apply import apply, auto_approves, fill
@@ -216,9 +217,9 @@ async def test_dry_run_fills_and_keeps_the_application_ready(
     report = await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
     assert report.filled == 1 and fake.contexts[0].dry_run
     assert status(conn, app_id) == Status.READY
-    events = repo.events_for(conn, app_id)[-3:]
-    assert [e.to_status for e in events] == [Status.FILLING, Status.AWAITING_SUBMIT, Status.READY]
-    assert events[-1].note == notes  # the agent's notes, not just "dry_run"
+    assert repo.events_for(conn, app_id)[-1].to_status == Status.READY  # a try is not a status change
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.filling_since is None  # and the form is let go
     runs = repo.apply_runs_for(conn, app_id)
     assert (runs[0].result, runs[0].steps, runs[0].reason) == ("dry_run", 3, notes)
     assert (runs[0].screenshot, runs[0].trace_dir) == (shot, traces)
@@ -278,8 +279,13 @@ async def test_closed_postings_are_skipped_before_any_form(conn: sqlite3.Connect
 async def test_forms_without_an_applier_go_to_the_person(conn: sqlite3.Connection, tmp_path: Path) -> None:
     app_id = ready(conn, tmp_path, job(conn, Platform.INDEED, apply_url="https://jobs.lever.co/acme/1"))
     report = await apply(conn, lambda *_: None, no, sites=Sites(), check=open_, submit=SubmitSettings())
-    assert report.needs_manual == 1 and status(conn, app_id) == Status.NEEDS_MANUAL
+    assert report.stuck == 1 and status(conn, app_id) == Status.READY
     assert "no applier" in report.lines[0]
+    last = repo.last_try(conn, app_id)
+    assert last is not None and last.result == "blocked" and "no applier" in last.reason
+    # It is not tried again by itself, only when the person asks for it.
+    assert repo.pending(conn, repo.Stage.APPLY) == []
+    assert [a.id for a in repo.pending(conn, repo.Stage.APPLY, only=[app_id])] == [app_id]
 
 
 async def test_a_job_with_no_link_goes_to_the_person(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -292,7 +298,7 @@ async def test_a_job_with_no_link_goes_to_the_person(conn: sqlite3.Connection, t
 
     fails = FakeApplier(ApplyOutcome(kind=OutcomeKind.FAILED))
     report = await apply(conn, lambda *_: fails, no, sites=Sites(), check=check, submit=SubmitSettings())
-    assert report.needs_manual == 1 and report.failed == 0 and status(conn, app_id) == Status.NEEDS_MANUAL
+    assert report.stuck == 1 and report.failed == 0 and status(conn, app_id) == Status.READY
     assert "no link to apply to" in report.lines[0] and checked == []  # nothing to open
 
 
@@ -355,33 +361,60 @@ async def test_live_send_asks_the_person_unless_the_auto_rule_approves(
     assert not auto_approves(SubmitSettings(auto_submit=False), 99, [])
 
 
-async def test_outcomes_move_the_application(conn: sqlite3.Connection, tmp_path: Path) -> None:
+async def yes(filled: Filled) -> bool:
+    return True
+
+
+async def test_only_a_send_or_a_skip_changes_the_status(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    captcha = ApplyOutcome(kind=OutcomeKind.BLOCKED, blocked=Blocked(reason=BlockReason.CAPTCHA))
+    missing = ApplyOutcome(kind=OutcomeKind.BLOCKED, blocked=Blocked(reason=BlockReason.MISSING_INFO))
+    not_sent = ApplyOutcome(
+        kind=OutcomeKind.BLOCKED,
+        blocked=Blocked(reason=BlockReason.BROKEN_PAGE, detail="the send control did not respond"),
+    )
+    # (outcome, approved before it, status, confirmed, last try)
     cases = [
-        (ApplyOutcome(kind=OutcomeKind.SUBMITTED, evidence="confirmed"), Status.SUBMITTED),
-        (ApplyOutcome(kind=OutcomeKind.UNCONFIRMED), Status.NEEDS_MANUAL),
-        (ApplyOutcome(kind=OutcomeKind.SKIPPED), Status.SKIPPED),
-        (ApplyOutcome(kind=OutcomeKind.BLOCKED, blocked=Blocked(reason=BlockReason.CAPTCHA)), Status.BLOCKED),
         (
-            ApplyOutcome(kind=OutcomeKind.BLOCKED, blocked=Blocked(reason=BlockReason.MISSING_INFO)),
-            Status.NEEDS_MANUAL,
+            ApplyOutcome(kind=OutcomeKind.SUBMITTED, evidence="confirmed"),
+            True,
+            Status.SUBMITTED,
+            True,
+            "submitted",
         ),
-        (ApplyOutcome(kind=OutcomeKind.FAILED, evidence="crash"), Status.READY),
+        (ApplyOutcome(kind=OutcomeKind.UNCONFIRMED), True, Status.SUBMITTED, False, "unconfirmed"),
+        (not_sent, True, Status.READY, True, "blocked"),  # the page showed nothing went
+        (ApplyOutcome(kind=OutcomeKind.SKIPPED), False, Status.SKIPPED, True, "skipped"),
+        (captcha, False, Status.READY, True, "blocked"),
+        (missing, False, Status.READY, True, "blocked"),
+        (ApplyOutcome(kind=OutcomeKind.FAILED, evidence="crash"), False, Status.READY, True, "failed"),
     ]
-    for index, (outcome, expected) in enumerate(cases):
+    for index, (outcome, approved, expected, confirmed, result) in enumerate(cases):
         app_id = ready(conn, tmp_path, job(conn, source_id=str(index), company=f"C{index}"))
-        fake = FakeApplier(outcome)
+        fake = FakeApplier(outcome, ask=approved)
         await apply(
             conn,
             lambda *_, fake=fake: fake,
-            no,
+            yes,
             sites=Sites(),
             check=open_,
             submit=SubmitSettings(),
             dry_run=False,
+            only=[app_id],
         )
-        assert status(conn, app_id) == expected, outcome.kind
-        if expected == Status.READY:  # retried later: take it out of this loop's way
-            repo.transition(conn, app_id, Status.SKIPPED, actor=Actor.HUMAN)
+        app = repo.get_application(conn, app_id)
+        assert app is not None and app.status == expected, outcome.kind
+        assert app.confirmed == confirmed and app.filling_since is None, outcome.kind
+        last = repo.last_try(conn, app_id)
+        assert last is not None and last.result == result
+    # A send is recorded once, when Send is pressed; its confirmation is history, not a status.
+    sent = repo.events_for(conn, 1)
+    assert [e.to_status for e in sent if e.from_status != e.to_status][-1] == Status.SUBMITTED
+    assert sent[-1].from_status == sent[-1].to_status == Status.SUBMITTED and sent[-1].note == "confirmed"
+    back = [e for e in repo.events_for(conn, 3) if e.from_status != e.to_status][-2:]
+    assert [e.to_status for e in back] == [Status.SUBMITTED, Status.READY]
+    assert back[-1].note.startswith("nothing was sent")
+    # A failed try is taken again by the next run; a form jobbot could not fill waits for the person.
+    assert [a.id for a in repo.pending(conn, repo.Stage.APPLY)] == [7]
 
 
 async def test_linkedin_external_link_is_kept_for_the_next_route(
@@ -412,7 +445,7 @@ async def test_email_jobs_get_a_draft_with_attachments(conn: sqlite3.Connection,
         return EmailApplier(PROFILE) if route == Route.EMAIL else None
 
     report = await apply(conn, appliers, no, sites=Sites(), check=open_, submit=SubmitSettings())
-    assert report.needs_manual == 1
+    assert report.stuck == 1 and status(conn, app_id) == Status.READY
     draft = email.message_from_bytes((app.cv_path.parent / "application.eml").read_bytes())
     assert draft["To"] == "jobs@acme.com" and "Backend Engineer" in draft["Subject"]
     names = [part.get_filename() for part in draft.walk() if part.get_filename()]
@@ -478,7 +511,7 @@ class SlowApplier(FakeApplier):
         return self.outcome
 
 
-async def test_a_stop_while_filling_puts_the_application_back(
+async def test_an_open_form_holds_the_application_and_a_stop_lets_it_go(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
     app_id = ready(conn, tmp_path, job(conn))
@@ -488,11 +521,15 @@ async def test_a_stop_while_filling_puts_the_application_back(
         apply(conn, lambda *_: slow, no, sites=Sites(), check=open_, submit=rules, dry_run=False)
     )
     await slow.filling.wait()
-    assert status(conn, app_id) == Status.FILLING
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.status == Status.READY and app.filling_since is not None
+    with pytest.raises(InvalidTransition, match="form open"):  # while a run is going
+        repo.transition(conn, app_id, Status.SKIPPED, actor=Actor.HUMAN, going=True)
     going.cancel()
     with pytest.raises(asyncio.CancelledError):
         await going
-    assert status(conn, app_id) == Status.READY
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.status == Status.READY and app.filling_since is None
 
 
 @pytest.mark.parametrize("auto", [True, False])
@@ -545,7 +582,9 @@ async def test_ctrl_c_while_sending_leaves_it_to_the_person(conn: sqlite3.Connec
     going.cancel()
     with pytest.raises(asyncio.CancelledError):
         await going
-    assert status(conn, app_id) == Status.NEEDS_MANUAL  # it may have gone: never sent a second time
+    app = repo.get_application(conn, app_id)  # it may have gone: never filled in a second time
+    assert app is not None and app.status == Status.SUBMITTED and not app.confirmed
+    assert repo.pending(conn, repo.Stage.APPLY) == []
 
 
 @pytest.mark.parametrize("error", ["usage limit", "crash"])
@@ -572,7 +611,8 @@ async def test_an_error_after_the_send_leaves_it_to_the_person(
         submit=SubmitSettings(),
         dry_run=False,
     )
-    assert status(conn, first) == Status.NEEDS_MANUAL  # it may have gone: never sent a second time
+    app = repo.get_application(conn, first)  # it may have gone: never filled in a second time
+    assert app is not None and app.status == Status.SUBMITTED and not app.confirmed
     run = repo.apply_runs_for(conn, first)[0]
     assert run.result == "unconfirmed" and "check whether it went" in run.reason
     if error == "usage limit":  # the run still ends there
