@@ -147,7 +147,7 @@ def test_each_step_says_why_applications_stopped_there(conn: sqlite3.Connection)
         ("high ghost risk", 1, False),
         ("not scored yet", 1, True),
     }
-    assert reasons("approved") == {("new, waiting for you", 1, True), ("skipped", 1, False)}
+    assert reasons("approved") == {("matched, waiting for you", 1, True), ("skipped", 1, False)}
     assert reasons("sent") == {("could not fill the form: captcha", 1, True)}
     assert reasons("answered") == {("no reply", 1, False), ("no reply yet", 1, True)}
     assert step(result, "found").reasons == []
