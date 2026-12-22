@@ -112,7 +112,7 @@ function RedraftForm({ job, busy, onClose, onRedraft }: { job: JobDetail; busy: 
     <div className="space-y-4 rounded-lg border bg-muted/30 p-4">
       <p className="text-sm text-muted-foreground">
         jobbot tailors it again and checks it as before, in about two model calls.
-        {job.status === 'ready' && ' It goes back to New, and gets a new cover letter when you say Apply.'}
+        {job.status === 'ready' && ' It goes back to Matched, and gets a new cover letter when you say Apply.'}
       </p>
       {job.masters.length > 1 && (
         <div className="space-y-2">

@@ -1,4 +1,5 @@
-import type { Event, JobDetail } from '@/api/types'
+import type { ApplyTry, Event, JobDetail } from '@/api/types'
+import { plain } from '@/lib/flags'
 import { sentence, statusText } from '@/lib/format'
 
 export type ActivityKind = 'found' | 'scored' | 'out' | 'written' | 'ready' | 'form' | 'problem' | 'sent' | 'news' | 'good' | 'moved'
@@ -36,25 +37,24 @@ export function withoutUndone(events: Event[]): Event[] {
 
 type Line = Pick<Activity, 'kind' | 'text' | 'detail'>
 
-/** One go at the form: `path` is every move after "filling", up to where it left the application. */
-function formLine(path: Event[]): Line {
-  const end = path.at(-1)
-  const filled = path.some((e) => e.to_status === 'awaiting_submit')
-  if (!end || end.to_status === 'awaiting_submit') return { kind: 'form', text: filled ? 'The form is filled and waits for you' : 'Filling the form' }
-  const detail = ['dry_run', 'declined'].includes(end.note) ? '' : end.note
-  switch (end.to_status) {
-    case 'submitted':
-      return { kind: 'sent', text: 'Application sent', detail }
+const SENDING = 'Send pressed: waiting for its confirmation' // pipeline/apply.py
+
+/** One go at the form, from the record of tries: a try is not a change of status. A send is the status
+ * change itself, so its line comes from the history. */
+function tryLine(item: ApplyTry): Line | null {
+  const detail = ['dry_run', 'declined'].includes(item.notes) ? '' : item.notes
+  switch (item.result) {
+    case 'dry_run':
+    case 'declined':
+      return { kind: 'form', text: item.result === 'declined' ? 'Filled the form, you chose not to send it' : 'Filled the form, not sent', detail }
     case 'blocked':
-      return { kind: 'problem', text: 'Could not get through the form', detail }
-    case 'needs_manual':
-      return { kind: 'problem', text: filled ? 'Sent, but no confirmation seen' : 'jobbot could not finish the form', detail }
-    case 'skipped':
-      return { kind: 'out', text: 'Skipped while filling the form', detail }
-    default:
-      if (filled || !detail) return { kind: 'form', text: 'Filled the form, not sent', detail }
-      if (/^later\b/.test(detail)) return { kind: 'form', text: 'You left the form for later' }
+      return { kind: 'problem', text: 'jobbot could not fill in the form', detail: plain(item.notes) }
+    case 'failed':
       return { kind: 'problem', text: `The form was not filled: ${shortError(detail)}`, detail: shortError(detail) === detail ? '' : detail }
+    case 'unconfirmed':
+      return { kind: 'problem', text: 'Sent, but no confirmation seen', detail }
+    default:
+      return null // submitted, skipped: the history says it
   }
 }
 
@@ -67,31 +67,33 @@ function line(event: Event): Line {
     if (note.endsWith(' edited by you')) return { kind: 'written', text: `You edited the ${note.replace(/ edited by you$/, '')}` }
     return { kind: from === 'interview' ? 'good' : 'moved', text: from === 'interview' ? `Interview: ${note}` : sentence(note) }
   }
+  if (to === 'submitted' && note === SENDING) return { kind: 'sent', text: 'Application sent' }
+  if (from === 'submitted' && to === 'ready' && !you) return { kind: 'problem', text: 'The form did not send: nothing went', detail: note.replace(/^nothing was sent:? ?/, '') }
   switch (to) {
     case 'discovered':
       return { kind: 'found', text: note ? sentence(note).replace(/ on (\w)/, (_, first: string) => ` on ${first.toUpperCase()}`) : 'Found' }
     case 'scored':
       return from === 'discovered' ? { kind: 'scored', text: sentence(note.replace(/^score /, 'scored ')) || 'Scored' } : { kind: 'moved', text: you ? 'You chose to apply anyway' : 'Brought back', detail }
     case 'gated_out':
-      return { kind: 'out', text: 'Not a match', detail }
+      return { kind: 'out', text: statusText(to), detail }
     case 'drafted':
       return from === 'ready' && !note ? { kind: 'moved', text: 'You sent it back to review' } : draftLine(note)
     case 'ready':
+      if (from === 'submitted') return { kind: 'moved', text: 'You said it was not sent' }
       return { kind: 'ready', text: you ? 'You chose to apply' : 'Approved to send', detail }
     case 'submitted':
       return { kind: 'sent', text: you ? 'You applied' : 'Application sent', detail }
     case 'replied':
       return { kind: 'news', text: 'They replied', detail }
     case 'interview':
-      return { kind: 'good', text: 'Interview', detail }
     case 'offer':
-      return { kind: 'good', text: 'Offer', detail }
+      return { kind: 'good', text: statusText(to), detail }
     case 'rejected':
-      return { kind: 'out', text: 'Rejected', detail }
+      return { kind: 'out', text: statusText(to), detail }
     case 'ghosted':
-      return { kind: 'out', text: note ? sentence(note) : 'No reply' }
+      return { kind: 'out', text: note ? sentence(note) : statusText(to) }
     case 'skipped':
-      return { kind: 'out', text: you ? 'You skipped it' : 'Skipped', detail }
+      return { kind: 'out', text: you ? 'You skipped it' : statusText(to), detail }
     default:
       return { kind: 'moved', text: statusText(to), detail }
   }
@@ -114,14 +116,7 @@ export function activity(job: JobDetail): Activity[] {
     const first = events[i]
     const next = events[i + 1]
     let said: Line
-    if (first.to_status === 'filling') {
-      const path: Event[] = []
-      while (events[i + 1] && ['filling', 'awaiting_submit'].includes(events[i].to_status)) path.push(events[++i])
-      // Skipped at the form: it is put back to ready first, in the same step.
-      const after = events[i + 1]
-      if (path.at(-1)?.to_status === 'ready' && after?.to_status === 'skipped' && after.actor === 'system') path.push(events[++i])
-      said = formLine(path)
-    } else if (first.to_status === 'scored' && next?.to_status === 'gated_out') {
+    if (first.to_status === 'scored' && next?.to_status === 'gated_out') {
       i++
       said = { kind: 'out', text: `${line(first).text}, not a match`, detail: next.note }
     } else if (first.note === 'taken over by you' && next?.to_status === 'submitted') {
@@ -131,7 +126,11 @@ export function activity(job: JobDetail): Activity[] {
     }
     lines.push({ key: `event-${first.id}`, at: events[i].created_at, ...said })
   }
-  return lines.reverse()
+  for (const item of job.tries) {
+    const said = item.created_at && tryLine(item)
+    if (said) lines.push({ key: `try-${item.id}`, at: item.created_at!, ...said })
+  }
+  return lines.sort((a, b) => a.at.localeCompare(b.at)).reverse()
 }
 
 /** Today, Yesterday, or the date; with the year when it is not this one. */

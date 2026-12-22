@@ -132,8 +132,8 @@ def _load(conn: sqlite3.Connection) -> list[_App]:
                   e.score, e.ghost_risk, e.master,
                   (SELECT s.query FROM job_sources s WHERE s.job_id = j.id AND s.query IS NOT NULL
                    ORDER BY s.rowid LIMIT 1) AS query,
-                  (SELECT r.reason FROM apply_runs r WHERE r.application_id = a.id
-                   ORDER BY r.id DESC LIMIT 1) AS apply_reason
+                  (SELECT CASE WHEN r.result = 'blocked' THEN COALESCE(NULLIF(r.reason, ''), 'stopped') END
+                   FROM apply_runs r WHERE r.application_id = a.id ORDER BY r.id DESC LIMIT 1) AS apply_reason
            FROM applications a JOIN jobs j ON j.id = a.job_id
            LEFT JOIN evaluations e ON e.id = (SELECT MAX(id) FROM evaluations WHERE job_id = j.id)"""
     )
@@ -186,8 +186,8 @@ def _why(app: _App, step: str) -> tuple[str, bool]:
     if step == "approved":
         return "new, waiting for you", True
     if step == "sent":
-        if s in (Status.NEEDS_MANUAL, Status.BLOCKED):
-            return (f"your turn: {app.apply_reason}" if app.apply_reason else "your turn"), True
+        if s == Status.READY and app.apply_reason:  # its last try stopped
+            return f"could not fill the form: {app.apply_reason}", True
         return "applying, not sent yet", True
     if s == Status.GHOSTED:
         return "no reply", False

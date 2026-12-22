@@ -19,7 +19,6 @@ from pathlib import Path
 
 from jobbot.db import repo
 from jobbot.domain.models import Status
-from jobbot.domain.state import WORDS
 from jobbot.pipeline.track import FollowUp
 from jobbot.settings import Settings
 
@@ -29,17 +28,11 @@ log = logging.getLogger(__name__)
 WAITING = (
     ((Status.DRAFTED,), "new", "jobbot review"),
     ((Status.READY,), "applying", "jobbot apply"),
-    ((Status.NEEDS_MANUAL, Status.BLOCKED), "your turn", "listed below"),
 )
 
 
 def brief_path(settings: Settings) -> Path:
     return (settings.notify.brief_path or settings.data.root / "brief.md").expanduser()
-
-
-def _last_note(conn: sqlite3.Connection, app_id: int) -> str:
-    events = repo.events_for(conn, app_id)
-    return events[-1].note if events else ""
 
 
 def brief(
@@ -67,15 +60,21 @@ def brief(
             short.append(f"{count} {label}")
     if not short:
         out.append("- nothing")
-    manual = repo.list_applications(conn, [Status.NEEDS_MANUAL, Status.BLOCKED], limit=50)
-    if manual:
-        out += ["", "## Your turn"]
-        for app in manual:
+    stuck, unsure = [], []
+    for app in repo.list_applications(conn, [Status.READY, Status.SUBMITTED], limit=500):
+        last = repo.last_try(conn, app.id) if app.status == Status.READY else None
+        if last is not None and last.result == "blocked":
+            stuck.append((app, last.reason or "stopped"))
+        elif app.status == Status.SUBMITTED and not app.confirmed:
+            unsure.append((app, "look for an email from them before you apply again"))
+    for heading, apps in (("Could not fill the form", stuck), ("Sent, no confirmation seen", unsure)):
+        if apps:
+            out += ["", f"## {heading}"]
+        for app, why in apps[:50]:
             job = repo.get_job(conn, app.job_id)
             if job:
-                note = _last_note(conn, app.id) or WORDS[app.status]
                 link = job.apply_url or job.url
-                out.append(f"- {app.id} {job.company} — {job.title}: {note} {link}".rstrip())
+                out.append(f"- {app.id} {job.company} — {job.title}: {why} {link}".rstrip())
     if follow_ups:
         out += ["", "## Follow up (no reply yet)"]
         out += [

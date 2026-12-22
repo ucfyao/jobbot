@@ -57,8 +57,9 @@ def _job(row: sqlite3.Row) -> Job:
 def _application(row: sqlite3.Row) -> Application:
     data = dict(row)
     data["risk_flags"] = json.loads(data.pop("risk_flags_json"))
-    for key in ("submitted_at", "created_at", "updated_at"):
+    for key in ("submitted_at", "created_at", "updated_at", "filling_since"):
         data[key] = _dt(data[key])
+    data["confirmed"] = bool(data["confirmed"])
     for key in ("cv_path", "cover_path"):
         data[key] = Path(data[key]) if data[key] else None
     return Application.model_validate(data)
@@ -261,8 +262,13 @@ _PENDING_SQL: dict[Stage, str] = {
     Stage.DRAFT: "a.status = 'scored'",
     Stage.APPROVE: "a.status = 'drafted'",
     Stage.COVER: "a.status = 'ready' AND a.cover_path IS NULL",
-    Stage.APPLY: "a.status = 'ready' AND j.closed_at IS NULL",
+    # A form jobbot could not fill (a captcha, a question only the person can answer, no way to fill that
+    # site) is not tried again by itself: it waits until the person asks for it (`pending(only=...)`).
+    Stage.APPLY: "a.status = 'ready' AND j.closed_at IS NULL AND COALESCE((SELECT r.result FROM apply_runs r"
+    " WHERE r.application_id = a.id ORDER BY r.id DESC LIMIT 1), '') != 'blocked'",
 }
+# What the person asks for by name: tried again even where jobbot could not fill the form last time.
+_ASKED_SQL: dict[Stage, str] = {Stage.APPLY: "a.status = 'ready' AND j.closed_at IS NULL"}
 
 
 # Jobs the person added by hand come first: they asked for them. Enriching and scoring then take the newest
@@ -284,9 +290,10 @@ def pending(
     `only` narrows it to these applications, those of them that wait for the stage."""
     order = _ORDER_SQL.get(stage, "a.updated_at, a.id")
     ids = None if only is None else json.dumps(list(only))
+    condition = _PENDING_SQL[stage] if only is None else _ASKED_SQL.get(stage, _PENDING_SQL[stage])
     rows = conn.execute(
         f"""SELECT a.* FROM applications a JOIN jobs j ON j.id = a.job_id
-            WHERE {_PENDING_SQL[stage]} AND (? IS NULL OR a.id IN (SELECT value FROM json_each(?)))
+            WHERE {condition} AND (? IS NULL OR a.id IN (SELECT value FROM json_each(?)))
             ORDER BY {order} LIMIT ?""",
         (ids, ids, -1 if limit is None else limit),
     )
@@ -340,8 +347,8 @@ RUN_LASTS = timedelta(hours=6)  # an unfinished run older than this was interrup
 
 
 def at_work(conn: sqlite3.Connection, *, dashboard: bool = True) -> bool:
-    """Whether a run is going, which may have a form open. The dashboard's server knows its own runs, so it
-    asks for the others only (`dashboard=False`): one it left unfinished when it was closed is over."""
+    """Whether a run is going. The dashboard's server knows its own runs, so it asks for the others only
+    (`dashboard=False`): one it left unfinished when it was closed is over."""
     since = (datetime.now(UTC) - RUN_LASTS).isoformat(timespec="seconds")
     row = conn.execute(
         """SELECT 1 FROM runs WHERE finished_at IS NULL AND started_at > ?
@@ -351,21 +358,49 @@ def at_work(conn: sqlite3.Connection, *, dashboard: bool = True) -> bool:
     return row is not None
 
 
-def _set_status(conn: sqlite3.Connection, app: Application, target: Status, actor: Actor, note: str) -> None:
+def filling(since: datetime | None, going: bool) -> bool:
+    """Whether jobbot has an application's form open: it opened it `since` (`filling_since`), and a run is
+    going (`going`, from `at_work`). A form left open by a run that was killed holds nothing."""
+    return going and since is not None and datetime.now(UTC) - since < RUN_LASTS
+
+
+def start_filling(conn: sqlite3.Connection, app_id: int) -> None:
+    """jobbot opens the application's form: the person waits until `stop_filling`."""
+    conn.execute("UPDATE applications SET filling_since = ? WHERE id = ?", (now(), app_id))
+
+
+def stop_filling(conn: sqlite3.Connection, app_id: int) -> None:
+    conn.execute("UPDATE applications SET filling_since = NULL WHERE id = ?", (app_id,))
+
+
+def _set_status(
+    conn: sqlite3.Connection,
+    app: Application,
+    target: Status,
+    actor: Actor,
+    note: str,
+    *,
+    confirmed: bool | None = None,
+) -> None:
     """The only place a status is written, always with its event and what hangs on it: when it was sent
-    (only while it is), what they answered, and the interview round. Call it in a transaction."""
+    (only while it is) and whether that was confirmed (an answer confirms it), what they answered, and the
+    interview round. `confirmed`: None keeps it. Call it in a transaction."""
     stamp = now()
     sent_at = app.submitted_at.isoformat() if app.submitted_at else stamp
+    sent = target in state.SENT
+    if not sent or target in state.ANSWERED:
+        confirmed = True
     conn.execute(
         """UPDATE applications SET status = ?, updated_at = ?, submitted_at = ?, outcome = ?,
-               stage = CASE WHEN ? THEN stage ELSE NULL END
+               round = CASE WHEN ? THEN round ELSE NULL END, confirmed = ?
            WHERE id = ?""",
         (
             target,
             stamp,
-            sent_at if target in state.SENT else None,
+            sent_at if sent else None,
             target.value if target in state.ANSWERED else None,
             target in (Status.INTERVIEW, Status.OFFER, Status.REJECTED),  # so an undo finds it again
+            app.confirmed if confirmed is None else confirmed,
             app.id,
         ),
     )
@@ -390,15 +425,43 @@ def transition(
     *,
     actor: Actor,
     note: str = "",
-    held: bool | None = None,
+    going: bool | None = None,
+    confirmed: bool | None = None,
 ) -> Application:
     """Move an application to `target` if the state machine allows it to `actor`, and record the event
-    atomically. `held`: whether a run is going; read from the run history when not given."""
+    atomically. `going`: whether a run is going, read from the run history when not given; with
+    `filling_since` it says whether jobbot has the form open. `confirmed`: for a send, whether it was."""
     with transaction(conn):
         app = _get(conn, app_id)
-        state.check(app, target, actor, held=at_work(conn) if held is None else held)
-        _set_status(conn, app, target, actor, note)
+        busy = filling(app.filling_since, at_work(conn) if going is None else going)
+        state.check(app, target, actor, filling=busy)
+        if target == Status.SUBMITTED and actor == Actor.HUMAN:
+            confirmed = True  # the person says it went
+        _set_status(conn, app, target, actor, note, confirmed=confirmed)
     return _get(conn, app_id)
+
+
+def decide(
+    conn: sqlite3.Connection, app_id: int, decision: str, *, note: str = "", going: bool | None = None
+) -> Application:
+    """One of the person's decisions by name (`state.DECISIONS`), only from the statuses it is made from."""
+    target, sources = state.DECISIONS[decision]
+    app = _get(conn, app_id)
+    if app.status not in sources:
+        raise state.InvalidTransition(app.status, target, [f"{WORDS[app.status]} is not one for {decision}"])
+    return transition(conn, app_id, target, actor=Actor.HUMAN, note=note, going=going)
+
+
+def confirm_sent(conn: sqlite3.Connection, app_id: int, note: str, *, actor: Actor) -> bool:
+    """Record that a send went: the page, a receipt email or the person said so. Not a status change, so
+    only history. Returns whether it was unconfirmed."""
+    with transaction(conn):
+        app = _get(conn, app_id)
+        if app.status not in state.SENT or app.confirmed:
+            return False
+        conn.execute("UPDATE applications SET confirmed = 1, updated_at = ? WHERE id = ?", (now(), app_id))
+        log_event(conn, app_id, note, actor=actor)
+    return True
 
 
 def log_event(conn: sqlite3.Connection, app_id: int, note: str, *, actor: Actor) -> None:
@@ -411,33 +474,42 @@ def log_event(conn: sqlite3.Connection, app_id: int, note: str, *, actor: Actor)
     )
 
 
-def set_stage(conn: sqlite3.Connection, app_id: int, stage: str, *, note: str | None) -> None:
+def set_round(conn: sqlite3.Connection, app_id: int, round_: str, *, note: str | None) -> None:
     """Set the interview round. With a note, record it as an event: a move between rounds is not a
     status change, so `transition` writes nothing for it."""
     with transaction(conn):
         app = _get(conn, app_id)
         if app.status != Status.INTERVIEW:
             raise state.InvalidTransition(app.status, Status.INTERVIEW, ["only an interview has a round"])
-        conn.execute("UPDATE applications SET stage = ?, updated_at = ? WHERE id = ?", (stage, now(), app_id))
+        conn.execute(
+            "UPDATE applications SET round = ?, updated_at = ? WHERE id = ?", (round_, now(), app_id)
+        )
         if note is not None:
             log_event(conn, app_id, note, actor=Actor.HUMAN)
 
 
 def undo(conn: sqlite3.Connection, app_id: int, *, note: str, event_id: int | None = None) -> Application:
-    """Take back an application's latest status change, if `state.undo_target` allows it.
-    `event_id`: the change an email made, which must still be the latest one.
+    """Take back an application's latest status change, if `state.undo_target` allows it. Events that kept
+    the status since (an edit, a round) do not stand in the way. `event_id`: the change an email made,
+    which must still be the latest change.
 
     History stays a straight line: the undo is itself recorded."""
     with transaction(conn):
         app = _get(conn, app_id)
-        last = events_for(conn, app_id)[-1]
-        if event_id is not None and last.id != event_id:
+        last = state.latest_change(events_for(conn, app_id))
+        if event_id is not None and (last is None or last.id != event_id):
             raise ValueError("the application has moved on since: change its status by hand")
         target = state.undo_target(last, from_mail=event_id is not None)
         if target is None:
             raise ValueError("the latest change cannot be taken back")
         _set_status(conn, app, target, Actor.HUMAN, note)
     return _get(conn, app_id)
+
+
+def last_try(conn: sqlite3.Connection, app_id: int) -> ApplyRun | None:
+    """The latest go at the application's form."""
+    runs = apply_runs_for(conn, app_id)
+    return runs[-1] if runs else None
 
 
 def events_for(conn: sqlite3.Connection, app_id: int) -> list[Event]:

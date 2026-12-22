@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from jobbot.db import repo
 from jobbot.db.connect import now
 from jobbot.domain.models import Actor, Status
-from jobbot.domain.state import InvalidTransition
+from jobbot.domain.state import SENT, InvalidTransition
 from jobbot.llm import prompts
 from jobbot.llm.client import LLM
 from jobbot.llm.quota import QuotaExceeded
@@ -34,9 +34,6 @@ TARGET: dict[str, Status] = {
 # Applications an email can be about: sent, or that may have been sent by hand.
 OPEN = (
     Status.READY,
-    Status.BLOCKED,
-    Status.NEEDS_MANUAL,
-    Status.AWAITING_SUBMIT,
     Status.SUBMITTED,
     Status.REPLIED,
     Status.INTERVIEW,
@@ -138,13 +135,15 @@ def apply_route(conn: sqlite3.Connection, mail_id: int, app_id: int, stage: str,
     app = repo.get_application(conn, app_id)
     if target is None or app is None:
         return "matched"
-    if app.status == target:
+    subject = conn.execute("SELECT subject, sender FROM mail_messages WHERE id = ?", (mail_id,)).fetchone()
+    note = f"email from {subject['sender']}: {subject['subject']}"[:300]
+    # Already there, or a receipt for one that has gone further: it only confirms that it was sent.
+    if app.status == target or (target == Status.SUBMITTED and app.status in SENT):
+        repo.confirm_sent(conn, app_id, f"confirmed by {note}"[:300], actor=actor)
         conn.execute(
             "UPDATE mail_messages SET application_id = ?, state = 'matched' WHERE id = ?", (app_id, mail_id)
         )
         return "matched"
-    subject = conn.execute("SELECT subject, sender FROM mail_messages WHERE id = ?", (mail_id,)).fetchone()
-    note = f"email from {subject['sender']}: {subject['subject']}"[:300]
     repo.transition(conn, app_id, target, actor=actor, note=note)
     event_id = conn.execute(
         "SELECT id FROM events WHERE application_id = ? ORDER BY id DESC LIMIT 1", (app_id,)

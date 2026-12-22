@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { WeekCount } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { formatDate } from '@/lib/format'
+import { formatDate, statusText } from '@/lib/format'
 import { BAR_FILL } from './shared'
 
 type Measure = Exclude<keyof WeekCount, 'week'>
@@ -10,9 +10,11 @@ type Measure = Exclude<keyof WeekCount, 'week'>
 const MEASURES: { key: Measure; title: string }[] = [
   { key: 'found', title: 'Found' },
   { key: 'drafted', title: 'CV made' },
-  { key: 'sent', title: 'Applied' },
+  { key: 'sent', title: '' }, // the word of the status, read when shown
   { key: 'answered', title: 'Answered' },
 ]
+
+const titleOf = (m: (typeof MEASURES)[number]) => (m.key === 'sent' ? statusText('submitted') : m.title)
 
 const W = 240
 const H = 72
@@ -69,7 +71,7 @@ export function Weekly({ weeks }: { weeks: WeekCount[] }) {
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-6 @xl/stats:grid-cols-2 @5xl/stats:grid-cols-4">
         {MEASURES.map((m) => (
-          <Chart key={m.key} title={m.title} measure={m.key} weeks={weeks} />
+          <Chart key={m.key} title={titleOf(m)} measure={m.key} weeks={weeks} />
         ))}
       </div>
       <Button variant="ghost" size="sm" className="-ml-2" aria-expanded={table} onClick={() => setTable(!table)}>
@@ -82,7 +84,7 @@ export function Weekly({ weeks }: { weeks: WeekCount[] }) {
               <TableHead>Week of</TableHead>
               {MEASURES.map((m) => (
                 <TableHead key={m.key} className="text-right">
-                  {m.title}
+                  {titleOf(m)}
                 </TableHead>
               ))}
             </TableRow>

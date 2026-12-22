@@ -50,19 +50,17 @@ class Ats(StrEnum):
 
 
 class Status(StrEnum):
-    """Lifecycle of one application. Transitions are defined in domain/state.py."""
+    """Where one application stands. Transitions are defined in domain/state.py; docs/states.md explains
+    each. A status changes only when a step is done for good or the person decides: a try that failed, a
+    form being filled or a send waiting for its confirmation is not a status."""
 
     DISCOVERED = "discovered"
     SCORED = "scored"
     GATED_OUT = "gated_out"
     DRAFTED = "drafted"
     READY = "ready"
-    FILLING = "filling"
-    AWAITING_SUBMIT = "awaiting_submit"
     SUBMITTED = "submitted"
     SKIPPED = "skipped"
-    BLOCKED = "blocked"
-    NEEDS_MANUAL = "needs_manual"
     REPLIED = "replied"
     INTERVIEW = "interview"
     REJECTED = "rejected"
@@ -157,7 +155,9 @@ class Application(BaseModel):
     risk_flags: list[str] = Field(default_factory=list)
     submitted_at: datetime | None = None
     outcome: str | None = None
-    stage: str | None = None  # the interview round, set from the interview board
+    round: str | None = None  # the interview round, while it is an interview (and after, for an undo)
+    confirmed: bool = True  # sent, and the page, an email or the person confirmed it went
+    filling_since: datetime | None = None  # jobbot opened its form then; cleared once that try is over
     created_at: datetime
     updated_at: datetime
 

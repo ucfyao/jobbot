@@ -1,8 +1,8 @@
 """The interview board: sent applications in lanes, from applied to offer or closed.
 
-A lane is the application's status, except while it is `interview`, where `applications.stage` says
+A lane is the application's status, except while it is `interview`, where `applications.round` says
 which round. Moving to another lane is a status change through `track.record`, so the state machine
-still decides what may happen; a move between interview rounds only changes the stage.
+still decides what may happen; a move between interview rounds only changes the round.
 """
 
 from __future__ import annotations
@@ -38,18 +38,18 @@ STATUS_LANE: dict[Status, Lane] = {
 }
 
 
-def lane_of(status: Status, stage: str | None) -> Lane | None:
+def lane_of(status: Status, round_: str | None) -> Lane | None:
     """Where an application sits on the board, or None when it has not been sent."""
     if status == Status.INTERVIEW:
         # An interview recorded from an email or the outcome menu has no round yet.
-        return cast(Lane, stage) if stage in ROUNDS else "interviews"
+        return cast(Lane, round_) if round_ in ROUNDS else "interviews"
     return STATUS_LANE.get(status)
 
 
-def lanes_from(status: Status, stage: str | None) -> list[Lane]:
+def lanes_from(status: Status, round_: str | None) -> list[Lane]:
     """The lanes the person may move an application to: where the state machine lets its status go, and
     between interview rounds."""
-    here = lane_of(status, stage)
+    here = lane_of(status, round_)
     goes = {lane: s for s, lane in STATUS_LANE.items() if s != Status.GHOSTED}
     goes |= dict.fromkeys(ROUNDS, Status.INTERVIEW)
     rounds = status == Status.INTERVIEW
@@ -66,12 +66,12 @@ def move(conn: sqlite3.Connection, app_id: int, lane: Lane) -> Status:
     app = repo.get_application(conn, app_id)
     if app is None:
         raise KeyError(app_id)
-    if lane_of(app.status, app.stage) == lane:
+    if lane_of(app.status, app.round) == lane:
         return app.status
     if lane in ROUNDS:
         if app.status != Status.INTERVIEW:
             record(conn, app_id, "interview", LANES[lane])
-        repo.set_stage(conn, app_id, lane, note=None if app.status != Status.INTERVIEW else LANES[lane])
+        repo.set_round(conn, app_id, lane, note=None if app.status != Status.INTERVIEW else LANES[lane])
         return Status.INTERVIEW
     if lane == "closed" and app.status == Status.GHOSTED:
         return app.status
@@ -82,7 +82,7 @@ def move(conn: sqlite3.Connection, app_id: int, lane: Lane) -> Status:
 def cards(conn: sqlite3.Connection) -> dict[Lane, list[dict[str, object]]]:
     """Every sent application by lane, the longest waiting first, with its latest note."""
     rows = conn.execute(
-        """SELECT a.id, a.status, a.stage, a.submitted_at, j.company, j.title, j.location,
+        """SELECT a.id, a.status, a.round, a.submitted_at, j.company, j.title, j.location,
                   (SELECT text FROM notes WHERE application_id = a.id ORDER BY id DESC LIMIT 1) AS last_note
            FROM applications a JOIN jobs j ON j.id = a.job_id
            WHERE a.status IN ('submitted', 'replied', 'interview', 'offer', 'rejected', 'ghosted')
@@ -91,7 +91,7 @@ def cards(conn: sqlite3.Connection) -> dict[Lane, list[dict[str, object]]]:
     today = datetime.now(UTC)
     board: dict[Lane, list[dict[str, object]]] = {lane: [] for lane in LANES}
     for row in rows:
-        lane = lane_of(Status(row["status"]), row["stage"])
+        lane = lane_of(Status(row["status"]), row["round"])
         if lane is None:
             continue
         sent = datetime.fromisoformat(row["submitted_at"]) if row["submitted_at"] else None
@@ -104,7 +104,7 @@ def cards(conn: sqlite3.Connection) -> dict[Lane, list[dict[str, object]]]:
                 "location": row["location"],
                 "days": (today - sent).days if sent else None,
                 "last_note": row["last_note"],
-                "moves": lanes_from(Status(row["status"]), row["stage"]),
+                "moves": lanes_from(Status(row["status"]), row["round"]),
             }
         )
     return board

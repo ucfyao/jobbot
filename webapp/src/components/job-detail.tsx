@@ -15,9 +15,8 @@ import { useWide } from '@/hooks/useWide'
 import { useHasDraft } from '@/lib/drafts'
 import { addedSkills, checksFailed, LETTER_GAP, mustFix, remarks } from '@/lib/flags'
 import { formatDate, label, sentence } from '@/lib/format'
-import { segmentInfo } from '@/lib/segments'
 import { cn } from '@/lib/utils'
-import { FILLING, isInterrupted, nextOf, type Now, STUCK, type TabId, tabsOf } from '@/lib/workbench'
+import { nextOf, type Now, type TabId, tabsOf } from '@/lib/workbench'
 
 const DOUBT = /^(caution|suspicious|likely-fake|ghost)[^:]*: */i // how the scoring starts a line on a posting it doubts
 
@@ -82,7 +81,6 @@ function Open({ job, showStatus, wide, now: known, tab: wanted, onTab, typing, b
   const tabs = split ? all.slice(1) : all
   const tab = tabs.some((t) => t.id === wanted) ? wanted : split ? firstOf(job, tabs, next) : 'job'
   const steps = <NextStep {...{ job, board, next, tab: typing ? tab : 'job', onTab, busy, ...actions }} />
-  const handled = isInterrupted(job) || STUCK.includes(job.status) || job.status === 'gated_out' || segmentInfo('sent').statuses.includes(job.status) // the buttons answer what the strip says
   const facts = [
     job.location,
     job.salary ?? 'pay not stated',
@@ -116,10 +114,9 @@ function Open({ job, showStatus, wide, now: known, tab: wanted, onTab, typing, b
             </a>
           </div>
         </div>
-        {wide && !handled && <div className="shrink-0 pt-1">{steps}</div>}
       </header>
-      <Standing job={job} board={board}>
-        {wide && handled && steps}
+      <Standing job={job}>
+        {wide && steps}
       </Standing>
 
       <div className={cn('flex min-h-0 flex-1 flex-col', split && 'grid grid-cols-[2fr_3fr] grid-rows-[minmax(0,1fr)]', (split || tabs.length === 1) && 'border-t')}>
@@ -229,7 +226,7 @@ function WorkPane({ job, tab, now, typing, busy, onSaveCv, onSaveCover, onRedraf
 function FormPane({ job, now }: { job: Job; now: Now }) {
   const last = job.tries[0]
   if (now.check) return <SendCheck decision={now.check} />
-  if (now.stage === 'apply' || (FILLING.includes(job.status) && !isInterrupted(job)))
+  if (now.stage === 'apply' || job.filling)
     return (
       <div className="flex items-start gap-3 text-sm">
         <Loader2Icon className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none" />

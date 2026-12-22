@@ -378,7 +378,7 @@ async def test_a_redraft_uses_the_chosen_master_and_the_request(
     )
     assert "Java work at Other Co" in claude.calls[0].prompt and request in claude.calls[0].prompt
     app = repo.get_application(conn, app_id)
-    assert app is not None and app.status == Status.DRAFTED  # back to review, with a new cover letter later
+    assert app is not None and app.status == Status.READY  # still applying: only its letter is to write again
     assert app.cover_path is None and app.risk_flags == []
     assert "Shorter." in (Path(str(app.cv_path)).parent / "cv.txt").read_text()
     assert json.loads((Path(str(app.cv_path)).parent / "tailor.json").read_text())["master"] == "java"
@@ -387,7 +387,7 @@ async def test_a_redraft_uses_the_chosen_master_and_the_request(
     llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), "VERDICT: PASS"])
     await redraft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", app_id, None, "", render=pdf_stub)
     app = repo.get_application(conn, app_id)
-    assert app is not None and app.status == Status.DRAFTED  # a draft stays a draft
+    assert app is not None and app.status == Status.READY  # again: the status stays
     assert repo.events_for(conn, app_id)[-1].note == "redrafted from java: approved"  # its last master
 
     with pytest.raises(NotEditable, match="no master"):

@@ -1,5 +1,6 @@
 import type { Event, Lane, Status } from '@/api/types'
 import { withoutUndone } from '@/lib/activity'
+import { statusText } from '@/lib/format'
 
 export const ROUNDS: Lane[] = ['screening', 'assessment', 'interviews', 'final']
 
@@ -10,29 +11,29 @@ export function ago(days: number | null): string {
 
 export interface Step {
   title: string
+  note: string | null // what happened at this step, under its title: Replied, the round, Rejected
   at: string | null // when it got there
   state: 'done' | 'now' | 'ahead'
   bad?: boolean // it ended here
 }
 
-const WAY: [Status, string][] = [
-  ['submitted', 'Applied'],
-  ['replied', 'Replied'],
-  ['interview', 'Interview'],
-  ['offer', 'Offer'],
-]
-const ENDS: Partial<Record<Status, string>> = { rejected: 'Rejected', ghosted: 'No reply' }
+/** The same five steps for every application, from a match to an offer. */
+const WAY: Status[] = ['drafted', 'ready', 'submitted', 'interview', 'offer']
+// The step each status stands at; one that ended (rejected, skipped) stands where it was when it ended.
+const STEP: Partial<Record<Status, number>> = { discovered: -1, scored: -1, gated_out: 0, drafted: 0, ready: 1, submitted: 2, replied: 2, ghosted: 2, interview: 3, offer: 4 }
+const ENDED: Status[] = ['gated_out', 'skipped', 'rejected', 'ghosted']
 
-/** The way of a sent application: what it reached, where it is, and what may come. `round` names the interview it is in. */
-export function stepsOf(status: Status, events: Event[], round: string): Step[] {
+/** Where an application is on the way, what it went through, and what may come. `round` names the interview it is in. */
+export function stepsOf(status: Status, events: Event[], { round, confirmed = true }: { round?: string; confirmed?: boolean } = {}): Step[] {
   const kept = withoutUndone(events)
   const at = (to: Status) => kept.findLast((e) => e.to_status === to)?.created_at ?? null
-  const here = WAY.findIndex(([id]) => id === status)
-  const end = ENDS[status]
-  const steps = WAY.flatMap(([id, title], i): Step[] => {
-    if (id === status) return [{ title: id === 'interview' ? round : title, at: at(id), state: 'now' }]
-    if (id === 'submitted' || ((end || i < here) && at(id))) return [{ title, at: at(id), state: 'done' }]
-    return !end && i > here ? [{ title, at: null, state: 'ahead' }] : [] // one it went past is left out
+  const from = kept.findLast((e) => e.to_status === status)?.from_status
+  const here = STEP[status] ?? Math.max(0, (from && STEP[from]) ?? (status === 'rejected' ? 2 : 0))
+  const bad = ENDED.includes(status)
+  const note = bad || status === 'replied' ? statusText(status) : status === 'interview' ? (round ?? null) : status === 'submitted' && !confirmed ? 'No confirmation' : null
+  return WAY.map((id, i): Step => {
+    const title = statusText(id)
+    if (i === here) return { title, note, at: at(status) ?? at(id), state: 'now', bad }
+    return i < here ? { title, note: null, at: at(id), state: 'done' } : { title, note: null, at: null, state: 'ahead' }
   })
-  return end ? [...steps, { title: end, at: at(status), state: 'now', bad: true }] : steps
 }

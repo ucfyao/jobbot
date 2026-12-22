@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Overview } from '@/api/types'
-import { countOf, SEGMENTS, type Segment } from '@/lib/segments'
+import { countOf, type Segment, segments } from '@/lib/segments'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -10,7 +10,7 @@ interface Props {
   mailPending: number // emails to confirm, shown on Sent
 }
 
-/** One of New, Applying, Applied or All. On a phone the row scrolls sideways. */
+/** One of Matched, Applying, Applied or All. On a phone the row scrolls sideways. */
 export function SegmentTabs({ value, onChange, overview, mailPending }: Props) {
   const current = useRef<HTMLButtonElement>(null)
   // Again when the counts arrive: they make the row wider.
@@ -24,7 +24,7 @@ export function SegmentTabs({ value, onChange, overview, mailPending }: Props) {
       aria-label="Applications"
       className="flex h-8 w-fit max-w-full shrink-0 items-stretch gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5 [scrollbar-width:none] pointer-coarse:h-11"
     >
-      {SEGMENTS.map((s) => {
+      {segments().map((s) => {
         const n = countOf(overview, s.id)
         const on = value === s.id
         return (

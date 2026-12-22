@@ -1,4 +1,5 @@
 import type { Status } from '@/api/types'
+import { STATES } from '@/lib/states'
 
 export function formatDate(value: string | null): string {
   if (!value) return '—'
@@ -16,33 +17,14 @@ export function formatTime(value: string): string {
 
 export const label = (value: string) => value.replaceAll('_', ' ')
 
-/** "needs_manual" -> "Needs manual" */
+/** "gated_out" -> "Gated out" */
 export const sentence = (value: string) => {
   const text = label(value)
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-/** What the person reads for each status. domain/state.py has the same words for the brief and the terminal. */
-const STATUS_TEXT: Record<Status, string> = {
-  discovered: 'Getting ready',
-  scored: 'Getting ready',
-  gated_out: 'Not a match',
-  drafted: 'New',
-  ready: 'Applying',
-  filling: 'Applying',
-  awaiting_submit: 'Applying',
-  needs_manual: 'Your turn',
-  blocked: 'Your turn',
-  submitted: 'Applied',
-  replied: 'Replied',
-  interview: 'Interview',
-  offer: 'Offer',
-  rejected: 'Rejected',
-  ghosted: 'No reply',
-  skipped: 'Skipped',
-}
-
-export const statusText = (status: Status) => STATUS_TEXT[status]
+/** What the person reads for each status: the server's words (domain/state.py). */
+export const statusText = (status: Status) => STATES.words[status] ?? sentence(status)
 
 /** "Sydney, New South Wales, Australia" -> "Sydney" */
 export const shortPlace = (location: string) => location.split(',')[0].trim()
@@ -66,10 +48,6 @@ export const STATUS_TONE: Record<Status, string> = {
   gated_out: 'bg-muted text-foreground/70 line-through decoration-muted-foreground/50',
   drafted: 'bg-violet-500/10 text-violet-700 dark:text-violet-300',
   ready: 'bg-sky-500/10 text-sky-700 dark:text-sky-300',
-  filling: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  awaiting_submit: 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
-  needs_manual: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
-  blocked: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
   submitted: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
   replied: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
   interview: 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-200',

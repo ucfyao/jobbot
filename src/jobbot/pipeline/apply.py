@@ -5,11 +5,18 @@ skipped. Routing is apply/router.py. The applier fills the form and stops at the
 only when `approve` says so, which is the person, or the auto-submit rule in settings (a score at least
 `auto_min_score` and, by default, no risk flags). In dry-run nothing is ever sent.
 
-Outcome → status: submitted; sent but unconfirmed → needs_manual; filled in dry-run, declined or kept
-for later → ready; skipped → skipped; a captcha, sign-in wall or broken page → blocked; any other stop
-(a question only the person can answer, a stuck form) → needs_manual; an error → ready, to retry.
-When the daily `apply` quota or the subscription limit is reached, the application stays ready and the
-run stops. After the send was approved, neither goes back to ready: it may have gone → needs_manual.
+A try is not a status change. The application stays ready while jobbot has its form open
+(`repo.start_filling`, which keeps the person's hands off it), and every try is kept in `apply_runs`.
+It changes status when a step is done for good:
+- the send is approved: submitted at once, before Send is pressed, and unconfirmed until the page
+  confirms it. Whatever happens next (no confirmation, an error, a stop), it has gone or may have, so it
+  is never filled in again. Only a page that shows nothing went (the send control did not respond)
+  puts it back to ready.
+- "Skip this job" at the form, or a closed posting: skipped.
+Anything else leaves it ready: a dry run, Don't send, an error (tried again on the next run), or a form
+jobbot could not fill (a captcha, a sign-in wall, a question only the person can answer, no way to fill
+that site), which waits until the person asks for it again. When the daily `apply` quota or the
+subscription limit is reached, the run stops.
 """
 
 from __future__ import annotations
@@ -34,7 +41,8 @@ from jobbot.apply.base import (
 from jobbot.apply.router import Route, Sites, route
 from jobbot.db import repo
 from jobbot.domain.ats import detect_ats
-from jobbot.domain.models import Actor, Application, ApplyRun, BlockReason, Job, Status
+from jobbot.domain.models import Actor, Application, ApplyRun, Job, Status
+from jobbot.domain.state import InvalidTransition
 from jobbot.llm.provider import UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
 from jobbot.pipeline import progress
@@ -46,15 +54,14 @@ log = logging.getLogger(__name__)
 Check = Callable[[str], Awaitable[Liveness]]
 Hold = Callable[[bool], bool]
 Appliers = Callable[[Route, Job, Application], Applier | None]
-WALLS = (BlockReason.CAPTCHA, BlockReason.LOGIN, BlockReason.BROKEN_PAGE)
 
 
 @dataclass
 class ApplyReport:
     submitted: int = 0
-    filled: int = 0  # reached the send button and stopped (dry-run, declined, later)
-    needs_manual: int = 0
-    blocked: int = 0
+    unconfirmed: int = 0  # of them, sent without a confirmation
+    filled: int = 0  # reached the send button and stopped (dry-run, declined)
+    stuck: int = 0  # jobbot could not fill the form: it waits for the person
     skipped: int = 0
     closed: int = 0
     failed: int = 0
@@ -63,8 +70,9 @@ class ApplyReport:
 
     def summary(self, dry_run: bool) -> str:
         return (
-            f"applied {self.submitted}, filled in {self.filled}, "
-            f"your turn {self.needs_manual + self.blocked}, "
+            f"applied {self.submitted}"
+            + (f" ({self.unconfirmed} without a confirmation)" if self.unconfirmed else "")
+            + f", filled in {self.filled}, could not fill {self.stuck}, "
             f"skipped {self.skipped}, closed {self.closed}, failed {self.failed}"
             + (" (dry run: nothing sent)" if dry_run else "")
         )
@@ -94,38 +102,40 @@ def outcome_note(outcome: ApplyOutcome) -> str:
     return outcome.filled.summary if outcome.filled else ""
 
 
-def settle(conn: sqlite3.Connection, app: Application, outcome: ApplyOutcome, report: ApplyReport) -> str:
-    """Move the application (now filling) to where the outcome leaves it; return a one-line summary."""
+SENDING = "Send pressed: waiting for its confirmation"
+
+
+def settle(
+    conn: sqlite3.Connection, app: Application, outcome: ApplyOutcome, report: ApplyReport, *, sent: bool
+) -> str:
+    """Record what the outcome settles (`sent`: the send was approved, so the application is already
+    submitted); return a one-line summary."""
     kind = outcome.kind
     note = outcome_note(outcome)
     if kind == OutcomeKind.SUBMITTED:
-        _move(conn, app.id, Status.AWAITING_SUBMIT, Status.SUBMITTED, note=note)
+        repo.confirm_sent(conn, app.id, note or "the page confirmed it", actor=Actor.SYSTEM)
         report.submitted += 1
     elif kind == OutcomeKind.UNCONFIRMED:
-        _move(conn, app.id, Status.AWAITING_SUBMIT, Status.NEEDS_MANUAL, note=note)
-        report.needs_manual += 1
+        report.submitted += 1
+        report.unconfirmed += 1
     elif kind in (OutcomeKind.DRY_RUN, OutcomeKind.DECLINED):
-        path = (Status.AWAITING_SUBMIT, Status.READY) if outcome.filled else (Status.READY,)
-        _move(conn, app.id, *path, note=note or kind.value)
         report.filled += 1
     elif kind == OutcomeKind.SKIPPED:
-        _move(conn, app.id, Status.READY, Status.SKIPPED, note=note)
+        _move(conn, app.id, Status.SKIPPED, note=note)
         report.skipped += 1
-    elif kind == OutcomeKind.BLOCKED and outcome.blocked and outcome.blocked.reason in WALLS:
-        _move(conn, app.id, Status.BLOCKED, note=note)
-        report.blocked += 1
-    elif kind == OutcomeKind.BLOCKED:
-        _move(conn, app.id, Status.NEEDS_MANUAL, note=note)
-        report.needs_manual += 1
     else:
-        _move(conn, app.id, Status.READY, note=note or "error, to retry")
-        report.failed += 1
+        if sent:  # the applier saw that nothing went, e.g. the send control did not respond
+            _move(conn, app.id, Status.READY, note=f"nothing was sent: {note}".rstrip(": "))
+        if kind == OutcomeKind.BLOCKED:
+            report.stuck += 1
+        else:
+            report.failed += 1
     return f"{kind.value}: {shorten(note, 300, placeholder='…')}" if note else kind.value
 
 
 _OUTCOME_RESULT: dict[OutcomeKind, progress.Result] = {
     OutcomeKind.SUBMITTED: "ok",
-    OutcomeKind.UNCONFIRMED: "warn",  # sent, no confirmation: needs the person
+    OutcomeKind.UNCONFIRMED: "warn",  # sent, no confirmation: the person looks for an email
     OutcomeKind.DRY_RUN: "ok",
     OutcomeKind.DECLINED: "ok",
     OutcomeKind.SKIPPED: "skip",
@@ -247,9 +257,10 @@ async def fill(
                 why = "sites.yaml: manual only"
             else:
                 why = f"{job.ats} form: no applier for it"
-            _move(conn, app.id, Status.NEEDS_MANUAL, note=why)
-            report.needs_manual += 1
-            _said(report, "warn", app.id, label, who, f"your turn ({why}) {target}".rstrip())
+            tried = ApplyRun(application_id=app.id, applier="none", result="blocked", reason=why)
+            repo.record_apply_run(conn, tried)
+            report.stuck += 1
+            _said(report, "warn", app.id, label, who, f"apply yourself ({why}) {target}".rstrip())
             continue
 
         sending = False
@@ -257,13 +268,20 @@ async def fill(
         score = evaluation.score if evaluation else None
 
         async def decide(
-            filled: Filled, score: int | None = score, flags: list[str] = app.risk_flags
+            filled: Filled, score: int | None = score, flags: list[str] = app.risk_flags, app_id: int = app.id
         ) -> bool:
             nonlocal sending
             if not (auto_approves(submit, score, flags) or await approve(filled)):
                 return False
             if hold(True):  # stopped at the very moment it was approved
                 raise asyncio.CancelledError
+            try:  # recorded before Send is pressed, so that nothing can fill it in again
+                repo.transition(
+                    conn, app_id, Status.SUBMITTED, actor=Actor.SYSTEM, note=SENDING, confirmed=False
+                )
+            except InvalidTransition:
+                hold(False)
+                return False
             sending = True
             return True
 
@@ -280,21 +298,20 @@ async def fill(
             application=app, job=job, cv_path=Path(app.cv_path), cover_path=letter, dry_run=dry_run
         )
         progress.item("apply", "busy", "filling the form", application_id=app.id, label=who)
-        _move(conn, app.id, Status.FILLING)
+        repo.start_filling(conn, app.id)
         try:
             outcome = await applier.apply(ctx, decide)
         except (QuotaExceeded, UsageLimitError) as error:
             report.stopped = str(error)
             if not sending:
-                _move(conn, app.id, Status.READY, note="quota reached")
+                repo.stop_filling(conn, app.id)
                 _said(report, "warn", app.id, label, who, f"kept ready ({error})")
                 break
             outcome = _unknown(error)
         except asyncio.CancelledError:
-            if sending:  # Ctrl-C in the terminal: a stop from the dashboard waits
-                _move(conn, app.id, Status.NEEDS_MANUAL, note="stopped while sending: check whether it went")
-            else:
-                _move(conn, app.id, Status.READY, note="stopped")
+            # Ctrl-C in the terminal (a stop from the dashboard waits for a send): one already sent stays
+            # submitted, unconfirmed; any other stays ready.
+            repo.stop_filling(conn, app.id)
             raise
         except Exception as error:  # a browser crash must not lose the application's place
             log.exception("applier %s failed", applier.name)
@@ -303,6 +320,7 @@ async def fill(
                 if sending
                 else ApplyOutcome(kind=OutcomeKind.FAILED, evidence=str(error)[:300])
             )
+        repo.stop_filling(conn, app.id)
         run = getattr(applier, "run", None)
         if external := getattr(run, "external_url", None):
             repo.set_apply_target(conn, job.id, external, detect_ats(external))
@@ -326,7 +344,7 @@ async def fill(
             app.id,
             label,
             who,
-            settle(conn, app, outcome, report),
+            settle(conn, app, outcome, report, sent=sending),
         )
         if sending and hold(False):
             raise asyncio.CancelledError

@@ -65,10 +65,10 @@ def track(conn: sqlite3.Connection, cfg: TrackSettings, now: datetime | None = N
 
 
 def record(
-    conn: sqlite3.Connection, app_id: int, outcome: str, note: str = "", *, held: bool | None = None
+    conn: sqlite3.Connection, app_id: int, outcome: str, note: str = "", *, going: bool | None = None
 ) -> Status:
     """The person's news about an application: submitted by hand, replied, interview, rejected, offer."""
-    return repo.transition(conn, app_id, OUTCOMES[outcome], actor=Actor.HUMAN, note=note, held=held).status
+    return repo.transition(conn, app_id, OUTCOMES[outcome], actor=Actor.HUMAN, note=note, going=going).status
 
 
 def band(score: int | None) -> str:

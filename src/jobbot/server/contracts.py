@@ -4,6 +4,7 @@ Routes (all under /api):
   GET  /status                              -> Overview
   GET  /jobs?status=&platform=&min_score=&q=&page=&page_size=&sort=   -> JobPage
   GET  /jobs/{application_id}               -> JobDetail
+  GET  /states                              -> StatesView
   GET  /applications/{id}/cv | /cover       -> the PDF
   POST /review                              -> list[Moved]      body: ReviewDecision
   POST /applications/{id}/outcome           -> Moved            body: OutcomeChange
@@ -52,8 +53,20 @@ class JobSummary(BaseModel):
     posted_at: datetime | None = None
     reasons: list[str] = Field(default_factory=list)  # of the score
     submitted_at: datetime | None = None
-    stage: str | None = None  # the interview round
+    round: str | None = None  # the interview round
+    confirmed: bool = True  # sent, and that was confirmed (a page, an email or the person)
+    filling: bool = False  # jobbot has its form open: nothing can be changed until it is done
+    stuck: str | None = None  # ready, and jobbot could not fill its form last time: why
     moves: list[Status] = Field(default_factory=list)  # where the person may move it now
+    decisions: list[str] = Field(default_factory=list)  # of state.DECISIONS, those it is open to now
+
+
+class StatesView(BaseModel):
+    """What the dashboard shows for each status, from domain/state.py: it keeps no copy."""
+
+    words: dict[Status, str]
+    lists: dict[str, list[Status]]  # the Applications page's lists, besides All
+    rounds: dict[str, str]  # interview rounds, by id, in order
 
 
 class JobPage(BaseModel):
@@ -131,8 +144,8 @@ class DescriptionSave(BaseModel):
 
 class ReviewDecision(BaseModel):
     application_ids: list[int]
-    # draft: a ready one goes back to New; rescue: one that is not a match gets a CV anyway
-    decision: Literal["ready", "skip", "draft", "rescue"]
+    # ready: Apply; draft: Back to Matched; rescue: Apply anyway; not_sent: It was not sent (state.DECISIONS)
+    decision: Literal["ready", "skip", "draft", "rescue", "not_sent"]
 
 
 class BoardCard(BaseModel):

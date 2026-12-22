@@ -279,7 +279,10 @@ are saved as you change them.
 ## Daily use
 
 1. **Open the dashboard** (`uv run jobbot serve`). The run log at the bottom shows what the last run did.
-2. **Review** under Applications → *New*. The list is on the left, with the pay, the place and why each
+   Every application shows the same five steps under its title, *Matched → Applying → Applied → Interview →
+   Offer*, with the date it reached each one, and its buttons beside them. The lists are the first three
+   steps; *Applied* holds everything sent.
+2. **Review** under Applications → *Matched*. The list is on the left, with the pay, the place and why each
    scored as it did. The open one is on the right: the fit and the posting, with
    the CV beside them (on a small screen, in a tab). **Apply** (**R**) moves it to *Applying* and has its cover letter written;
    nothing is sent yet. **Skip** (**S**) drops it. Both can be undone. **J**/**K** move through the list,
@@ -287,18 +290,24 @@ are saved as you change them.
    - Above the CV, **Edit** changes the CV text yourself and prints the PDF again, with no model call.
      What you type is kept in the browser until you save or discard it.
    - **Regenerate** tailors it again, from another master CV if you like, with what you want changed
-     ("leave out the payments line"). It is checked as before; one in *Applying* goes back to review.
-3. **Send** under *Applying*. The button at the top right is the next thing to do for that one:
+     ("leave out the payments line"). It is checked as before and stays where it is; its cover letter, written for the old CV, is written again.
+3. **Send** under *Applying*. The filled button beside the steps is the next thing to do for that one:
    - **Fill the gap in the letter** when it has one (`[TODO: …]`). Until then the letter is left out of the form.
    - **Fill in the form**, then **Check and send**: the **Form** tab lists the answers, those that are not from
      your files first. Only **Send** there sends it.
    - The **⋯** menu has the rest: try the form without ever sending, record that you sent it yourself, go back.
    - For several, tick them and use **Run step**, or use the Apply step in **Run…**. Each still waits for you.
-   - Forms jobbot could not finish stay here, marked **Your turn**, with the reason and what you need to apply
-     yourself: the CV, the letter to copy, the form. Then press **I applied**.
+   - A form jobbot could not fill stays here, marked **Could not fill**, with the reason and what you need to apply
+     yourself: the CV, the letter to copy, the form. Then press **I applied**. jobbot does not try it again by itself;
+     **Let jobbot try again** in the **⋯** menu does.
+   - An application is *Applied* the moment Send is pressed. One whose page showed no confirmation is marked
+     **No confirmation**: look for their email, then press **It was sent**, or **It was not sent** in the **⋯** menu.
+   - Every status, and what moves it, is in [docs/states.md](docs/states.md).
 4. **Track** under Applications → *Applied*. The furthest along come first (offers, interviews, replies),
-   and those that are over last. Change the open one's stage as it progresses
-   (Screening, Assessment, Interviews, Final round…), or record replies with `jobbot track`.
+   and those that are over last. Record what they answered with the buttons (**They replied**,
+   **Interview ▾** with its round: Screening, Assessment, Interviews, Final round, **Offer**, **Rejected**),
+   or with `jobbot track`. A reply shows under *Applied*, the round under *Interview*, and an end in red
+   at the step it stopped.
    - With Gmail connected, "N emails to confirm" above the list opens what jobbot was not sure about.
    - Each application has **notes** for calls, interview questions and salary talks. The latest shows
      when you point at the note icon on its row.
@@ -416,9 +425,16 @@ dashboard shows which file), or move the clone elsewhere. Logs are in `~/Library
 <details>
 <summary><b>The form agent got stuck on a site</b></summary>
 
-The application stays under **Applying**, marked **Your turn**, with its reason and a trace in `data/traces/`. Finish that one by
+The application stays under **Applying**, marked **Could not fill**, with its reason and a trace in `data/traces/`. Finish that one by
 hand, then ask Claude to write a plugin for the site from the trace (the `jobbot-plugin` skill), so the
 next form on that ATS goes through.
+</details>
+
+<details>
+<summary><b>"this database is from an older jobbot whose statuses are gone"</b></summary>
+
+The statuses changed and old data is not converted. Move `data/jobbot.db` away (for example to
+`data/jobbot.old.db`) and run again: jobbot starts a new database. Sign-ins in `data/profiles/` are kept.
 </details>
 
 <details>

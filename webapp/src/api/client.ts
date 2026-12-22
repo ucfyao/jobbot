@@ -1,4 +1,4 @@
-import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatsView, TaskState } from './types'
+import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatesView, StatsView, TaskState } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -34,6 +34,7 @@ function post<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
 }
 
 export const getStatus = () => request<Overview>('/api/status')
+export const getStates = () => request<StatesView>('/api/states')
 
 export function getJobs(query: JobQuery): Promise<JobPage> {
   const qs = new URLSearchParams()
@@ -54,6 +55,8 @@ export const saveCover = (id: number, text: string) => post<Moved>(`/api/applica
 /** Takes back the news recorded last: sent by hand, or a stage. */
 export const undoNews = (id: number) => post<Moved>(`/api/applications/${id}/undo`, {})
 export const restore = (id: number) => post<Moved>(`/api/applications/${id}/restore`, {})
+/** A send without a confirmation did go. */
+export const confirmSent = (id: number) => post<Moved>(`/api/applications/${id}/sent`, {})
 export const redraft = (id: number, master: string, requests: string) =>
   post<TaskState>(`/api/applications/${id}/redraft`, { master: master || null, requests })
 export const coverUrl = (id: number) => `/api/applications/${id}/cover`

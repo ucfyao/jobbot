@@ -71,7 +71,7 @@ def move(conn: sqlite3.Connection, app_id: int, *statuses: Status) -> None:
 
 def sent(conn: sqlite3.Connection, app_id: int, days_ago: int = 1) -> None:
     scored(conn, app_id)
-    move(conn, app_id, Status.DRAFTED, Status.READY, Status.NEEDS_MANUAL, Status.SUBMITTED)
+    move(conn, app_id, Status.DRAFTED, Status.READY, Status.SUBMITTED)
     stamp = (NOW - timedelta(days=days_ago)).isoformat(timespec="seconds")
     conn.execute("UPDATE applications SET submitted_at = ? WHERE id = ?", (stamp, app_id))
 
@@ -130,7 +130,7 @@ def test_each_step_says_why_applications_stopped_there(conn: sqlite3.Connection)
     repo.transition(conn, skipped, Status.SKIPPED, actor=Actor.HUMAN)
     stuck = job(conn, 6)
     scored(conn, stuck)
-    move(conn, stuck, Status.DRAFTED, Status.READY, Status.NEEDS_MANUAL)
+    move(conn, stuck, Status.DRAFTED, Status.READY)
     repo.record_apply_run(
         conn, ApplyRun(application_id=stuck, applier="agent", result="blocked", reason="captcha")
     )
@@ -148,7 +148,7 @@ def test_each_step_says_why_applications_stopped_there(conn: sqlite3.Connection)
         ("not scored yet", 1, True),
     }
     assert reasons("approved") == {("new, waiting for you", 1, True), ("skipped", 1, False)}
-    assert reasons("sent") == {("your turn: captcha", 1, True)}
+    assert reasons("sent") == {("could not fill the form: captcha", 1, True)}
     assert reasons("answered") == {("no reply", 1, False), ("no reply yet", 1, True)}
     assert step(result, "found").reasons == []
 
@@ -156,27 +156,27 @@ def test_each_step_says_why_applications_stopped_there(conn: sqlite3.Connection)
 def test_a_long_apply_reason_is_cut_to_its_first_sentence(conn: sqlite3.Connection) -> None:
     app_id = job(conn, 1)
     scored(conn, app_id)
-    move(conn, app_id, Status.DRAFTED, Status.READY, Status.NEEDS_MANUAL)
+    move(conn, app_id, Status.DRAFTED, Status.READY)
     blocked(conn, app_id, "The site asks for an account. No password was given, so it stopped.")
     long = job(conn, 2)
     scored(conn, long)
-    move(conn, long, Status.DRAFTED, Status.READY, Status.NEEDS_MANUAL)
+    move(conn, long, Status.DRAFTED, Status.READY)
     blocked(conn, long, "x" * 80)
     texts = {r.text for r in step(stats(conn, now=NOW), "sent").reasons}
-    assert "your turn: The site asks for an account" in texts
-    assert f"your turn: {'x' * 59}…" in texts
+    assert "could not fill the form: The site asks for an account" in texts
+    assert f"could not fill the form: {'x' * 59}…" in texts
 
 
 def test_reasons_beyond_the_top_three_are_summed_as_other(conn: sqlite3.Connection) -> None:
     for n, reason in enumerate(["captcha", "login wall", "file upload", "unknown field", "unknown field"]):
         app_id = job(conn, n)
         scored(conn, app_id)
-        move(conn, app_id, Status.DRAFTED, Status.READY, Status.NEEDS_MANUAL)
+        move(conn, app_id, Status.DRAFTED, Status.READY)
         repo.record_apply_run(
             conn, ApplyRun(application_id=app_id, applier="agent", result="blocked", reason=reason)
         )
     reasons = step(stats(conn, now=NOW), "sent").reasons
-    assert [(r.text, r.count) for r in reasons][0] == ("your turn: unknown field", 2)
+    assert [(r.text, r.count) for r in reasons][0] == ("could not fill the form: unknown field", 2)
     assert len(reasons) == 4 and reasons[-1].text == "other" and reasons[-1].count == 1
 
 

@@ -271,21 +271,18 @@ def review(
 ) -> None:
     """List drafted applications; --ready / --skip move them on. Ready ones get a cover letter."""
     from jobbot.db import repo
-    from jobbot.domain.models import Actor
-    from jobbot.domain.state import InvalidTransition
+    from jobbot.domain.state import WORDS, InvalidTransition
 
     settings = _settings()
     conn = connect(settings.data.db)
-    moves = [(app_id, Status.READY) for app_id in ready or []] + [
-        (app_id, Status.SKIPPED) for app_id in skip or []
-    ]
-    for app_id, target in moves:
+    moves = [(app_id, "ready") for app_id in ready or []] + [(app_id, "skip") for app_id in skip or []]
+    for app_id, decision in moves:
         try:
-            repo.transition(conn, app_id, target, actor=Actor.HUMAN)
-            typer.echo(f"{app_id} -> {target}")
+            moved = repo.decide(conn, app_id, decision)
+            typer.echo(f"{app_id} -> {WORDS[moved.status]}")
         except (InvalidTransition, KeyError) as error:
             typer.secho(f"{app_id}: {error}", fg=typer.colors.RED)
-    if settings.draft.cover_on_ready and any(target == Status.READY for _, target in moves):
+    if settings.draft.cover_on_ready and any(decision == "ready" for _, decision in moves):
         _write_covers(settings, conn)
     if not moves:
         for app in repo.list_applications(conn, [Status.DRAFTED]):

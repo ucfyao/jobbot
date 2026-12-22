@@ -56,7 +56,9 @@ CREATE TABLE IF NOT EXISTS applications (
     risk_flags_json TEXT    NOT NULL DEFAULT '[]',
     submitted_at    TEXT,
     outcome         TEXT,
-    stage           TEXT,   -- the interview round while status is interview (pipeline/board.py)
+    round           TEXT,   -- the interview round while status is interview (pipeline/board.py)
+    confirmed       INTEGER NOT NULL DEFAULT 1,  -- 0: jobbot pressed Send and saw no confirmation yet
+    filling_since   TEXT,   -- jobbot has its form open: the person waits (repo.filling)
     created_at      TEXT    NOT NULL,
     updated_at      TEXT    NOT NULL
 );

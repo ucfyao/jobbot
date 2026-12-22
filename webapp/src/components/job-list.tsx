@@ -30,13 +30,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useOpenRowInView } from '@/hooks/useOpenRowInView'
 import { activeCount, type Filters, sortKey } from '@/lib/filters'
 import { mustFix } from '@/lib/flags'
-import { sentence, shortPay, shortPlace, since } from '@/lib/format'
+import { sentence, shortPay, shortPlace, since, statusText } from '@/lib/format'
 import type { Handled } from '@/lib/handled'
 import type { LiveRow } from '@/lib/live'
 import { groupsOn, type Segment, segmentInfo } from '@/lib/segments'
 import { CHOSEN_STEPS, waitsFor } from '@/lib/steps'
 import { cn } from '@/lib/utils'
-import { STUCK } from '@/lib/workbench'
 
 const SORTS: Record<Sort, string> = { progress: 'Furthest along', score: 'Best score', company: 'Company', discovered: 'Newest found', updated: 'Last updated' }
 const sortsOf = (segment: Segment) => (Object.keys(SORTS) as Sort[]).filter((id) => id !== (segment === 'sent' ? 'discovered' : 'progress'))
@@ -110,10 +109,17 @@ function NoteMark({ text }: { text: string }) {
   )
 }
 
+/** What the person should look at, beside the status: jobbot could not fill its form, or a send was not confirmed. */
+function attentionOf(job: JobSummary): string | null {
+  if (job.status === 'ready' && job.stuck && !job.filling) return 'Could not fill'
+  if (job.status === 'submitted' && !job.confirmed) return 'No confirmation'
+  return null
+}
+
 /** One that was just dealt with: still in its place, with where it went and the way back. */
 function HandledRow({ item, row, open, onOpen }: { item: Handled; row: LiveRow | undefined; open: boolean; onOpen: () => void }) {
   const { job, said, undo } = item
-  const dropped = said === 'Skipped'
+  const dropped = said === statusText('skipped')
   const Icon = dropped ? XIcon : CheckIcon
   return (
     <li className={cn('relative flex animate-in items-center bg-emerald-500/10 duration-300 fade-in motion-reduce:animate-none', dropped && 'bg-muted/40', open && 'shadow-[inset_2px_0_0_var(--primary)]', open && dropped && 'bg-muted')}>
@@ -131,7 +137,7 @@ function HandledRow({ item, row, open, onOpen }: { item: Handled; row: LiveRow |
             {job.company} · {job.title}
           </span>
           <span className="flex items-center gap-1.5 text-xs">
-            <span className="font-medium">{dropped || said === 'Applied' ? said : `Moved to ${said}`}</span>
+            <span className="font-medium">{dropped || said === statusText('submitted') ? said : `Moved to ${said}`}</span>
             {row?.running && <LiveText row={row} />}
           </span>
         </span>
@@ -165,22 +171,22 @@ export function JobList({ segment, jobs, rows: shownRows, handled, count, loadin
   const everyRow = rows.length > 0 && rows.every((job) => selected.includes(job.application_id))
   const someRows = !everyRow && rows.some((job) => selected.includes(job.application_id))
   const selecting = selected.length > 0
-  const skippedHere = handled.filter((h) => h.said === 'Skipped').map((h) => h.job.application_id) // their rows are still above
+  const skippedHere = handled.filter((h) => h.said === statusText('skipped')).map((h) => h.job.application_id) // their rows are still above
   const chosen = rows.filter((job) => selected.includes(job.application_id))
   const canRun = segment === 'ready' || all // elsewhere what waits is the person
   // Only those the decision is possible for. One selected on another page is sent anyway: its status is not known here.
-  const allowed = (to: Status) =>
+  const allowed = (decision: ReviewDecision) =>
     selected.filter((id) => {
       const job = rows.find((row) => row.application_id === id)
-      return !job || job.moves.includes(to)
+      return !job || job.decisions.includes(decision)
     })
-  const skippable = allowed('skipped')
+  const skippable = allowed('skip')
   const approvable = allowed('ready')
   // Only those seen here: one on another page may not have been sent.
   const news = (to: Status) => chosen.filter((job) => job.moves.includes(to)).map((job) => job.application_id)
   const replied = news('replied')
   const rejected = news('rejected')
-  const ready = allowed('drafted') // those that can go back to New
+  const ready = allowed('draft') // those that can go back to Matched
   const skipped = chosen.filter((job) => job.status === 'skipped').map((job) => job.application_id)
   // With several selected, always how many it is for: it may be one of them.
   const countText = (ids: number[]) => (selected.length > 1 ? ` ${ids.length}` : '')
@@ -265,7 +271,7 @@ export function JobList({ segment, jobs, rows: shownRows, handled, count, loadin
             const over = OVER.includes(job.status)
             const found = since(job.discovered_at)
             const isSent = segmentInfo('sent').statuses.includes(job.status)
-            const round = job.status === 'interview' ? board?.lanes.find((l) => l.id === job.stage)?.title : undefined
+            const round = job.status === 'interview' ? board?.lanes.find((l) => l.id === job.round)?.title : undefined
             return (
               <li
                 key={id}
@@ -298,20 +304,22 @@ export function JobList({ segment, jobs, rows: shownRows, handled, count, loadin
                       {unseen.has(id) && !row?.running && <UnseenDot />}
                       {row?.running ? (
                         <LiveText row={row} />
-                      ) : all || onSent || STUCK.includes(job.status) ? (
-                        <StatusBadge status={job.status} text={round} className="ml-auto" />
+                      ) : attentionOf(job) ? (
+                        <span className="ml-auto shrink-0 rounded-md bg-amber-500/15 px-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">{attentionOf(job)}</span>
                       ) : (
-                        <span className={cn('ml-auto shrink-0 text-xs', found === 'today' ? 'font-medium' : 'text-foreground/70')} title="When jobbot found it">
-                          {found === 'today' ? 'New today' : found}
-                        </span>
+                        <StatusBadge status={job.status} text={round} className="ml-auto" />
                       )}
                     </span>
                     <span className={cn('line-clamp-2', over && 'text-foreground/70')}>{job.title}</span>
                     <span className="flex gap-2 text-xs leading-5 text-foreground/70">
                       <span className="min-w-0 truncate">{[shortPlace(job.location), job.salary && shortPay(job.salary)].filter(Boolean).join(' · ')}</span>
-                      {onSent && job.submitted_at && (
+                      {isSent && job.submitted_at ? (
                         <span className="ml-auto shrink-0" title="When you applied">
                           {since(job.submitted_at)}
+                        </span>
+                      ) : (
+                        <span className={cn('ml-auto shrink-0', found === 'today' && 'font-medium text-foreground')} title="When jobbot found it">
+                          {found === 'today' ? 'found today' : found}
                         </span>
                       )}
                     </span>
@@ -357,7 +365,7 @@ export function JobList({ segment, jobs, rows: shownRows, handled, count, loadin
             {segment === 'ready' ? (
               ready.length > 0 && (
                 <Button size="sm" variant="outline" onClick={() => onReview(ready, 'draft')}>
-                  Back to New{countText(ready)}
+                  Back to Matched{countText(ready)}
                 </Button>
               )
             ) : (

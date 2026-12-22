@@ -16,6 +16,7 @@ from jobbot.db import connect as db_connect
 from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.db.run_log import RunLog
+from jobbot.domain import state
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, ApplyRun, Evaluation, GhostRisk, Platform, RawJob, Status
 from jobbot.domain.state import InvalidTransition
@@ -222,7 +223,6 @@ def test_the_interview_board_moves_applications_between_lanes(client: TestClient
     def sent(n: int) -> int:
         app_id = add(db, n, 80)
         repo.transition(db, app_id, Status.READY, actor=Actor.HUMAN)
-        repo.transition(db, app_id, Status.NEEDS_MANUAL, actor=Actor.SYSTEM)
         repo.transition(db, app_id, Status.SUBMITTED, actor=Actor.HUMAN)
         return app_id
 
@@ -254,7 +254,7 @@ def test_the_interview_board_moves_applications_between_lanes(client: TestClient
     assert move(b, "closed").status_code == 200
     assert lanes()["final"] == [a] and lanes()["closed"] == [b] and lanes()["applied"] == []
     detail = client.get(f"/api/jobs/{a}").json()
-    assert detail["status"] == "interview" and detail["stage"] == "final"
+    assert detail["status"] == "interview" and detail["round"] == "final"
     assert [e["note"] for e in detail["events"]][-2:] == ["Screening", "Final round"]
 
     assert move(b, "screening").status_code == 409  # rejected is final
@@ -363,18 +363,56 @@ def test_a_cover_letter_is_edited_by_hand(
     assert save(" ").status_code == 422 and save("x", 999).status_code == 404
 
 
-@pytest.mark.parametrize("path", [[Status.READY], [Status.READY, Status.FILLING, Status.BLOCKED]])
-def test_an_application_sent_by_hand_is_recorded_from_ready_or_blocked(
+@pytest.mark.parametrize("stuck", [False, True])
+def test_an_application_sent_by_hand_is_recorded_whether_jobbot_could_fill_it_or_not(
     client: TestClient,
     db,  # noqa: ANN001
-    path: list[Status],
+    stuck: bool,
 ) -> None:
     a = add(db, 1, 90)
-    for status in path:
-        repo.transition(db, a, status, actor=Actor.SYSTEM)
+    repo.transition(db, a, Status.READY, actor=Actor.SYSTEM)
+    if stuck:
+        repo.record_apply_run(
+            db, ApplyRun(application_id=a, applier="agent", result="blocked", reason="captcha")
+        )
+    listed = client.get(f"/api/jobs/{a}").json()
+    assert listed["status"] == "ready" and listed["stuck"] == ("captcha" if stuck else None)
     assert client.post(f"/api/applications/{a}/outcome", json={"outcome": "submitted"}).status_code == 200
     app = repo.get_application(db, a)
     assert app is not None and app.status == Status.SUBMITTED and app.submitted_at is not None
+    assert app.confirmed and client.get(f"/api/jobs/{a}").json()["stuck"] is None
+
+
+def test_a_send_without_a_confirmation_is_confirmed_or_put_back(client: TestClient, db) -> None:  # noqa: ANN001
+    a, b = add(db, 1, 90), add(db, 2, 90)
+    for app_id in (a, b):
+        repo.transition(db, app_id, Status.READY, actor=Actor.HUMAN)
+        repo.transition(db, app_id, Status.SUBMITTED, actor=Actor.SYSTEM, confirmed=False)
+    detail = client.get(f"/api/jobs/{a}").json()
+    assert detail["status"] == "submitted" and not detail["confirmed"] and "ready" in detail["moves"]
+    # Apply, from a selection under All, never puts a sent one back: only It was not sent does.
+    [moved] = client.post("/api/review", json={"application_ids": [a], "decision": "ready"}).json()
+    assert moved["error"] and repo.get_application(db, a).status == Status.SUBMITTED  # type: ignore[union-attr]
+    assert client.post(f"/api/applications/{a}/sent").status_code == 200
+    detail = client.get(f"/api/jobs/{a}").json()
+    assert detail["confirmed"] and "ready" not in detail["moves"]
+    assert detail["events"][-1]["note"] == "you confirmed it was sent"
+    assert client.post(f"/api/applications/{a}/sent").status_code == 409  # nothing left to confirm
+
+    [moved] = client.post("/api/review", json={"application_ids": [b], "decision": "not_sent"}).json()
+    assert moved["status"] == "ready"
+    app = repo.get_application(db, b)
+    assert app is not None and app.submitted_at is None and app.confirmed
+    assert client.post(f"/api/applications/{b}/undo").status_code == 409
+
+
+def test_the_dashboard_reads_its_words_and_lists_from_the_server(client: TestClient) -> None:
+    states = client.get("/api/states").json()
+    assert states["words"] == {str(s): word for s, word in state.WORDS.items()}
+    assert states["lists"] == {"new": ["drafted"], "applying": ["ready"], "applied": [
+        "submitted", "replied", "interview", "rejected", "offer", "ghosted"
+    ]}  # fmt: skip
+    assert list(states["rounds"]) == ["screening", "assessment", "interviews", "final"]
 
 
 def test_news_is_recorded(client: TestClient, db) -> None:  # noqa: ANN001
@@ -417,7 +455,7 @@ def test_the_last_news_can_be_taken_back(client: TestClient, db) -> None:  # noq
 
     client.post(f"{url}/lane", json={"lane": "screening"})
     assert client.post(f"{url}/undo").json()["status"] == "replied"
-    assert client.get(f"/api/jobs/{app_id}").json()["stage"] is None
+    assert client.get(f"/api/jobs/{app_id}").json()["round"] is None
 
     # What jobbot recorded itself is not the person's to take back here.
     repo.transition(db, app_id, Status.INTERVIEW, actor=Actor.SYSTEM, note="email from HR: a call")
@@ -696,8 +734,8 @@ def test_every_move_offered_on_the_board_is_accepted(client: TestClient, db) -> 
 
 def test_one_whose_form_is_open_is_left_alone_until_the_run_is_over(client: TestClient, db) -> None:  # noqa: ANN001
     a = add(db, 1, 90)
-    for status in (Status.READY, Status.FILLING):
-        repo.transition(db, a, status, actor=Actor.SYSTEM)
+    repo.transition(db, a, Status.READY, actor=Actor.SYSTEM)
+    repo.start_filling(db, a)
     release = threading.Event()
 
     async def filling(task) -> None:  # noqa: ANN001
@@ -707,31 +745,33 @@ def test_one_whose_form_is_open_is_left_alone_until_the_run_is_over(client: Test
     client.app.state.tasks.start("apply", "apply", filling)  # type: ignore[attr-defined]
     try:
         assert _moves(client, a) == []
-        [moved] = client.post("/api/review", json={"application_ids": [a], "decision": "ready"}).json()
-        assert "at its form" in moved["error"]
+        detail = client.get(f"/api/jobs/{a}").json()
+        assert detail["filling"] and not detail["can_edit"] and not detail["can_redraft"]
+        [moved] = client.post("/api/review", json={"application_ids": [a], "decision": "skip"}).json()
+        assert "form open" in moved["error"]
         by_hand = client.post(f"/api/applications/{a}/outcome", json={"outcome": "submitted"})
         assert by_hand.status_code == 409
-        with pytest.raises(InvalidTransition, match="at its form"):  # nor from the terminal meanwhile
-            repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
+        with pytest.raises(InvalidTransition, match="form open"):  # nor from the terminal meanwhile
+            repo.transition(db, a, Status.SKIPPED, actor=Actor.HUMAN)
     finally:
         release.set()
     settle(client)
     # The run is gone and left it there: now the person decides.
-    assert _moves(client, a) == ["ready", "submitted"]
-    client.post("/api/review", json={"application_ids": [a], "decision": "ready"})
-    assert repo.get_application(db, a).status == Status.READY  # type: ignore[union-attr]
+    assert _moves(client, a) == ["drafted", "submitted", "skipped"]
+    client.post("/api/review", json={"application_ids": [a], "decision": "skip"})
+    assert repo.get_application(db, a).status == Status.SKIPPED  # type: ignore[union-attr]
 
 
 def test_a_run_from_the_terminal_holds_its_form_too(client: TestClient, db) -> None:  # noqa: ANN001
     a = add(db, 1, 90)
-    for status in (Status.READY, Status.FILLING):
-        repo.transition(db, a, status, actor=Actor.SYSTEM)
+    repo.transition(db, a, Status.READY, actor=Actor.SYSTEM)
+    repo.start_filling(db, a)
     log = RunLog.start(db, "apply", "apply", "cli")
     assert _moves(client, a) == []
     log.finish()
-    assert _moves(client, a) == ["ready", "submitted"]
+    assert _moves(client, a) == ["drafted", "submitted", "skipped"]
     RunLog.start(db, "apply", "apply", "dashboard")  # left unfinished by a server that was closed
-    assert _moves(client, a) == ["ready", "submitted"]
+    assert _moves(client, a) == ["drafted", "submitted", "skipped"]
 
 
 @pytest.mark.parametrize("stopped", [False, True])
@@ -811,4 +851,4 @@ def test_sent_applications_are_listed_furthest_along_first(client: TestClient, d
     client.post(f"/api/applications/{offer}/outcome", json={"outcome": "offer"})
     items = client.get("/api/jobs?sort=progress").json()["items"]
     assert [job["application_id"] for job in items] == [offer, interview, waiting, silent, rejected]
-    assert items[1]["stage"] == "screening" and all(job["submitted_at"] for job in items)
+    assert items[1]["round"] == "screening" and all(job["submitted_at"] for job in items)

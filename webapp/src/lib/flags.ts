@@ -37,14 +37,10 @@ const PLAIN: [RegExp, string][] = [
   [/form: no applier for it$/, 'jobbot cannot fill in the forms of this site.'],
 ]
 
-/** The form was sent, or was being sent, and no confirmation was seen: applying again could apply twice. */
-export function mayBeSent(job: JobDetail): boolean {
-  const last = job.events.findLast((e) => e.from_status !== e.to_status)
-  return job.status === 'needs_manual' && last?.to_status === 'needs_manual' && (last.from_status === 'awaiting_submit' || last.note.startsWith('stopped while sending'))
-}
+/** A reason jobbot wrote, in words for the person. */
+export const plain = (note: string) => PLAIN.find(([said]) => said.test(note))?.[1] ?? note
 
 /** Why the application is where it is: the note on its latest move there. */
 export function whyHere(job: JobDetail): string {
-  const note = job.events.findLast((e) => e.to_status === job.status && e.from_status !== e.to_status && !/\bundone\b/.test(e.note))?.note ?? ''
-  return PLAIN.find(([said]) => said.test(note))?.[1] ?? note
+  return plain(job.events.findLast((e) => e.to_status === job.status && e.from_status !== e.to_status && !/\bundone\b/.test(e.note))?.note ?? '')
 }
