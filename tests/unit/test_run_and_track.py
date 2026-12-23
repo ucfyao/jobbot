@@ -135,9 +135,8 @@ def test_brief_lists_what_waits_and_is_sent_to_every_channel(
     due = sent(conn, 2, 15)
     report = track(conn, TrackSettings(), now=NOW)
     out = tmp_path / "from-command.md"
-    command = (
-        f"{sys.executable} -c \"import sys, pathlib; pathlib.Path('{out}').write_text(sys.stdin.read())\""
-    )
+    keep = f"import sys, pathlib; pathlib.Path({str(out)!r}).write_bytes(sys.stdin.buffer.read())"
+    command = f'"{sys.executable}" -c "{keep}"'
     settings = Settings(
         data_dir=tmp_path / "data",
         notify=NotifySettings(brief_path=tmp_path / "notes/jb.md", command=command),
@@ -150,7 +149,9 @@ def test_brief_lists_what_waits_and_is_sent_to_every_channel(
     assert summary == "stopped early; 1 to follow up"
     assert "## Model calls today" not in text
     assert send(settings, text, summary) == []
-    assert (tmp_path / "notes/jb.md").read_text() == text and out.read_text() == text
+    assert (tmp_path / "notes/jb.md").read_text(encoding="utf-8") == text and out.read_text(
+        encoding="utf-8"
+    ) == text
 
 
 def test_reporting_a_run_writes_the_brief(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -159,7 +160,7 @@ def test_reporting_a_run_writes_the_brief(conn: sqlite3.Connection, tmp_path: Pa
     report = track(conn, TrackSettings(), now=NOW)
     summary, problems = report_run(conn, settings, ["track: 1 to follow up"], report.follow_ups, now=NOW)
     assert problems == [] and summary == "1 to follow up"
-    text = (tmp_path / "data/brief.md").read_text()
+    text = (tmp_path / "data/brief.md").read_text(encoding="utf-8")
     assert "## This run\n- track: 1 to follow up" in text
     assert f"- {due} Company 2 — Engineer 2: applied 15 days ago" in text
     assert not (tmp_path / "data/last_run.json").exists()  # the run itself is in the runs table now
@@ -176,7 +177,7 @@ def test_brief_counts_model_calls_per_stage(conn: sqlite3.Connection, tmp_path: 
 
 def test_a_failing_channel_is_reported_not_raised(tmp_path: Path) -> None:
     settings = Settings(
-        data_dir=tmp_path, notify=NotifySettings(command=f"{sys.executable} -c 'raise SystemExit(3)'")
+        data_dir=tmp_path, notify=NotifySettings(command=f'"{sys.executable}" -c "raise SystemExit(3)"')
     )
     problems = send(settings, "# brief\n", "nothing")
     assert problems and "exited 3" in problems[0]
@@ -226,6 +227,7 @@ def test_guarded_folders_are_named(tmp_path: Path) -> None:
     assert Path.home() / "Documents" / "jobbot-data" in schedule.guarded(job)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="launchd is macOS")
 def test_install_writes_the_agent_and_loads_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
     calls: list[tuple[str, ...]] = []

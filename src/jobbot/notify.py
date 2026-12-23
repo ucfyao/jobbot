@@ -123,7 +123,9 @@ def send(settings: Settings, text: str, summary: str) -> list[str]:
         script = f'display notification {_applescript(summary)} with title "jobbot"'
         problems += _run(["osascript", "-e", script], "", "macOS notification")
     if cfg.command:
-        problems += _run(shlex.split(cfg.command), text, "notify command")
+        # Windows parses its own command lines: POSIX splitting would eat the backslashes of its paths
+        command = cfg.command if sys.platform == "win32" else shlex.split(cfg.command)
+        problems += _run(command, text, "notify command")
     for problem in problems:
         log.warning(problem)
     return problems
@@ -133,9 +135,17 @@ def _applescript(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _run(command: list[str], stdin: str, what: str) -> list[str]:
-    try:
-        done = subprocess.run(command, input=stdin, text=True, capture_output=True, timeout=60, check=False)
+def _run(command: list[str] | str, stdin: str, what: str) -> list[str]:
+    try:  # UTF-8 everywhere: Windows would otherwise use its code page and garble the brief
+        done = subprocess.run(
+            command,
+            input=stdin,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
     except (OSError, subprocess.TimeoutExpired) as error:
         return [f"{what}: {error}"]
     return [f"{what} exited {done.returncode}: {done.stderr.strip()[:200]}"] if done.returncode else []
