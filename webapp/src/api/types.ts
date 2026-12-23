@@ -437,7 +437,8 @@ export interface ScheduleView {
   logs: string
   guarded: string[]
   python: string
-  cron_line: string | null
+  by_hand: string | null // off macOS: what to run once (a crontab line, or a PowerShell command)
+  by_hand_how: string | null
   default_stages: string[]
 }
 

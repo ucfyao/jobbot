@@ -8,11 +8,13 @@ visible browser, so it is not deployed to a server.
 
 Check these and tell the person what is missing; do not install system tools without asking.
 
-- macOS or Linux
+- macOS, Linux or Windows 10/11. On Windows, install natively in PowerShell: do not install WSL or a
+  virtual machine, jobbot does not need one
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/) (`uv --version`)
 - Node 20.19+ or 22.12+ (`node -v`): older Node fails the dashboard build
 - The `claude` CLI signed in (`claude --version`), or the `codex` CLI. jobbot calls the model through
-  it, on the person's subscription. Signing in is theirs to do.
+  it, on the person's subscription. Signing in is theirs to do. On Windows, Claude Code comes from its
+  native installer (it needs Git for Windows).
 
 ## Install and start
 
@@ -30,6 +32,8 @@ uv run jobbot config check              # must print "config ok"
 uv run jobbot serve --no-open           # keeps running: start it in the background
 ```
 
+- On Windows, in PowerShell, the dashboard line is `cd webapp; npm install; npm run build; cd ..`; the
+  rest is the same.
 - The two browser installs share one folder, and patchright's install removes the browser Playwright
   uses. Run them one after the other, patchright first.
 - `serve` prints `jobbot dashboard at http://127.0.0.1:8420`. Check it with
@@ -47,7 +51,7 @@ These need the person. Say what to do and wait; do not work around them.
 | Their facts | Fill `config/profile.yaml` and their master CVs in `config/masters/` (Settings → Profile on the dashboard). You may draft them from a CV they give you, with the `jobbot-facts` skill (`uv run jobbot install-skills`), but only from what they give you |
 | Platform sign-ins | `uv run jobbot login linkedin` (or `seek`, `indeed`), or Settings → Accounts. A browser opens and they sign in themselves. Needed only to apply on those platforms |
 | Gmail | Their own Google Cloud OAuth client (README → Setup guide → Gmail). Needed only to track replies |
-| Daily run on macOS | Full Disk Access for jobbot's Python if it lives in a protected folder |
+| Daily run | `uv run jobbot schedule install --at 08:00`. macOS installs it, and needs Full Disk Access for jobbot's Python if it lives in a protected folder. Linux prints a crontab line and Windows a PowerShell command: show it to the person, and run it only if they ask |
 
 Then run `uv run jobbot config check` again: it names the exact field or line at fault.
 

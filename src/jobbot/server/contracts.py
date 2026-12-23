@@ -367,7 +367,7 @@ class Account(BaseModel):
 
 
 class ScheduleView(BaseModel):
-    supported: bool  # launchd (macOS); elsewhere a crontab line is shown
+    supported: bool  # launchd (macOS); elsewhere a command to run once is shown
     installed: bool
     at: str | None = None  # HH:MM
     stages: list[str] = Field(default_factory=list)  # empty: the default run
@@ -376,7 +376,8 @@ class ScheduleView(BaseModel):
     logs: str
     guarded: list[str] = Field(default_factory=list)  # folders that need Full Disk Access
     python: str
-    cron_line: str | None = None
+    by_hand: str | None = None  # off macOS: what to run once (a crontab line, or a PowerShell command)
+    by_hand_how: str | None = None  # how to run it
     default_stages: list[str]
 
 

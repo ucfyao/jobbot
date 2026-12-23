@@ -28,7 +28,7 @@ function draftOf(s: ScheduleView): Draft {
   return { on: s.installed, at: s.at ?? '08:00', steps }
 }
 
-/** The daily run: a macOS launch agent (or a cron line elsewhere), not a config key. Each save installs it again. */
+/** The daily run: a macOS launch agent (elsewhere, a command to run once), not a config key. Each save installs it again. */
 export function DailyRun({ schedule, onChange }: { schedule: ScheduleView | null; onChange: () => void }) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
@@ -38,8 +38,8 @@ export function DailyRun({ schedule, onChange }: { schedule: ScheduleView | null
   if (!schedule || !draft) return <Skeleton className="h-40" />
   if (!schedule.supported)
     return (
-      <Row title="Add this line with crontab -e" wide>
-        <code className="block overflow-x-auto rounded-md bg-muted p-3 text-xs">{schedule.cron_line}</code>
+      <Row title={schedule.by_hand_how ?? 'Schedule it yourself'} wide>
+        <code className="block overflow-x-auto rounded-md bg-muted p-3 text-xs break-all whitespace-pre-wrap">{schedule.by_hand}</code>
       </Row>
     )
   const was = draftOf(schedule)
