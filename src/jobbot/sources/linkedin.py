@@ -13,7 +13,6 @@ Apply but never shows an external apply link: that is read from the job's page w
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from bs4 import BeautifulSoup, Tag
@@ -109,13 +108,11 @@ class LinkedInSource:
         http: Http,
         *,
         max_age_days: int = 7,
-        skip_company: Callable[[str], bool] | None = None,
         page_gap: tuple[float, float] = (2.0, 4.0),
         detail_gap: tuple[float, float] = (1.0, 2.2),
     ) -> None:
         self.http = http
         self.max_age_days = max_age_days
-        self.skip_company = skip_company
         self.page_gap = page_gap
         self.detail_gap = detail_gap
         self.warnings: list[str] = []
@@ -150,9 +147,6 @@ class LinkedInSource:
             for card in fresh:
                 if len(jobs) >= limit:
                     break
-                # Skipping a known company here saves a detail request, the expensive part.
-                if card.company and self.skip_company and self.skip_company(card.company):
-                    continue
                 try:
                     job = await self.posting(card.id)
                 except SourceError as error:

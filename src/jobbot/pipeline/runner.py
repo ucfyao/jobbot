@@ -125,7 +125,6 @@ def build_stages(
                 load_employers(),
                 http,
                 llm=llm,
-                skip_company=lambda company: discover.company_known(conn, company),
             )
             got = await discover.discover(conn, sources, settings.search)
         errors = [f"{s.name}: {e}" for s in got.sources for e in s.errors]

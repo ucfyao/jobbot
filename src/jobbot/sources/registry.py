@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from jobbot.settings import Employers, Settings
@@ -24,7 +23,6 @@ def build_sources(
     http: Http,
     *,
     llm: LLM | None = None,
-    skip_company: Callable[[str], bool] | None = None,
     only: set[str] | None = None,
 ) -> tuple[list[Source], list[str]]:
     """The enabled sources, and notes on enabled ones that cannot run."""
@@ -38,7 +36,7 @@ def build_sources(
         return name in only if only is not None else enabled
 
     if wanted("linkedin", "linkedin" in sites):
-        sources.append(LinkedInSource(http, max_age_days=age, skip_company=skip_company))
+        sources.append(LinkedInSource(http, max_age_days=age))
     if wanted("jobspy", "indeed" in sites):
         from jobbot.sources.jobspy import indeed_country
 

@@ -209,7 +209,6 @@ async def test_score_gates_weak_and_suspicious_jobs(conn: sqlite3.Connection, tm
     assert shady_job is not None
     evaluation = repo.latest_evaluation(conn, shady_job.job_id)
     assert evaluation is not None and evaluation.master == "java" and evaluation.ghost_risk == GhostRisk.HIGH
-    assert repo.company_decision(conn, "Weak Co") == "gated_out"
 
 
 async def test_score_reports_how_many_jobs_still_wait(conn: sqlite3.Connection, tmp_path: Path) -> None:

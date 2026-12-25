@@ -668,19 +668,3 @@ def calls_by_stage(conn: sqlite3.Connection, day: str) -> dict[str, tuple[int, b
 
 
 # ── Companies ────────────────────────────────────────────────────────────────
-
-
-def mark_company(conn: sqlite3.Connection, company: str, decision: str) -> None:
-    conn.execute(
-        """INSERT INTO companies_seen (company_norm, company, decision, last_seen_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT (company_norm) DO UPDATE SET decision = excluded.decision,
-           last_seen_at = excluded.last_seen_at""",
-        (normalize_company(company), company, decision, now()),
-    )
-
-
-def company_decision(conn: sqlite3.Connection, company: str) -> str | None:
-    row = conn.execute(
-        "SELECT decision FROM companies_seen WHERE company_norm = ?", (normalize_company(company),)
-    ).fetchone()
-    return row["decision"] if row else None

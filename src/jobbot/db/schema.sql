@@ -120,14 +120,6 @@ CREATE TABLE IF NOT EXISTS quota_ledger (
     PRIMARY KEY (day, stage, provider)
 );
 
--- Company-level memory, independent of jobs, so a dropped company is not re-scored every day.
-CREATE TABLE IF NOT EXISTS companies_seen (
-    company_norm TEXT PRIMARY KEY,
-    company      TEXT NOT NULL,
-    decision     TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL
-);
-
 -- Emails read from Gmail for tracking (mail/sync.py): each is classified once, then kept so it is
 -- never read again. state: changed (moved its application) | matched (linked, status already right)
 -- | pending (for the person) | ignored | dismissed | undone.

@@ -128,7 +128,6 @@ def discover(
 ) -> None:
     """Find new postings on every enabled platform."""
     from jobbot.llm.client import LLM
-    from jobbot.pipeline.discover import company_known
     from jobbot.pipeline.discover import discover as run_discover
     from jobbot.sources.common import Http
     from jobbot.sources.registry import build_sources
@@ -145,7 +144,6 @@ def discover(
                 employers,
                 http,
                 llm=LLM(settings, conn),
-                skip_company=lambda company: company_known(conn, company),
                 only=set(source) if source else None,
             )
             report = await run_discover(conn, sources, settings.search)
@@ -159,7 +157,7 @@ def discover(
     for item in report.sources:
         typer.echo(
             f"{item.name:<12} found {item.found:>4}  new {item.new:>4}  known {item.known:>4}  "
-            f"excluded {item.excluded:>3}  skipped company {item.skipped_company:>3}"
+            f"excluded {item.excluded:>3}"
         )
         for error in item.errors:
             typer.secho(f"             ! {error}", fg=typer.colors.RED)
