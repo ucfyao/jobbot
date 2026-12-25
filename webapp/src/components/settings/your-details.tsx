@@ -179,10 +179,11 @@ export function YourDetails({ config, profile, needs, read, onRead }: Props) {
   const noCode = phone.phone !== '' && !phone.phone_country_code && at !== 'p-phone'
   return (
     <>
-      {typeof cv === 'number' && (cv === 0 || changes.length > 0) && (
+      {/* The bar with Save says how much was filled in; here is only what it does not say. */}
+      {(cv === 0 || (typeof cv === 'number' && changes.length > 0 && left.length > 0)) && (
         <div role="status" className="mb-3 rounded-lg bg-muted/60 p-3 text-sm">
-          <p className="font-medium">{cv === 0 ? 'Your CV gives no contact details' : `Filled in ${cv === 1 ? '1 detail' : `${cv} details`} from your CV. Check ${cv === 1 ? 'it' : 'them'}, then save.`}</p>
-          {left.length > 0 && <p className="mt-0.5 text-muted-foreground">Left for you: {left.map((r) => r.label).join(', ')}</p>}
+          {cv === 0 && <p className="font-medium">Your CV gives no contact details</p>}
+          {left.length > 0 && <p className="text-muted-foreground">Left for you: {left.map((r) => r.label).join(', ')}</p>}
         </div>
       )}
       <div className="grid gap-x-10 sm:grid-cols-2 [&_:is(input,textarea)]:scroll-mb-20" onFocus={(e) => setAt(e.target.id)} onBlur={() => setAt('')}>
