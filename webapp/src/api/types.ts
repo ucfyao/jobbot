@@ -300,15 +300,22 @@ export interface ConfigFileInfo {
   exists: boolean
 }
 
+export interface Where {
+  country: string
+  region: string
+  city: string
+}
+
 export interface SearchQuery {
   keywords: string
-  location: string
+  where: Partial<Where> | null // this search only: its non-empty parts replace search.where's
   remote_ok: boolean
   enabled: boolean
 }
 
 export interface SettingsValues {
   search: {
+    where: Where
     queries: SearchQuery[]
     max_age_days: number
     max_per_query: number
@@ -319,7 +326,7 @@ export interface SettingsValues {
   }
   platforms: Record<string, boolean>
   gate: { match_threshold: number; max_drafts_per_run: number; approve_min_score: number; drop_high_ghost_risk: boolean; baseline_master: string }
-  draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; cover_on_ready: boolean }
+  draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; cover_on_ready: boolean; paper: 'auto' | 'A4' | 'Letter' }
   providers: {
     default: 'claude' | 'codex'
     claude_bin: string | null
@@ -354,13 +361,16 @@ export interface SitesValues {
 
 export interface ProfileValues {
   personal: {
-    full_name: string
+    first_name: string
+    last_name: string
     email: string
+    phone_country_code: string
     phone: string
     location: string
     linkedin_url: string
     github_url: string
     website_url: string
+    address: { street: string; city: string; region: string; postal_code: string; country: string }
   }
   work_authorization: Record<string, string>
   availability: Record<string, string>
@@ -380,6 +390,8 @@ export interface ConfigView {
   employers: EmployersValues | null
   sites: SitesValues | null
   profile: ProfileValues | null
+  answers: AnswersValues | null
+  indeed_available: boolean | null // null: no country set yet
   problems: string[]
 }
 
@@ -400,7 +412,18 @@ export interface FieldProblem {
   line: number | null
 }
 
-export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml' | 'profile.yaml'
+export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml' | 'profile.yaml' | 'answers.yaml'
+
+export interface AnswerRule {
+  match: string[]
+  answer: string // empty: off, the form asks the person
+  sensitive: boolean
+}
+
+export interface AnswersValues {
+  answers: AnswerRule[]
+  account_password: string
+}
 
 // ── Adding a job, sign-ins, schedule ─────────────────────────────────────────
 
@@ -444,7 +467,16 @@ export interface ScheduleView {
 
 // ── Setup checklist ──────────────────────────────────────────────────────────
 
-export type SetupId = 'profile' | 'masters' | 'searches' | 'first_run' | 'linkedin' | 'gmail' | 'schedule'
+export type SetupId =
+  | 'profile'
+  | 'masters'
+  | 'preferences'
+  | 'searches'
+  | 'first_run'
+  | 'linkedin'
+  | 'gmail'
+  | 'schedule'
+  | 'answers'
 
 export interface SetupItem {
   id: SetupId
@@ -453,9 +485,21 @@ export interface SetupItem {
   detail: string
 }
 
+/** A fact a step needs that is not filled in yet. */
+export interface MissingItem {
+  stage: string
+  key: string
+  what: string
+  label: string
+  where: string
+  why: string
+}
+
 export interface SetupView {
   errors: string[]
   items: SetupItem[]
+  missing: MissingItem[]
+  stage_needs: Record<string, string[]> // step -> the facts it needs (MissingItem keys)
 }
 
 // ── Gmail tracking (mail/) ───────────────────────────────────────────────────

@@ -1,0 +1,91 @@
+# jobbot settings. Every key is optional; defaults are shown. The dashboard's Run… dialog edits most of them.
+
+# data_dir: ~/jobbot-data          # default: <repo>/data
+
+search:
+  # Where you look for work. Every search is made there unless it names its own place.
+  where:
+    country: ""     # required: the country's English name, e.g. "United Kingdom", "United States", "Germany"
+    region: ""      # optional: state / province / county, e.g. "England", "California"
+    city: ""        # optional: empty searches the whole region or country
+  # What to search for: one entry per job title. Add them under Run… → Find jobs, or here, e.g.
+  #   queries:
+  #     - keywords: "Registered Nurse"
+  #     - keywords: "Charge Nurse"
+  #       where: {city: "York"}      # optional: this search only
+  # Sites with a search use the keywords; job boards and career pages have none, so their titles must
+  # hold the keywords as whole words.
+  queries: []
+  max_age_days: 7
+  max_per_query: 50
+  # Filters applied to every posting found (case-insensitive substrings), e.g. ["intern", "principal"].
+  exclude_titles: []
+  exclude_companies: []
+  exclude_description_terms: []     # e.g. "security clearance"
+  location:
+    # Passes when the location is empty or remote, or contains an accept pattern and no reject pattern.
+    # Empty accept_patterns: the places the queries name, each part ("Manchester", "England", ...).
+    accept_patterns: []
+    reject_patterns: []
+
+platforms:
+  linkedin: true        # LinkedIn guest API
+  ats_boards: true      # Greenhouse / Lever / Ashby boards in employers.yaml, matched by title
+  seek: false          # blocked (Cloudflare: 403 without a proxy)
+  jobspy: true          # Indeed
+  workday: true         # Workday tenants in employers.yaml
+  smartextract: false   # arbitrary career pages in employers.yaml
+
+gate:
+  match_threshold: 70
+  max_drafts_per_run: 15
+  approve_min_score: 85   # the `approve` stage marks CVs ready from this score, if they have no risk flags
+  drop_high_ghost_risk: true
+  # baseline_master: main   # the master CV that stands for you when scoring (default: the first)
+
+draft:
+  validation_mode: normal   # strict | normal | lenient (lenient skips the judge)
+  max_retries: 3
+  cover_on_ready: true      # marking a CV ready writes its cover letter at once
+  paper: auto               # auto (Letter in the United States and Canada, A4 elsewhere) | A4 | Letter
+
+providers:
+  default: claude       # claude | codex (both use your subscription)
+  # claude_bin: /opt/homebrew/bin/claude
+  # codex_bin: /opt/homebrew/bin/codex
+  timeout_s: 600
+  stages:
+    score: {model: sonnet}
+    draft: {model: opus}
+    judge: {model: sonnet}
+    cover: {model: sonnet}
+    answer: {model: sonnet}
+    apply: {model: sonnet}
+
+quota:
+  daily_calls: {discover: 10, enrich: 50, score: 80, draft: 20, judge: 30, cover: 20, answer: 60, apply: 15, mail: 50}
+  agent_max_steps: 60   # browser tool calls per form, enforced by the MCP guard
+
+submit:
+  auto_submit: false
+  auto_min_score: 85
+  auto_require_no_risk_flags: true
+  max_per_run: 5        # applications in one run from the dashboard
+
+track:
+  follow_up_days: 14
+  ghost_days: 21
+
+mail:                   # Gmail tracking, once Gmail is connected (Settings → Integrations)
+  search_days: 90       # how far back to look
+  max_messages: 100     # emails looked at per read
+  auto_confidence: 95   # at or above it an email changes the status itself (undo on the Emails page)
+
+notify:                 # after `jobbot run`: a Markdown brief of what waits for you
+  # brief_path: ~/Documents/Notes/jobbot.md   # default: <data_dir>/brief.md
+  macos: false          # also a macOS notification
+  # command: curl -s -d @- ntfy.sh/my-topic  # any command; it gets the brief on stdin
+
+server:
+  host: 127.0.0.1
+  port: 8420

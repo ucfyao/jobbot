@@ -137,7 +137,7 @@ function RedraftForm({ job, busy, onClose, onRedraft }: { job: JobDetail; busy: 
         <Textarea
           id="redraft-requests"
           rows={3}
-          placeholder="Leave out the payments line in the summary. Put the billing project first."
+          placeholder="e.g. Shorten the summary. Put the most relevant project first."
           value={requests}
           onChange={(e) => setRequests(e.target.value)}
         />

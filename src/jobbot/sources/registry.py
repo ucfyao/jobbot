@@ -40,7 +40,14 @@ def build_sources(
     if wanted("linkedin", on.linkedin):
         sources.append(LinkedInSource(http, max_age_days=age, skip_company=skip_company))
     if wanted("jobspy", on.jobspy):
-        sources.append(JobSpySource(name="indeed", sites=["indeed"], max_age_days=age))
+        from jobbot.sources.jobspy import indeed_country
+
+        countries = {search.country for search in settings.search.searches()}
+        if countries and not any(indeed_country(country) for country in countries):
+            named = ", ".join(sorted(country or "an empty country" for country in countries))
+            notes.append(f"indeed: no Indeed site for {named}")
+        else:
+            sources.append(JobSpySource(name="indeed", sites=["indeed"], max_age_days=age))
     if wanted("ats_boards", on.ats_boards):
         if employers.greenhouse or employers.lever or employers.ashby:
             sources.append(AtsBoardsSource(http, employers, locations=locations))

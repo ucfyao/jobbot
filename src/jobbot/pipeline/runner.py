@@ -158,6 +158,7 @@ def build_stages(
             settings.data.output,
             limit=settings.gate.max_drafts_per_run if only is None else None,
             only=only,
+            paper=settings.paper,
         )
         return StageResult(
             "draft",
@@ -173,7 +174,9 @@ def build_stages(
 
     async def run_cover() -> StageResult:
         limit = 20 if only is None else None
-        got = await cover.cover(conn, llm, load_material(), settings.draft, limit=limit, only=only)
+        got = await cover.cover(
+            conn, llm, load_material(), settings.draft, limit=limit, only=only, paper=settings.paper
+        )
         return StageResult(
             "cover",
             f"{got.written} cover letter{'' if got.written == 1 else 's'}",

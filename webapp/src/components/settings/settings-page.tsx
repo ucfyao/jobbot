@@ -61,10 +61,15 @@ interface Props {
   file: string // the file open in CVs & preferences or Config files
   onFile: (name: string) => void
   onOpenFile: (name: string) => void // opens a file in Config files
+  onSaved: () => void // a saved file may finish a setup step
 }
 
-export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile }: Props) {
+export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile, onSaved }: Props) {
   const config = useRefreshable(getConfig)
+  const saved = () => {
+    config.refresh()
+    onSaved()
+  }
   const data = config.data
   const tab = view.settings
   const current = TABS.find((t) => t.id === tab) ?? TABS[0]
@@ -120,11 +125,11 @@ export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile }: Pro
             <Skeleton className="h-32" />
           </div>
         )}
-        {data && tab === 'profile' && <ProfileSettings values={data.profile} onSaved={config.refresh} onOpenFile={() => onOpenFile('profile.yaml')} />}
+        {data && tab === 'profile' && <ProfileSettings values={data.profile} answers={data.answers} onSaved={saved} onOpenFile={() => onOpenFile('profile.yaml')} />}
         {tab === 'integrations' && <IntegrationsSettings busy={busy} />}
         {data && groups && (
           <Suspense fallback={<Skeleton className="h-96" />}>
-            <FilesSettings key={tab} files={data.files} groups={groups} onSaved={config.refresh} name={file} onName={onFile} />
+            <FilesSettings key={tab} files={data.files} groups={groups} onSaved={saved} name={file} onName={onFile} />
           </Suspense>
         )}
       </div>

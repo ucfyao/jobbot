@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from jobbot.domain.models import CandidateProfile, Job
 from jobbot.llm import prompts
@@ -39,8 +39,16 @@ MANUAL_PATTERNS = (
 
 class AnswerRule(BaseModel):
     match: list[str]
-    answer: str
+    answer: str = ""  # empty: the rule is off, the question goes to the person
     sensitive: bool = False
+
+    @field_validator("match")
+    @classmethod
+    def _some_keyword(cls, value: list[str]) -> list[str]:
+        words = [word.strip() for word in value if word.strip()]
+        if not words:
+            raise ValueError("give at least one keyword")
+        return words
 
 
 class AnswerBook(BaseModel):
@@ -49,9 +57,11 @@ class AnswerBook(BaseModel):
 
     @classmethod
     def load(cls, path: Path) -> AnswerBook:
+        """The rules that have an answer: one left empty is off (an empty answer would match any option)."""
         data = load_yaml(path) if path.is_file() else {}
+        rules = [AnswerRule.model_validate(item) for item in data.get("answers") or []]
         return cls(
-            rules=[AnswerRule.model_validate(item) for item in data.get("answers") or []],
+            rules=[rule for rule in rules if rule.answer.strip()],
             account_password=str(data.get("account_password") or ""),
         )
 
@@ -108,11 +118,23 @@ def from_profile(
     """An answer the profile settles by rule, if any."""
     lowered = question.lower()
     personal = profile.personal
+    if not options:
+        if any(word in lowered for word in ("first name", "given name")) and personal.first_name:
+            return Answer(personal.first_name, "rule", "profile.first_name")
+        if any(word in lowered for word in ("last name", "surname", "family name")) and personal.last_name:
+            return Answer(personal.last_name, "rule", "profile.last_name")
+        asks_name = "full name" in lowered or lowered.strip(" *:?") in ("name", "your name")
+        if asks_name and personal.full_name:
+            return Answer(personal.full_name, "rule", "profile.full_name")
+    code = personal.phone_country_code
+    if "country code" in lowered and code and options:
+        pattern = re.compile(re.escape(code) + r"(?!\d)")
+        if picked := next((option for option in options if pattern.search(option.replace(" ", ""))), None):
+            return Answer(picked, "rule", "profile.phone_country_code")
     if ("phone" in lowered or "mobile" in lowered) and personal.phone and not options:
-        digits = re.sub(r"\D", "", personal.phone)
-        if personal.phone.strip().startswith("+61") and digits.startswith("61"):
-            digits = digits[2:]  # LinkedIn asks for the country code separately
-        return Answer(digits, "rule", "profile.phone")
+        # The number without its code: forms that take one phone field are filled by the agent, which
+        # gets the international form too (facts/profile.py contact_facts).
+        return Answer(personal.phone_digits, "rule", "profile.phone")
     if "email" in lowered and personal.email and not options:
         return Answer(personal.email, "rule", "profile.email")
     notice = profile.availability.get("notice_period")

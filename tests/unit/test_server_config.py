@@ -66,8 +66,9 @@ def test_sections_saved_together_are_one_write(client: TestClient, config_dir: P
 
 def test_the_profile_is_a_form_too(client: TestClient, config_dir: Path) -> None:
     profile = client.get("/api/config").json()["profile"]
-    assert profile["personal"]["full_name"] == "Alex Example"
-    profile["personal"]["full_name"] = "Sam Lee"
+    assert profile["personal"]["first_name"] == "Alex"
+    profile["personal"]["first_name"] = "Sam"
+    profile["personal"]["last_name"] = "Lee"
     saved = client.patch(
         "/api/config/values", json={"name": "profile.yaml", "values": {"personal": profile["personal"]}}
     )
@@ -75,9 +76,9 @@ def test_the_profile_is_a_form_too(client: TestClient, config_dir: Path) -> None
     level = {"name": "profile.yaml", "values": {"education_level": "Bachelor of Science"}}
     assert client.patch("/api/config/values", json=level).status_code == 200
     text = (config_dir / "profile.yaml").read_text()
-    assert 'full_name: "Sam Lee"' in text and "Bachelor of Science" in text
+    assert 'first_name: "Sam"' in text and 'last_name: "Lee"' in text and "Bachelor of Science" in text
     assert "# Who you are and what a tailored CV must keep." in text  # comments stay
-    assert client.get("/api/config").json()["profile"]["personal"]["full_name"] == "Sam Lee"
+    assert client.get("/api/config").json()["profile"]["personal"]["first_name"] == "Sam"
 
 
 def test_editing_one_item_of_a_list_changes_only_its_field(client: TestClient, config_dir: Path) -> None:
@@ -88,9 +89,9 @@ def test_editing_one_item_of_a_list_changes_only_its_field(client: TestClient, c
     assert saved.status_code == 200, saved.text
     text = (config_dir / "settings.yaml").read_text()
     assert "ML Engineer" in text
-    # Its other fields keep their quotes.
-    assert text.count('location: "Sydney, New South Wales, Australia"') == 3
-    assert "remote_ok" not in text  # and a default the file leaves out stays out
+    # The other values keep their quotes.
+    assert 'keywords: "Software Engineer"' in text and 'country: "Australia"' in text
+    assert "remote_ok" not in text and "where: null" not in text  # defaults the file leaves out stay out
 
 
 def test_an_invalid_value_is_refused_with_its_field(client: TestClient, config_dir: Path) -> None:
@@ -222,3 +223,44 @@ def test_a_text_that_yaml_reads_as_something_else_stays_text(client: TestClient,
     profile = client.get("/api/config").json()["profile"]
     assert profile["work_authorization"]["sponsorship_needed"] == answer
     assert profile["availability"]["salary"] == answer
+
+
+def test_a_search_with_its_own_city_is_added_without_rewriting_the_file(
+    client: TestClient, config_dir: Path
+) -> None:
+    queries = client.get("/api/config").json()["settings"]["search"]["queries"]
+    added = {"keywords": "Data Engineer", "where": {"city": "Melbourne"}, "remote_ok": True, "enabled": True}
+    body = {"name": "settings.yaml", "values": {"search.queries": [*queries, added]}}
+    assert client.patch("/api/config/values", json=body).status_code == 200
+    text = (config_dir / "settings.yaml").read_text()
+    assert 'keywords: "Software Engineer"' in text and 'country: "Australia"' in text  # quotes stay
+    assert "# Filters applied to every posting found" in text  # comments stay
+    assert "where:\n        city: Melbourne" in text and "region: ''" not in text
+
+
+def test_fixed_answers_are_a_form_and_keep_the_file_comments(client: TestClient, config_dir: Path) -> None:
+    view = client.get("/api/config").json()
+    rules = view["answers"]["answers"]
+    assert rules and {"match", "answer", "sensitive"} <= set(rules[0])
+    path = config_dir / "answers.yaml"
+    path.write_text("# my own note\n" + path.read_text())
+    new = [{"match": ["notice period"], "answer": "1 month", "sensitive": False}]
+    saved = client.patch("/api/config/values", json={"name": "answers.yaml", "values": {"answers": new}})
+    assert saved.status_code == 200, saved.text
+    text = path.read_text()
+    assert "# my own note" in text and "1 month" in text
+    assert client.get("/api/config").json()["answers"]["answers"] == new
+
+
+def test_the_config_says_whether_indeed_works_in_the_country(client: TestClient, config_dir: Path) -> None:
+    assert client.get("/api/config").json()["indeed_available"] is True  # the fixture searches in Australia
+    path = config_dir / "settings.yaml"
+    path.write_text(path.read_text().replace('country: "Australia"', 'country: "Narnia"'))
+    assert client.get("/api/config").json()["indeed_available"] is False
+
+
+def test_a_fixed_answer_without_keywords_is_refused(client: TestClient) -> None:
+    bad = [{"match": [" "], "answer": "Yes", "sensitive": False}]
+    refused = client.patch("/api/config/values", json={"name": "answers.yaml", "values": {"answers": bad}})
+    assert refused.status_code == 422
+    assert "at least one keyword" in refused.text

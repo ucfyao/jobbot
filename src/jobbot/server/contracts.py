@@ -312,6 +312,8 @@ class ConfigView(BaseModel):
     employers: dict | None
     sites: dict | None
     profile: dict | None
+    answers: dict | None
+    indeed_available: bool | None = None  # None: no country set yet
     problems: list[str]  # files that do not load, and masters that disagree with the profile
 
 
@@ -329,7 +331,7 @@ class ConfigSave(BaseModel):
 class ValueSave(BaseModel):
     """The values a form changed ("gate.match_threshold": 73), saved together in one write."""
 
-    name: Literal["settings.yaml", "employers.yaml", "sites.yaml", "profile.yaml"]
+    name: Literal["settings.yaml", "employers.yaml", "sites.yaml", "profile.yaml", "answers.yaml"]
     values: dict[str, Any] = Field(min_length=1)
 
 
@@ -390,15 +392,38 @@ class ScheduleRequest(BaseModel):
 
 
 class SetupItem(BaseModel):
-    id: Literal["profile", "masters", "searches", "first_run", "linkedin", "gmail", "schedule"]
+    id: Literal[
+        "profile",
+        "masters",
+        "preferences",
+        "searches",
+        "first_run",
+        "linkedin",
+        "gmail",
+        "schedule",
+        "answers",
+    ]
     done: bool
     optional: bool = False
     detail: str = ""  # why it is not done
 
 
+class MissingItem(BaseModel):
+    """A fact a stage needs that is not filled in (facts/readiness.py)."""
+
+    stage: str
+    key: str
+    what: str
+    label: str
+    where: str
+    why: str
+
+
 class SetupView(BaseModel):
     errors: list[str]  # config that would make the next run fail
     items: list[SetupItem]
+    missing: list[MissingItem] = Field(default_factory=list)  # per fact, for the Run dialog
+    stage_needs: dict[str, list[str]] = Field(default_factory=dict)  # step -> the facts it needs (keys)
 
 
 MailStage = Literal["applied", "replied", "interview", "offer", "rejected", "no_change"]

@@ -11,12 +11,7 @@ build/
 
 # Secrets and personal config
 .env
-config/*.yaml
-!config/*.example.yaml
-config/*.md
-!config/*.example.md
-config/masters/
-config/**/*.bak
+config/
 
 # Runtime data
 data/

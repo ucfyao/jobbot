@@ -3,9 +3,11 @@
 # jobbot warns when a master lacks a company or school listed here.
 
 personal:
-  full_name: "Alex Example"
+  first_name: "Alex"
+  last_name: "Example"
   email: "alex@example.com"
-  phone: "+61 400 000 000"
+  phone_country_code: "+61"
+  phone: "400 000 000"
   location: "Sydney, NSW"
   linkedin_url: "https://www.linkedin.com/in/alex-example/"
   github_url: "https://github.com/alex-example"

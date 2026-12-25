@@ -13,7 +13,7 @@ from datetime import date, datetime
 from typing import Any
 
 from jobbot.domain.models import Platform, RawJob
-from jobbot.settings import SearchQuery
+from jobbot.settings import Search
 from jobbot.sources.base import SourceError
 from jobbot.sources.common import parse_time
 
@@ -73,30 +73,43 @@ def _default_scrape(**kwargs: Any) -> Any:
     return scrape_jobs(**kwargs)
 
 
+def indeed_country(country: str) -> str | None:
+    """The name Indeed (jobspy) knows the country by, or None where Indeed has no site."""
+    from jobspy.model import Country  # slow import (pandas): only when asked
+
+    try:
+        return Country(country.strip()).value if country.strip() else None
+    except ValueError:
+        return None
+
+
 class JobSpySource:
     def __init__(
         self,
         *,
         name: str = "jobspy",
         sites: Iterable[str] = ("indeed",),
-        country: str = "australia",
         max_age_days: int = 7,
         scrape: Scrape | None = None,
     ) -> None:
         self.name = name
         self.sites = list(sites)
-        self.country = country
         self.max_age_days = max_age_days
         self.scrape = scrape or _default_scrape
         self.warnings: list[str] = []
 
-    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+    async def search(self, query: Search, *, limit: int) -> list[RawJob]:
+        country = indeed_country(query.country)
+        if country is None:
+            where = query.country or "an empty country"
+            self.warnings.append(f"'{query.keywords}': Indeed has no site for {where}")
+            return []
         kwargs: dict[str, Any] = {
             "site_name": self.sites,
             "search_term": query.keywords,
             "location": query.location,
             "results_wanted": limit,
-            "country_indeed": self.country,
+            "country_indeed": country,
             "description_format": "markdown",
             "verbose": 0,
             "fetch_description": "linkedin" in self.sites,  # LinkedIn lists no description otherwise

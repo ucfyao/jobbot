@@ -26,7 +26,7 @@ export const sentence = (value: string) => {
 /** What the person reads for each status: the server's words (domain/state.py). */
 export const statusText = (status: Status) => STATES.words[status] ?? sentence(status)
 
-/** "Sydney, New South Wales, Australia" -> "Sydney" */
+/** "Leeds, England, United Kingdom" -> "Leeds" */
 export const shortPlace = (location: string) => location.split(',')[0].trim()
 
 /** "AUD 110,000-130,000/yearly" -> "AUD 110k-130k"; anything else as it is. */

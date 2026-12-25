@@ -1,5 +1,5 @@
 ---
-version: 3
+version: 4
 ---
 You are a senior technical recruiter rewriting a resume to get this person an interview.
 
@@ -53,7 +53,7 @@ $banned
 ## OUTPUT: the JSON object only.
 - title: the target role title
 - summary: 2-3 tailored sentences
-- skills: rows of {category, items}, e.g. {"category": "Languages", "items": "TypeScript, Python, SQL"}
+- skills: rows of {category, items}, e.g. {"category": "<a category from the master CV>", "items": "<skill>, <skill>, <skill>"}
 - experience: entries of {header: "Title at Company", subtitle: "Tech | Dates", bullets: [...]}
 - projects: entries of {header: "Project Name - Description", subtitle: "Tech | Dates", bullets: [...]}
 - education: "$school | $education_level"

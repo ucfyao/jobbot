@@ -1,18 +1,17 @@
+# Test fixture: a filled-in config for a made-up person, for tests only. Users start from `jobbot init`.
 # Copy to settings.yaml (jobbot init does it) and edit. Every key is optional; defaults are shown.
 
 # data_dir: ~/jobbot-data          # default: <repo>/data
 
 search:
-  # Sites with a search use the keywords; job boards and career pages have none, so their titles must
-  # hold the keywords as whole words: add a query per title you want, e.g. "Backend Developer".
+  where:
+    country: "Australia"
+    region: "New South Wales"
+    city: "Sydney"
   queries:
     - keywords: "Software Engineer"
-      location: "Sydney, New South Wales, Australia"
     - keywords: "Full Stack Engineer"
-      location: "Sydney, New South Wales, Australia"
     - keywords: "AI Engineer"
-      location: "Sydney, New South Wales, Australia"
-      # enabled: false   # keep a search without running it
   max_age_days: 7
   max_per_query: 50
   # Filters applied to every posting found (case-insensitive substrings).

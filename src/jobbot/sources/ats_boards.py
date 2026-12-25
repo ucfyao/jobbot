@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 
 from jobbot.domain.models import Platform, RawJob
-from jobbot.settings import Board, Employers, LocationFilters, SearchQuery
+from jobbot.settings import Board, Employers, LocationFilters, Search
 from jobbot.sources.base import SourceError
 from jobbot.sources.common import Http, html_to_text, location_ok, parse_time, title_matches, unescape_html
 
@@ -137,11 +137,11 @@ class AtsBoardsSource:
                 self.warnings.append(f"{kind} board '{board.slug}': {error}")
         return self._boards.get(key, [])
 
-    def _wanted(self, job: RawJob, query: SearchQuery) -> bool:
+    def _wanted(self, job: RawJob, query: Search) -> bool:
         # location before the limit: a board lists the whole world, and the limit would fill with it
         return title_matches(job.title, [query.keywords]) and location_ok(job.location, self.locations)
 
-    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+    async def search(self, query: Search, *, limit: int) -> list[RawJob]:
         boards = self._all()
         found: list[RawJob] = []
         for kind, board in boards:

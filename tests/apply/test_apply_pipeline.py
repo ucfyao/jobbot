@@ -35,7 +35,13 @@ from jobbot.sources.liveness import Liveness
 
 PROFILE = CandidateProfile.model_validate(
     {
-        "personal": {"full_name": "Alex Example", "email": "alex@example.com", "phone": "+61 400 111 222"},
+        "personal": {
+            "first_name": "Alex",
+            "last_name": "Example",
+            "email": "alex@example.com",
+            "phone_country_code": "+61",
+            "phone": "400 111 222",
+        },
         "work_authorization": {"status": "permanent resident", "sponsorship_needed": "no"},
         "availability": {"notice_period": "2 weeks"},
     }
@@ -66,7 +72,7 @@ async def test_answers_come_from_config_then_profile_then_the_person() -> None:
 
 
 def test_example_answers_file_loads() -> None:
-    book = AnswerBook.load(Path(__file__).resolve().parents[2] / "config" / "answers.example.yaml")
+    book = AnswerBook.load(Path(__file__).resolve().parents[1] / "fixtures" / "config" / "answers.yaml")
     assert book.rules[0].match[0] == "salary expectation"
 
 
@@ -635,3 +641,31 @@ async def test_one_skipped_while_another_is_filled_is_left_alone(
     report = await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
     assert filled == [first] and report.failed == 1
     assert status(conn, second) == Status.SKIPPED
+
+
+def test_names_and_phone_codes_are_answered_from_their_own_fields() -> None:
+    from jobbot.domain.models import CandidateProfile
+
+    me = CandidateProfile.model_validate(
+        {
+            "personal": {
+                "first_name": "Mei",
+                "last_name": "Chen",
+                "phone_country_code": "+44",
+                "phone": "7700 900123",
+            }
+        }
+    )
+
+    def value(question: str, options: list[str] | None = None) -> str | None:
+        answer = from_profile(question, "text", options or [], me)
+        return answer.value if answer else None
+
+    assert value("First name") == "Mei" and value("Given name *") == "Mei"
+    assert value("Last name") == "Chen" and value("Surname") == "Chen" and value("Family name") == "Chen"
+    assert value("Full name") == "Mei Chen" and value("Name") == "Mei Chen"
+    assert value("Company name") is None
+    assert value("Mobile phone number") == "7700900123"  # the code is asked apart
+    assert value("Phone country code", ["Canada (+1)", "United Kingdom (+44)", "Jersey (+441534)"]) == (
+        "United Kingdom (+44)"
+    )

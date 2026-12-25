@@ -1,0 +1,10 @@
+# Companies whose own job boards are searched directly. Each board is fetched once per run and its
+# postings are matched against search.queries (every keyword in the title, the query's city in the
+# location, or remote when the query allows it).
+
+greenhouse: []      # board tokens, e.g. "acme", or {slug: acme, name: Acme}
+lever: []           # company slugs, e.g. "palantir"
+ashby: []           # job board names, e.g. "lorikeet"
+workday: []         # {name, tenant, site, host}: https://<tenant>.<host>.myworkdayjobs.com/<site>
+                    #   e.g. {name: Acme, tenant: acme, site: careers, host: wd3}
+career_pages: []    # {name, url}: any careers page, read by smartextract (JSON-LD first, then the model)

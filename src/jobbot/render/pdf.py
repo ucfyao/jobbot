@@ -134,7 +134,7 @@ li { font-size: 9.5pt; margin-bottom: 1px; line-height: 1.35; }
 """
 
 
-def build_resume_html(resume: dict) -> str:
+def build_resume_html(resume: dict, paper: str = "A4") -> str:
     sections = resume["sections"]
     parts = []
     if "SUMMARY" in sections:
@@ -162,8 +162,9 @@ def build_resume_html(resume: dict) -> str:
         else ""
     )
     location = f'<div class="location">{escape(resume["location"])}</div>' if resume["location"] else ""
+    css = RESUME_CSS.replace("size: A4;", f"size: {paper};", 1)
     return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><style>{RESUME_CSS}</style></head>
+<html><head><meta charset="utf-8"><style>{css}</style></head>
 <body>
 <div class="header">
 <div class="name">{escape(resume["name"])}</div>
@@ -175,10 +176,10 @@ def build_resume_html(resume: dict) -> str:
 </body></html>"""
 
 
-def build_cover_html(letter: str) -> str:
+def build_cover_html(letter: str, paper: str = "A4") -> str:
     blocks = "\n".join(f"<p>{escape(block).replace(chr(10), '<br>')}</p>" for block in letter.split("\n\n"))
     return f"""<!doctype html><meta charset="utf-8"><style>
-@page {{ size: A4; margin: 25mm 24mm; }}
+@page {{ size: {paper}; margin: 25mm 24mm; }}
 body {{ margin: 0; color: #111; font: 10.5pt/1.45 Arial, sans-serif; }}
 p {{ margin: 0 0 5.5mm; }}
 </style>{blocks}"""
@@ -194,7 +195,7 @@ async def render_pdf(html: str, out: Path) -> Path:
         try:
             page = await browser.new_page()
             await page.set_content(html, wait_until="load")
-            await page.pdf(path=str(out), format="A4", print_background=True)
+            await page.pdf(path=str(out), prefer_css_page_size=True, print_background=True)
         finally:
             await browser.close()
     return out

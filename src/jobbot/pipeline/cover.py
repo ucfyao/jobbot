@@ -95,7 +95,7 @@ def cover_prompt(job: Job, material: Material, cv_text: str, master: str = "") -
 
 
 async def edit_cover(
-    conn: sqlite3.Connection, app_id: int, text: str, *, render: PdfRenderer | None = None
+    conn: sqlite3.Connection, app_id: int, text: str, *, render: PdfRenderer | None = None, paper: str = "A4"
 ) -> None:
     """Save the person's own version of the letter and print it again. No model call: the flags on the
     old text go, and only a [TODO] still in the new one is flagged."""
@@ -106,7 +106,7 @@ async def edit_cover(
     if app.cover_path is None:
         raise NotEditable("there is no cover letter yet")
     (folder / "cover.txt").write_text(text, encoding="utf-8")
-    pdf = await (render or render_pdf)(build_cover_html(text), folder / "cover.pdf")
+    pdf = await (render or render_pdf)(build_cover_html(text, paper), folder / "cover.pdf")
     flags = [flag for flag in app.risk_flags if not flag.startswith("cover: ")]
     if "[todo" in text.lower():
         flags.append(UNFINISHED)
@@ -123,6 +123,7 @@ async def cover(
     render: PdfRenderer | None = None,
     limit: int | None = 20,
     only: Collection[int] | None = None,
+    paper: str = "A4",
 ) -> CoverReport:
     to_pdf = render or render_pdf
     report = CoverReport()
@@ -153,7 +154,7 @@ async def cover(
             continue
         folder = Path(app.cv_path).parent
         (folder / "cover.txt").write_text(letter, encoding="utf-8")
-        pdf = await to_pdf(build_cover_html(letter), folder / "cover.pdf")
+        pdf = await to_pdf(build_cover_html(letter, paper), folder / "cover.pdf")
         validation = validate_cover_letter(letter, cfg.validation_mode, master)
         flags = [*app.risk_flags, *(f"cover: {p}" for p in (*validation.errors, *validation.warnings))]
         if "[TODO" in letter:

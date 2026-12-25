@@ -26,7 +26,14 @@ from jobbot.mcp.tools import FinishReport, FormTools
 FORM = Path(__file__).resolve().parents[1] / "fixtures" / "agent" / "form.html"
 NOW = datetime(2026, 12, 19, tzinfo=UTC)
 PROFILE = CandidateProfile.model_validate(
-    {"personal": {"full_name": "Alex Example", "email": "alex@example.com", "location": "Sydney, NSW"}}
+    {
+        "personal": {
+            "first_name": "Alex",
+            "last_name": "Example",
+            "email": "alex@example.com",
+            "location": "Sydney, NSW",
+        }
+    }
 )
 Script = Callable[[FormTools, str], Awaitable[None]]
 

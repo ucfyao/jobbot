@@ -4,12 +4,14 @@ import httpx
 import pytest
 
 from jobbot.domain.models import Platform
-from jobbot.settings import SearchQuery
+from jobbot.settings import Search
 from jobbot.sources.base import SourceError
 from jobbot.sources.linkedin import LinkedInSource, parse_cards, parse_posting, search_params
 from tests.sources.conftest import CHALLENGE, fixture, mock_http
 
-QUERY = SearchQuery(keywords="software engineer", location="Sydney, New South Wales, Australia")
+QUERY = Search(
+    keywords="software engineer", location="Sydney, New South Wales, Australia", country="Australia"
+)
 
 
 def test_parse_cards() -> None:

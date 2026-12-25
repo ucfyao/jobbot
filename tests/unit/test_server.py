@@ -304,7 +304,7 @@ def test_review_moves_drafts_and_writes_cover_letters(
 ) -> None:
     started: list[list[str]] = []
 
-    def stages_work(settings, names, *, brief=False):  # noqa: ANN001, ANN202
+    def stages_work(settings, names, *, brief=False, config_dir=None):  # noqa: ANN001, ANN202
         started.append(names)
 
         async def work(task) -> None:  # noqa: ANN001
@@ -783,7 +783,7 @@ def test_letters_asked_for_during_a_run_are_written_after_it(
 ) -> None:
     started: list[tuple[list[str], list[int] | None]] = []
 
-    def stages_work(settings, names, *, only=None):  # noqa: ANN001, ANN202
+    def stages_work(settings, names, *, only=None, config_dir=None):  # noqa: ANN001, ANN202
         async def work(task) -> None:  # noqa: ANN001
             started.append((names, only))
             conn = connect(settings.data.db, migrate=False)
@@ -822,7 +822,7 @@ def test_one_that_is_not_a_match_can_get_a_cv_anyway(
 ) -> None:
     started: list[tuple[list[str], list[int] | None]] = []
 
-    def stages_work(settings, names, *, only=None):  # noqa: ANN001, ANN202
+    def stages_work(settings, names, *, only=None, config_dir=None):  # noqa: ANN001, ANN202
         async def work(task) -> None:  # noqa: ANN001
             started.append((names, only))
 

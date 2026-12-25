@@ -41,14 +41,14 @@ def load_masters(folder: Path) -> dict[str, str]:
     if not folder.is_dir():
         return {}
     masters = {path.stem.lower(): _read(path) for path in sorted(folder.glob("*.md"))}
-    return {slug: text for slug, text in masters.items() if text and not slug.endswith(".example")}
+    return {slug: text for slug, text in masters.items() if text}
 
 
 def load_material(config_dir: Path | None = None) -> Material:
     folder = config_dir or paths.config_dir()
     profile_file = folder / "profile.yaml"
     if not profile_file.is_file():
-        raise ConfigError(f"no {profile_file}: copy profile.example.yaml and fill it in")
+        raise ConfigError(f"no {profile_file}: run `jobbot init`, then fill it in (Settings → Profile)")
     profile = CandidateProfile.model_validate(load_yaml(profile_file))
     masters = load_masters(folder / "masters")
     if not masters:
@@ -84,3 +84,22 @@ def candidate_context(profile: CandidateProfile) -> str:
     if profile.education_level:
         lines.append(f"education level: {profile.education_level}")
     return "\n".join(lines)
+
+
+def contact_facts(profile: CandidateProfile) -> str:
+    """Name, phone and address as forms ask for them, for the form agent."""
+    me = profile.personal
+    lines = [
+        f"first name: {me.first_name}",
+        f"last name: {me.last_name}",
+        f"full name: {me.full_name}",
+        f"email: {me.email}",
+        f"phone, international (one field): {me.phone_international}",
+        f"phone country code (when asked apart): {me.phone_country_code}",
+        f"phone without the country code: {me.phone_digits}",
+    ]
+    address = me.address
+    lines += [
+        f"address {key.replace('_', ' ')}: {value}" for key, value in address.model_dump().items() if value
+    ]
+    return "\n".join(line for line in lines if not line.endswith(": "))

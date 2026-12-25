@@ -21,7 +21,13 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "easy_apply"
 NOW = datetime(2026, 12, 19, tzinfo=UTC)
 PROFILE = CandidateProfile.model_validate(
     {
-        "personal": {"full_name": "Alex Example", "phone": "+61 400 111 222", "location": "Sydney, NSW"},
+        "personal": {
+            "first_name": "Alex",
+            "last_name": "Example",
+            "phone_country_code": "+61",
+            "phone": "400 111 222",
+            "location": "Sydney, NSW",
+        },
         "work_authorization": {"status": "permanent resident", "sponsorship_needed": "no"},
     }
 )

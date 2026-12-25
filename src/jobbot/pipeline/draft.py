@@ -128,7 +128,15 @@ async def judge(llm: LLM, material: Material, original: str, tailored: str, titl
     facts = material.profile.resume_facts
     skills = ", ".join(s for items in material.profile.skills_boundary.values() for s in items)
     me = material.profile.personal
-    contact = [me.full_name, me.location, me.email, me.phone, me.linkedin_url, me.github_url, me.website_url]
+    contact = [
+        me.full_name,
+        me.location,
+        me.email,
+        me.phone_display,
+        me.linkedin_url,
+        me.github_url,
+        me.website_url,
+    ]
     prompt = prompts.load("judge").render(
         header=" | ".join(part for part in contact if part),
         skills=skills or "N/A",
@@ -164,7 +172,7 @@ async def tailor_resume(
             result.errors = [f"invalid output: {error}"]
             continue
         validation = validate_resume(data, material.profile, cfg.validation_mode, resume)
-        result.text = assemble_resume_text(data, material.profile)
+        result.text = assemble_resume_text(data, material.profile, job.title)
         result.warnings, result.errors = validation.warnings, validation.errors
         if not validation.passed:
             avoid.extend(validation.errors)
@@ -198,6 +206,7 @@ async def draft(
     render: PdfRenderer | None = None,
     limit: int | None = 15,
     only: Collection[int] | None = None,
+    paper: str = "A4",
 ) -> DraftReport:
     """Tailor a CV for each scored job, write cv.txt / cv.pdf / tailor.json under output/<job id>/,
     and move the application to drafted."""
@@ -231,7 +240,7 @@ async def draft(
             report.errors.append(f"{job.company} — {job.title}: {why}")
             progress.item("draft", "error", why, application_id=app.id, label=label)
             continue
-        await _save(conn, app.id, output / str(job.id), master, tailored, to_pdf)
+        await _save(conn, app.id, output / str(job.id), master, tailored, to_pdf, paper)
         try:
             note = f"{master}: {tailored.status}"
             repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM, note=note)
@@ -249,7 +258,13 @@ async def draft(
 
 
 async def _save(
-    conn: sqlite3.Connection, app_id: int, folder: Path, master: str, tailored: Tailored, to_pdf: PdfRenderer
+    conn: sqlite3.Connection,
+    app_id: int,
+    folder: Path,
+    master: str,
+    tailored: Tailored,
+    to_pdf: PdfRenderer,
+    paper: str = "A4",
 ) -> None:
     """Write cv.txt, tailor.json and cv.pdf, and put the CV and its flags on the application."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -263,7 +278,7 @@ async def _save(
         "judge": tailored.judge,
     }
     (folder / "tailor.json").write_text(json.dumps(report_data, indent=2), encoding="utf-8")
-    cv_pdf = await to_pdf(build_resume_html(parse_resume(tailored.text)), folder / "cv.pdf")
+    cv_pdf = await to_pdf(build_resume_html(parse_resume(tailored.text), paper), folder / "cv.pdf")
     repo.update_application(conn, app_id, cv_path=cv_pdf, risk_flags=tailored.risk_flags)
 
 
@@ -284,7 +299,7 @@ def editable(conn: sqlite3.Connection, app_id: int, *, redraft: bool = False) ->
 
 
 async def edit_cv(
-    conn: sqlite3.Connection, app_id: int, text: str, *, render: PdfRenderer | None = None
+    conn: sqlite3.Connection, app_id: int, text: str, *, render: PdfRenderer | None = None, paper: str = "A4"
 ) -> None:
     """Save the person's own version of the CV text and print it again. No model call: the checks are not
     run again, so a CV that had flags says it was edited after them."""
@@ -293,7 +308,7 @@ async def edit_cv(
     if not text:
         raise NotEditable("the CV is empty")
     (folder / "cv.txt").write_text(text, encoding="utf-8")
-    cv_pdf = await (render or render_pdf)(build_resume_html(parse_resume(text)), folder / "cv.pdf")
+    cv_pdf = await (render or render_pdf)(build_resume_html(parse_resume(text), paper), folder / "cv.pdf")
     flags = app.risk_flags
     if flags and EDITED not in flags:
         flags = [*flags, EDITED]
@@ -319,6 +334,7 @@ async def redraft(
     requests: str,
     *,
     render: PdfRenderer | None = None,
+    paper: str = "A4",
 ) -> Tailored:
     """Tailor the CV again, from `master` (default: the one it came from) and with the person's requests.
 
@@ -333,7 +349,7 @@ async def redraft(
     tailored = await tailor_resume(llm, material, master, job, cfg, requests)
     if not tailored.text:
         raise NotEditable(f"no usable CV after {tailored.attempts} attempts: {'; '.join(tailored.errors)}")
-    await _save(conn, app_id, folder, master, tailored, render or render_pdf)
+    await _save(conn, app_id, folder, master, tailored, render or render_pdf, paper)
     note = f"redrafted from {master}: {tailored.status}" + (
         f"; asked: {requests.strip()}" if requests.strip() else ""
     )

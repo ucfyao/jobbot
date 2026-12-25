@@ -82,11 +82,11 @@ def store(
 
 async def discover(conn: sqlite3.Connection, sources: list[Source], search: SearchSettings) -> DiscoverReport:
     report = DiscoverReport()
-    progress.expect("discover", len(sources) * len(search.active))
+    progress.expect("discover", len(sources) * len(search.searches()))
     for source in sources:
         source_report = SourceReport(source.name)
         report.sources.append(source_report)
-        for query in search.active:
+        for query in search.searches():
             found_before, new_before = source_report.found, source_report.new
             try:
                 found = await source.search(query, limit=search.max_per_query)

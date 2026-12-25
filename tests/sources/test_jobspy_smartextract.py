@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 import sqlite3
 from pathlib import Path
@@ -10,14 +11,16 @@ import pytest
 from jobbot.domain.models import Platform
 from jobbot.llm.cache import Cache
 from jobbot.llm.client import LLM
-from jobbot.settings import CareerPage, SearchQuery, Settings
+from jobbot.settings import CareerPage, Search, Settings
 from jobbot.sources.base import SourceError
 from jobbot.sources.jobspy import JobSpySource, row_to_job
 from jobbot.sources.smartextract import SmartExtractSource, clean_html, json_ld_jobs
 from tests.fakes import FakeProvider
 from tests.sources.conftest import fixture
 
-QUERY = SearchQuery(keywords="software engineer", location="Sydney, New South Wales, Australia")
+QUERY = Search(
+    keywords="software engineer", location="Sydney, New South Wales, Australia", country="Australia"
+)
 
 
 def test_jobspy_rows() -> None:
@@ -68,6 +71,15 @@ async def test_jobspy_errors_become_source_errors() -> None:
 
     with pytest.raises(SourceError, match="403"):
         await JobSpySource(scrape=scrape).search(QUERY, limit=5)
+
+
+async def test_jobspy_skips_a_country_without_indeed() -> None:
+    def scrape(**kwargs: object) -> list[dict]:
+        raise AssertionError("not called")
+
+    source = JobSpySource(scrape=scrape)
+    assert await source.search(Search("nurse", "Narnia", "Narnia"), limit=5) == []
+    assert source.warnings == ["'nurse': Indeed has no site for Narnia"]
 
 
 PAGE = CareerPage(name="Acme", url="https://acme.example/careers")
@@ -127,7 +139,7 @@ async def test_model_reads_pages_without_json_ld(conn: sqlite3.Connection, tmp_p
     jobs = await source.search(QUERY, limit=10)
     assert [job.url for job in jobs] == ["https://acme.example/j/1"]  # titles holding "software engineer"
     assert jobs[0].extra["via"] == "smartextract@1"
-    managers = await source.search(QUERY.model_copy(update={"keywords": "manager"}), limit=10)
+    managers = await source.search(dataclasses.replace(QUERY, keywords="manager"), limit=10)
     assert [job.title for job in managers] == ["Office Manager"]
     assert len(renders) == 1 and len(claude.calls) == 1  # one render and one call per page per run
     assert "Acme" in claude.calls[0].prompt

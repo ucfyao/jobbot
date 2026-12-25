@@ -241,7 +241,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise HTTPException(422, "the CV is empty")
         with db() as conn:
             try:
-                await edit_cv(conn, application_id, body.text)
+                await edit_cv(conn, application_id, body.text, paper=settings.paper)
             except KeyError as error:
                 raise HTTPException(404, f"no application {application_id}") from error
             except NotEditable as error:
@@ -259,7 +259,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise HTTPException(422, "the cover letter is empty")
         with db() as conn:
             try:
-                await edit_cover(conn, application_id, body.text)
+                await edit_cover(conn, application_id, body.text, paper=settings.paper)
             except KeyError as error:
                 raise HTTPException(404, f"no application {application_id}") from error
             except NotEditable as error:
@@ -281,7 +281,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             except NotEditable as error:
                 raise HTTPException(409, str(error)) from error
             row = conn.execute(f"{_LIST_SQL} WHERE a.id = ?", (application_id,)).fetchone()
-        _ready(config)
+        _ready(config, ["draft"])
         try:
             material = load_material()
         except ConfigError as error:
@@ -304,6 +304,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                     application_id,
                     body.master,
                     body.requests,
+                    paper=settings.paper,
                 )
             finally:
                 conn.close()
@@ -403,13 +404,13 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         if done and target == Status.READY and settings.draft.cover_on_ready:
             tasks.follow(
                 "cover letters",
-                lambda: _stages_work(settings, ["cover"]),
+                lambda: _stages_work(settings, ["cover"], config_dir=folder),
                 lambda: _waits(repo.Stage.COVER),
             )
         if done and target == Status.SCORED:
             tasks.follow(
                 f"CV for {_names(done)}",
-                lambda: _stages_work(settings, ["draft"], only=done),
+                lambda: _stages_work(settings, ["draft"], only=done, config_dir=folder),
                 lambda: _waits(repo.Stage.DRAFT, done),
             )
         return moved
@@ -555,11 +556,11 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             with db() as conn:
                 if not any(repo.pending(conn, repo.Stage(name), only=ids) for name in names):
                     raise HTTPException(409, "it does not wait for this step, or its posting is closed")
-        _ready(config)
+        _ready(config, names)
         dry = body.dry_run and "apply" in names
         applying = names == ["apply"]
         label = ("" if applying else "run ") + " ".join(names) + (" (dry run)" if dry else "")
-        work = _stages_work(settings, names, brief=True, only=ids, dry_run=body.dry_run)
+        work = _stages_work(settings, names, brief=True, only=ids, dry_run=body.dry_run, config_dir=folder)
         return _start(tasks, "apply" if applying else "run", label, work)
 
     @api.post("/api/task/stop")
@@ -909,8 +910,18 @@ def _config_view(config: ConfigDir) -> ConfigView:
         employers=values("employers.yaml"),
         sites=values("sites.yaml"),
         profile=values("profile.yaml"),
+        answers=values("answers.yaml"),
+        indeed_available=_indeed_available(values("settings.yaml")),
         problems=[*review.errors, *review.warnings],
     )
+
+
+def _indeed_available(settings: dict | None) -> bool | None:
+    """Whether Indeed has a site in the country searched, or None before a country is set."""
+    from jobbot.sources.jobspy import indeed_country
+
+    country = ((settings or {}).get("search") or {}).get("where", {}).get("country", "").strip()
+    return indeed_country(country) is not None if country else None
 
 
 def _saved(config: ConfigDir, name: str) -> ConfigSaved:
@@ -926,13 +937,16 @@ def _saved(config: ConfigDir, name: str) -> ConfigSaved:
     return ConfigSaved(name=name, warnings=warnings)
 
 
-def _ready(config: ConfigDir) -> None:
-    """Refuse to start a run or an apply on config that would make it fail half way."""
-    errors = config.review().errors
-    if errors:
+def _ready(config: ConfigDir, stages: list[str]) -> None:
+    """Refuse to start stages on config that would make them fail half way, or before the facts they need
+    are filled in."""
+    from jobbot.facts.readiness import blockers
+
+    found = blockers(stages, config.folder)
+    if found:
         detail = {
-            "message": "Fix the config first: " + "; ".join(errors),
-            "errors": [{"loc": "", "message": e, "line": None} for e in errors],
+            "message": found.message(),
+            "errors": [{"loc": "", "message": line, "line": None} for line in found.lines()],
         }
         raise HTTPException(422, detail)
 
@@ -955,10 +969,19 @@ def _stages_work(  # noqa: ANN202
     brief: bool = False,
     only: list[int] | None = None,
     dry_run: bool = True,
+    config_dir: Path | None = None,
 ):
     async def work(task: Task) -> None:
+        from jobbot.facts.readiness import blockers
         from jobbot.pipeline.runner import brief_after, build_stages, run
 
+        # The stages a review starts (cover, draft) come here without the checks of _ready.
+        found = blockers(names, config_dir)
+        if found:
+            for line in found.lines():
+                task.say(line, "error")
+            task.say(f"not started: {found.message()}", "error")
+            return
         settings.data.ensure()
         conn = connect(settings.data.db, migrate=False)
         try:

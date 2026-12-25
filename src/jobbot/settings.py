@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -11,13 +12,47 @@ from pydantic import BaseModel, Field, NonNegativeInt, ValidationError, model_va
 from jobbot import paths
 
 ProviderName = Literal["claude", "codex"]
+Paper = Literal["auto", "A4", "Letter"]
+LETTER_COUNTRIES = {"united states", "united states of america", "usa", "us", "canada"}
+
+
+class Where(BaseModel):
+    """A place to look for work. Empty parts are left out."""
+
+    country: str = ""  # English name: "Australia", "United States", "Germany"
+    region: str = ""  # state / province / county
+    city: str = ""
+
+    def parts(self) -> list[str]:
+        return [part.strip() for part in (self.city, self.region, self.country) if part.strip()]
+
+    def text(self) -> str:
+        return ", ".join(self.parts())
+
+
+class WhereOverride(BaseModel):
+    """The parts of search.where one search replaces. A part left unset is not written to the file."""
+
+    country: str | None = None
+    region: str | None = None
+    city: str | None = None
 
 
 class SearchQuery(BaseModel):
     keywords: str
-    location: str = "Sydney, New South Wales, Australia"
+    where: WhereOverride | None = None  # this search only: its non-empty parts replace those of search.where
     remote_ok: bool = True
     enabled: bool = True  # off: kept, but not searched
+
+
+@dataclass(frozen=True)
+class Search:
+    """One search as the sources make it: the keywords, the place as one line, and its country."""
+
+    keywords: str
+    location: str = ""
+    country: str = ""
+    remote_ok: bool = True
 
 
 class LocationFilters(BaseModel):
@@ -29,6 +64,7 @@ class LocationFilters(BaseModel):
 
 
 class SearchSettings(BaseModel):
+    where: Where = Field(default_factory=Where)
     queries: list[SearchQuery] = Field(default_factory=list)
     max_age_days: int = 7
     max_per_query: int = 50
@@ -43,13 +79,28 @@ class SearchSettings(BaseModel):
         """The searches a run makes."""
         return [query for query in self.queries if query.enabled]
 
+    def place(self, query: SearchQuery) -> Where:
+        """Where `query` searches: search.where, with the parts the query names itself."""
+        if query.where is None:
+            return self.where
+        own = {key: value for key, value in query.where.model_dump().items() if value and value.strip()}
+        return self.where.model_copy(update=own)
+
+    def searches(self) -> list[Search]:
+        """The active searches as the sources make them."""
+        out = []
+        for query in self.active:
+            place = self.place(query)
+            out.append(Search(query.keywords, place.text(), place.country.strip(), query.remote_ok))
+        return out
+
     def location_filter(self) -> LocationFilters:
-        """The filter in effect. With no accept patterns set, the places the searches name are accepted
-        ("Sydney, New South Wales, Australia" gives each part), so a location is written only once."""
+        """The filter in effect. With no accept patterns set, every part of the places searched is accepted
+        ("Leeds", "England", "United Kingdom"), so a place is written only once."""
         if self.location.accept_patterns:
             return self.location
-        places = [part.strip() for query in self.active for part in query.location.split(",")]
-        accept = list(dict.fromkeys(place for place in places if place))
+        parts = [part for query in self.active for part in self.place(query).parts()]
+        accept = list(dict.fromkeys(parts))
         return LocationFilters(accept_patterns=accept, reject_patterns=self.location.reject_patterns)
 
 
@@ -81,6 +132,7 @@ class DraftSettings(BaseModel):
     validation_mode: Literal["strict", "normal", "lenient"] = "normal"
     max_retries: int = Field(default=3, ge=0, le=5)
     cover_on_ready: bool = True  # marking a CV ready writes its cover letter at once
+    paper: Paper = "auto"  # auto: Letter in the United States and Canada, A4 elsewhere
 
 
 class StageModel(BaseModel):
@@ -165,6 +217,13 @@ class Settings(BaseModel):
     @property
     def data(self) -> paths.DataPaths:
         return paths.DataPaths(self.data_dir.expanduser())
+
+    @property
+    def paper(self) -> Literal["A4", "Letter"]:
+        """The paper CVs and letters are printed on."""
+        if self.draft.paper != "auto":
+            return self.draft.paper
+        return "Letter" if self.search.where.country.strip().lower() in LETTER_COUNTRIES else "A4"
 
 
 class ConfigError(RuntimeError):

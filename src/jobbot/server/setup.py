@@ -4,57 +4,59 @@ from __future__ import annotations
 
 import sqlite3
 import sys
+from dataclasses import asdict
 from datetime import UTC, datetime
 
-from jobbot import paths, schedule
+from pydantic import ValidationError
+
+from jobbot import schedule
+from jobbot.apply.answers import AnswerBook
 from jobbot.browser.login import session_info
 from jobbot.browser.session import state_file
-from jobbot.facts.profile import load_masters
+from jobbot.facts.readiness import CHECKED_STAGES, STAGE_NEEDS, Missing, missing
 from jobbot.server.config import ConfigDir
-from jobbot.server.contracts import SetupItem, SetupView
-from jobbot.settings import Settings
+from jobbot.server.contracts import MissingItem, SetupItem, SetupView
+from jobbot.settings import ConfigError, Settings
 
-EXAMPLE_NAME = "Alex Example"  # the name in profile.example.yaml and the example master
+PROFILE_FACTS = ("name", "email", "phone", "location", "work_rights", "sponsorship", "skills")
 
 
-def _example(config: ConfigDir, name: str) -> str:
-    """An example file as `jobbot init` copies it (next to the config, or in the repository)."""
-    for folder in (config.folder, paths.PROJECT_ROOT / "config"):
-        if (folder / name).is_file():
-            return (folder / name).read_text(encoding="utf-8")
-    return ""
+def _labels(left: list[Missing], *keys: str) -> str:
+    """The labels of the missing facts among `keys`, in the order of `keys`."""
+    return ", ".join(item.label for key in keys for item in left if item.key == key)
+
+
+def _has_answers(config: ConfigDir) -> bool | None:
+    """Whether any fixed answer is set; None when answers.yaml does not load."""
+    try:
+        return bool(AnswerBook.load(config.folder / "answers.yaml").rules)
+    except (ConfigError, ValidationError):
+        return None
 
 
 def setup_view(settings: Settings, config: ConfigDir, conn: sqlite3.Connection) -> SetupView:
     review = config.review()
+    left = missing(CHECKED_STAGES, config.folder)
     items: list[SetupItem] = []
 
-    profile = config.read("profile.yaml")
-    if not profile.strip():
-        items.append(SetupItem(id="profile", done=False, detail="profile.yaml is missing"))
-    elif any(error.startswith("profile.yaml") for error in review.errors):
+    if any(error.startswith("profile.yaml") for error in review.errors):
         items.append(SetupItem(id="profile", done=False, detail="profile.yaml has errors (see above)"))
-    elif profile == _example(config, "profile.example.yaml") or EXAMPLE_NAME in profile:
-        items.append(SetupItem(id="profile", done=False, detail="still the example profile"))
     else:
-        items.append(SetupItem(id="profile", done=True))
+        gap = _labels(left, *PROFILE_FACTS)
+        items.append(SetupItem(id="profile", done=not gap, detail=f"missing: {gap}" if gap else ""))
 
-    masters = load_masters(config.folder / "masters")
-    examples = load_masters(config.folder / "masters.example") or load_masters(
-        paths.PROJECT_ROOT / "config" / "masters.example"
-    )
-    if not masters:
+    if _labels(left, "masters"):
         items.append(SetupItem(id="masters", done=False, detail="no master CV yet"))
-    elif any(text in examples.values() or EXAMPLE_NAME in text for text in masters.values()):
-        items.append(SetupItem(id="masters", done=False, detail="an example master CV is still there"))
     elif review.warnings:
         items.append(SetupItem(id="masters", done=False, detail="; ".join(review.warnings)))
     else:
         items.append(SetupItem(id="masters", done=True))
 
-    searching = bool(settings.search.active)
-    none = "every search is off" if settings.search.queries else "no search terms"
-    items.append(SetupItem(id="searches", done=searching, detail="" if searching else none))
+    wrote = not _labels(left, "preferences")
+    items.append(SetupItem(id="preferences", done=wrote, detail="" if wrote else "nothing written yet"))
+
+    gap = _labels(left, "searches", "country")
+    items.append(SetupItem(id="searches", done=not gap, detail=f"missing: {gap}" if gap else ""))
 
     jobs = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
     items.append(SetupItem(id="first_run", done=jobs > 0, detail="" if jobs else "no jobs found yet"))
@@ -73,4 +75,16 @@ def setup_view(settings: Settings, config: ConfigDir, conn: sqlite3.Connection) 
 
     on = sys.platform == "darwin" and schedule.installed() is not None
     items.append(SetupItem(id="schedule", done=on, optional=True, detail="" if on else "off"))
-    return SetupView(errors=review.errors, items=items)
+
+    answered = _has_answers(config)
+    answers_detail = "answers.yaml has errors (see above)" if answered is None else "none set: forms ask you"
+    items.append(
+        SetupItem(id="answers", done=bool(answered), optional=True, detail="" if answered else answers_detail)
+    )
+
+    return SetupView(
+        errors=review.errors,
+        items=items,
+        missing=[MissingItem(**asdict(item)) for item in left],
+        stage_needs={stage: list(keys) for stage, keys in STAGE_NEEDS.items()},
+    )
