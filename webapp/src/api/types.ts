@@ -390,6 +390,8 @@ export interface ConfigView {
   employers: EmployersValues | null
   sites: SitesValues | null
   profile: ProfileValues | null
+  answers: AnswersValues | null
+  indeed_available: boolean | null // null: no country set yet
   problems: string[]
 }
 
@@ -410,7 +412,18 @@ export interface FieldProblem {
   line: number | null
 }
 
-export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml' | 'profile.yaml'
+export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml' | 'profile.yaml' | 'answers.yaml'
+
+export interface AnswerRule {
+  match: string[]
+  answer: string // empty: off, the form asks the person
+  sensitive: boolean
+}
+
+export interface AnswersValues {
+  answers: AnswerRule[]
+  account_password: string
+}
 
 // ── Adding a job, sign-ins, schedule ─────────────────────────────────────────
 
@@ -486,6 +499,7 @@ export interface SetupView {
   errors: string[]
   items: SetupItem[]
   missing: MissingItem[]
+  stage_needs: Record<string, string[]> // step -> the facts it needs (MissingItem keys)
 }
 
 // ── Gmail tracking (mail/) ───────────────────────────────────────────────────

@@ -4,7 +4,7 @@ import { ApiError, getConfig, saveConfigValues } from '@/api/client'
 import type { ConfigView, FieldProblem, FormFile } from '@/api/types'
 import { errorText } from '@/lib/format'
 
-const PART = { 'settings.yaml': 'settings', 'employers.yaml': 'employers', 'sites.yaml': 'sites', 'profile.yaml': 'profile' } as const
+const PART = { 'settings.yaml': 'settings', 'employers.yaml': 'employers', 'sites.yaml': 'sites', 'profile.yaml': 'profile', 'answers.yaml': 'answers' } as const
 
 /** `data` with the value at a dotted path replaced; what is not on the path is kept as it is. */
 function withValue(data: unknown, path: string[], value: unknown): unknown {
@@ -18,7 +18,7 @@ function withValue(data: unknown, path: string[], value: unknown): unknown {
  * The config behind the Run dialog, read again each time it opens. Every change is saved at once, alone,
  * and shown straight away; one the server refuses goes back to what it was, with the reason under its field.
  */
-export function useRunConfig(open: boolean) {
+export function useRunConfig(open: boolean, onSaved?: () => void) {
   const [view, setView] = useState<ConfigView | null>(null)
   const [problems, setProblems] = useState<FieldProblem[]>([])
   const queue = useRef<Promise<boolean>>(Promise.resolve(true)) // saves go one after another
@@ -44,6 +44,7 @@ export function useRunConfig(open: boolean) {
       try {
         await saveConfigValues(file, { [path]: toFile })
         toast.success('Saved', { id: 'run-config', duration: 1500 })
+        onSaved?.()
         return true
       } catch (error) {
         if (error instanceof ApiError && error.problems.length > 0) setProblems(error.problems)
