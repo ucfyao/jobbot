@@ -7,7 +7,7 @@ import { show, showIn } from '@/lib/show'
 import { useUnsaved } from '@/lib/unsaved'
 import { FileSection } from './as-text'
 import { YourCv } from './cv-list'
-import { ANSWER_TO, FixedAnswers, PASSWORD } from './fixed-answers'
+import { AddAnswer, ANSWER_TO, FixedAnswers, PASSWORD } from './fixed-answers'
 import { DETAILS, firstEmpty, FROM_CV, type Contact, YourDetails } from './your-details'
 
 // Where each fact a run needs (facts/readiness.py) is filled in on this page.
@@ -33,6 +33,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
   const cvs = view.files.filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name)
   const [read, setRead] = useState<Contact | null>(null) // a CV just read, until the form below has taken its details
   useUnsaved(FROM_CV, read !== null)
+  const [answer, setAnswer] = useState<number | 'new' | null>(null) // the one in its dialog
   const empty = useRef<string | undefined>(undefined) // where to start in the details
   empty.current = profile ? firstEmpty(profile) : undefined
 
@@ -59,8 +60,8 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
         {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} />}
       </FileSection>
 
-      <FileSection title="Answers for forms" help="What jobbot answers when a form asks. The first answer that fits the question is used, top to bottom; a question with no answer here is asked of you." inside={(name) => name === 'an answer' || name.startsWith(ANSWER_TO) || name === PASSWORD} {...block('answers.yaml')}>
-        {answers && <FixedAnswers config={config} answers={answers} />}
+      <FileSection title="Answers for forms" help="What jobbot answers when a form asks. The first answer that fits the question is used, top to bottom; a question with no answer here is asked of you." inside={(name) => name === 'an answer' || name.startsWith(ANSWER_TO) || name === PASSWORD} action={<AddAnswer onClick={() => setAnswer('new')} />} {...block('answers.yaml')}>
+        {answers && <FixedAnswers config={config} answers={answers} open={answer} onOpen={setAnswer} />}
       </FileSection>
     </div>
   )
