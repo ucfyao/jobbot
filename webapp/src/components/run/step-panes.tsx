@@ -1,4 +1,4 @@
-import { PencilIcon } from 'lucide-react'
+import { MailSearchIcon, PencilIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { draftText } from '@/api/client'
@@ -184,12 +184,10 @@ interface TrackProps extends Props, SetupProps {
 export function TrackPane({ config, settings: { track }, setup, onSetup, onCheck }: TrackProps) {
   return (
     <div>
+      <Button className="mb-3 w-full" disabled={!onCheck} onClick={onCheck}>
+        <MailSearchIcon /> Check now
+      </Button>
       <Elsewhere title="Gmail" item={setup.find((i) => i.id === 'gmail')} done="Connected: replies are read" todo="Connect" onSetup={onSetup} />
-      <Row title="Check for replies">
-        <Button variant="outline" className="w-full" disabled={!onCheck} onClick={onCheck}>
-          Check now
-        </Button>
-      </Row>
       <NumberRow config={config} path="track.follow_up_days" value={track.follow_up_days} title="Remind me to follow up after" options={[7, 10, 14, 21]} min={1} max={180} text={days} />
       <NumberRow config={config} path="track.ghost_days" value={track.ghost_days} title="Mark as no reply after" options={[14, 21, 30, 45]} min={1} max={365} text={days} />
     </div>

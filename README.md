@@ -350,9 +350,8 @@ After upgrading jobbot, run `jobbot schedule install` again so the launch agent 
 ## Running
 
 **Run** opens a dialog and starts nothing by itself. Tick the steps this run should do, from Find jobs to
-Apply; the button at the bottom runs them in order. The settings of each step are beside it and are saved as
-you change them. *Check replies*, under *Daily run*, is not one of them: the daily run does it, or **Check now**
-there.
+Check replies; the button at the bottom runs them in order. The settings of each step are beside it and
+are saved as you change them. **Check now**, in Check replies, checks for them at once, without the other steps.
 
 - **Hands off:** tick everything and turn on *Skip my review for high scores* (Tailor CV). Good new CVs are
   approved, and *Apply* fills their forms. Each one still waits for your click before it is sent, unless you

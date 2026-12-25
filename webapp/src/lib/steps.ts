@@ -8,7 +8,7 @@ export interface Step {
   stages: string[] // the pipeline stages asked for; the server adds what they need (pipeline/runner.py complete)
 }
 
-/** What jobbot does, in order. */
+/** What a run can do, in the order it does it. */
 export const STEPS: Step[] = [
   { id: 'find', title: 'Find jobs', stages: ['discover', 'enrich'] },
   { id: 'score', title: 'Score', stages: ['score'] },
@@ -17,20 +17,17 @@ export const STEPS: Step[] = [
   { id: 'track', title: 'Check replies', stages: ['track'] },
 ]
 
-/** The steps to tick in the Run dialog. Replies are checked by the daily run, or with a button of their own. */
-export const RUN_STEPS = STEPS.filter((step) => step.id !== 'track')
-
 /** What the Run dialog remembers in this browser. The daily run has steps of its own. */
 export interface RunChoice {
   steps: StepId[]
   dryRun: boolean
 }
-export const DEFAULT_CHOICE: RunChoice = { steps: ['find', 'score', 'draft'], dryRun: false }
+export const DEFAULT_CHOICE: RunChoice = { steps: ['find', 'score', 'draft', 'track'], dryRun: false }
 
 /** The stored choice, without steps there no longer are. */
 export function choiceOf(stored: Partial<RunChoice>): RunChoice {
   const choice = { ...DEFAULT_CHOICE, ...stored }
-  return { ...choice, steps: RUN_STEPS.map((step) => step.id).filter((id) => choice.steps.includes(id)) }
+  return { ...choice, steps: STEPS.map((step) => step.id).filter((id) => choice.steps.includes(id)) }
 }
 
 const WAITS: Partial<Record<StepId, [stages: string[], text: string]>> = {
