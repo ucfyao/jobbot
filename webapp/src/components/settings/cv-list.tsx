@@ -1,15 +1,16 @@
-import { EllipsisIcon, Loader2Icon, UploadIcon } from 'lucide-react'
+import { FileUpIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { deleteMaster, getConfigFile, importCv, saveConfigFile } from '@/api/client'
 import type { CvImported, SearchQuery } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { savedToast } from '@/hooks/useConfig'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
 import { useUnsaved } from '@/lib/unsaved'
+import { cn } from '@/lib/utils'
 import { Help, Section } from './form-kit'
 
 const titleOf = (file: string) => file.slice('masters/'.length, -'.md'.length)
@@ -111,29 +112,11 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
                 <span className="shrink-0 text-sm font-medium">{titleOf(file)}</span>
                 <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
                 {reading === file && <Loader2Icon className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />}
-                <Button variant="ghost" size="sm" aria-label={`Edit ${titleOf(file)}`} disabled={busy || editing !== null} onClick={() => setEditing(file)}>
-                  Edit
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon-sm" className="pointer-coarse:size-11" aria-label={`More for ${titleOf(file)}`} disabled={busy || editing === file}>
-                      <EllipsisIcon />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-44">
-                    <DropdownMenuItem className="pointer-coarse:min-h-11" onSelect={() => pick(file)}>
-                      Replace with a PDF…
-                    </DropdownMenuItem>
-                    {files.length > 1 && (
-                      <>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem className="pointer-coarse:min-h-11" variant="destructive" onSelect={() => void remove(file)}>
-                          Delete…
-                        </DropdownMenuItem>
-                      </>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                <div className="flex shrink-0 items-center">
+                  <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy || editing !== null} onClick={() => setEditing(file)} />
+                  <IconAction label="Replace with a PDF" of={titleOf(file)} icon={<FileUpIcon />} disabled={busy || editing === file} onClick={() => pick(file)} />
+                  {files.length > 1 && <IconAction label="Delete" of={titleOf(file)} icon={<Trash2Icon />} danger disabled={busy || editing === file} onClick={() => void remove(file)} />}
+                </div>
               </div>
               {editing === file && <EditCv file={file} onClose={() => setEditing(null)} onSaved={onSaved} />}
             </li>
@@ -178,6 +161,28 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
         </p>
       )}
     </Section>
+  )
+}
+
+interface IconActionProps {
+  label: string // shown on hover and focus
+  of: string // which CV, for a screen reader
+  icon: React.ReactNode
+  danger?: boolean
+  disabled: boolean
+  onClick: () => void
+}
+
+function IconAction({ label, of, icon, danger, disabled, onClick }: IconActionProps) {
+  return (
+    <Tooltip disableHoverableContent>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label={`${label}: ${of}`} className={cn('text-muted-foreground pointer-coarse:size-11', danger && 'hover:bg-destructive/10 hover:text-destructive')} disabled={disabled} onClick={onClick}>
+          {icon}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
