@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { COUNTRY_LIST, CountryList } from '@/lib/countries'
 import { ANSWER_KEYS, FixedAnswers, answerProblems } from './fixed-answers'
 import { LongInput, Problems, SaveBar, Section, TagInput, useConfigForm } from './form-kit'
 
@@ -19,11 +20,12 @@ interface Contact {
   autoComplete?: string
   looksRight?: RegExp // what a filled-in value should look like; `hint` says so when it does not
   hint?: string
+  required?: string // the steps that use it: set, it must be filled in before they run
 }
 
 const CONTACT: Contact[] = [
-  { key: 'first_name', label: 'First name', autoComplete: 'given-name' },
-  { key: 'last_name', label: 'Last name', autoComplete: 'family-name' },
+  { key: 'first_name', label: 'First name', autoComplete: 'given-name', required: 'CVs, cover letters, scoring and applying' },
+  { key: 'last_name', label: 'Last name', autoComplete: 'family-name', required: 'CVs, cover letters, scoring and applying' },
   {
     key: 'email',
     label: 'Email',
@@ -32,6 +34,7 @@ const CONTACT: Contact[] = [
     autoComplete: 'email',
     looksRight: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
     hint: 'This does not look like an email address.',
+    required: 'CVs and applying',
   },
   {
     key: 'phone_country_code',
@@ -41,9 +44,10 @@ const CONTACT: Contact[] = [
     autoComplete: 'tel-country-code',
     looksRight: /^\+\d{1,3}$/,
     hint: 'A + and 1 to 3 digits, such as +44.',
+    required: 'applying',
   },
-  { key: 'phone', label: 'Phone number', placeholder: 'without the country code', type: 'tel', autoComplete: 'tel-national' },
-  { key: 'location', label: 'Location', placeholder: 'Where you live' },
+  { key: 'phone', label: 'Phone number', placeholder: 'without the country code', type: 'tel', autoComplete: 'tel-national', required: 'applying' },
+  { key: 'location', label: 'Location', placeholder: 'Where you live', required: 'CVs, scoring and applying' },
   {
     key: 'linkedin_url',
     label: 'LinkedIn',
@@ -164,13 +168,40 @@ export function ProfileSettings({ values, answers, onSaved, onOpenFile }: Props)
             <ContactField key={contact.key} form={form} contact={contact} />
           ))}
         </FieldGroup>
+        <details className="rounded-lg border p-4" open={Object.values(d.personal.address).some((v) => v.trim()) || undefined}>
+          <summary className="cursor-pointer text-sm font-medium">Address (optional)</summary>
+          <p className="mt-1 text-sm text-muted-foreground">Some application forms ask for it (Workday, Breezy). Left empty, those fields are handed to you.</p>
+          <FieldGroup className="mt-3 grid gap-4 sm:grid-cols-2">
+            {(
+              [
+                ['street', 'Street', 'street-address'],
+                ['city', 'City', 'address-level2'],
+                ['region', 'State / region', 'address-level1'],
+                ['postal_code', 'Postal code', 'postal-code'],
+                ['country', 'Country', 'country-name'],
+              ] as const
+            ).map(([part, label, auto]) => (
+              <Field key={part} className={part === 'street' ? 'sm:col-span-2' : undefined}>
+                <FieldLabel htmlFor={`p-address-${part}`}>{label}</FieldLabel>
+                <Input
+                  id={`p-address-${part}`}
+                  autoComplete={auto}
+                  list={part === 'country' ? COUNTRY_LIST : undefined}
+                  value={d.personal.address[part]}
+                  onChange={(e) => form.set('personal', { ...d.personal, address: { ...d.personal.address, [part]: e.target.value } })}
+                />
+              </Field>
+            ))}
+          </FieldGroup>
+        </details>
+        <CountryList />
       </Section>
 
-      <Section title="Work rights and availability" description="Scoring checks these against what a posting asks for.">
+      <Section title="Work rights and availability" description="Scoring checks these against what a posting asks for. Work rights and the sponsorship answer are required before applying.">
         <FieldGroup className="grid gap-4 sm:grid-cols-2">
           <Field className="sm:col-span-2">
             <FieldLabel htmlFor="p-status">Work rights</FieldLabel>
-            <LongInput id="p-status" aria-describedby="p-status-about" placeholder="e.g. Australian citizen" {...factField(form, 'work_authorization', 'status')} />
+            <LongInput id="p-status" aria-describedby="p-status-about" placeholder="e.g. citizen, permanent resident, or a visa and its end date" {...factField(form, 'work_authorization', 'status')} />
             <FieldDescription id="p-status-about">For a visa: its name, subclass and expiry date, all here.</FieldDescription>
           </Field>
           <Sponsorship form={form} />
@@ -182,7 +213,7 @@ export function ProfileSettings({ values, answers, onSaved, onOpenFile }: Props)
             <FieldLabel htmlFor="p-education">Education</FieldLabel>
             <LongInput
               id="p-education"
-              placeholder="e.g. Master of Information Technology"
+              placeholder="e.g. Bachelor's degree in your field"
               value={d.education_level}
               onChange={(value) => form.set('education_level', value)}
             />
@@ -191,7 +222,7 @@ export function ProfileSettings({ values, answers, onSaved, onOpenFile }: Props)
         <OtherFacts form={form} />
       </Section>
 
-      <Section title="Your skills" description="The skills you really have, grouped however you like. A tailored CV may add a tool the job asks for that you could pick up quickly; each one is flagged in review.">
+      <Section title="Your skills" description="Required before writing CVs. The skills you really have, grouped however you like. A tailored CV may add a tool the job asks for that you could pick up quickly; each one is flagged in review.">
         <Skills form={form} />
       </Section>
 
@@ -199,19 +230,19 @@ export function ProfileSettings({ values, answers, onSaved, onOpenFile }: Props)
         <FieldGroup className="grid gap-4 sm:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="p-companies">Companies</FieldLabel>
-            <TagInput id="p-companies" placeholder="e.g. Acme Pty Ltd" value={facts.preserved_companies} onChange={(v) => setFacts({ preserved_companies: v })} />
+            <TagInput id="p-companies" placeholder="A company in your master CVs" value={facts.preserved_companies} onChange={(v) => setFacts({ preserved_companies: v })} />
           </Field>
           <Field>
             <FieldLabel htmlFor="p-projects">Projects</FieldLabel>
-            <TagInput id="p-projects" placeholder="e.g. Demo Project" value={facts.preserved_projects} onChange={(v) => setFacts({ preserved_projects: v })} />
+            <TagInput id="p-projects" placeholder="A project in your master CVs" value={facts.preserved_projects} onChange={(v) => setFacts({ preserved_projects: v })} />
           </Field>
           <Field>
             <FieldLabel htmlFor="p-school">School</FieldLabel>
-            <Input id="p-school" placeholder="e.g. Example University" value={facts.preserved_school} onChange={(e) => setFacts({ preserved_school: e.target.value })} />
+            <Input id="p-school" placeholder="Your school or university" value={facts.preserved_school} onChange={(e) => setFacts({ preserved_school: e.target.value })} />
           </Field>
           <Field>
             <FieldLabel htmlFor="p-metrics">Numbers that never change</FieldLabel>
-            <TagInput id="p-metrics" placeholder="e.g. 4,000 customers" value={facts.real_metrics} onChange={(v) => setFacts({ real_metrics: v })} />
+            <TagInput id="p-metrics" placeholder="A number from your CV, e.g. 30%" value={facts.real_metrics} onChange={(v) => setFacts({ real_metrics: v })} />
           </Field>
         </FieldGroup>
       </Section>
@@ -231,23 +262,28 @@ export function ProfileSettings({ values, answers, onSaved, onOpenFile }: Props)
 type ProfileForm = ReturnType<typeof useConfigForm<Draft, (typeof KEYS)[number]>>
 
 /** One contact detail. Leaving the field checks what it looks like; that is a hint only, it can still be saved. */
-function ContactField({ form, contact: { key, label, looksRight, hint, ...input } }: { form: ProfileForm; contact: Contact }) {
+function ContactField({ form, contact: { key, label, looksRight, hint, required, ...input } }: { form: ProfileForm; contact: Contact }) {
   const [editing, setEditing] = useState(false)
   const value = form.draft?.personal[key] ?? ''
   const odd = !editing && looksRight !== undefined && value.trim() !== '' && !looksRight.test(value.trim())
   return (
     <Field>
-      <FieldLabel htmlFor={`p-${key}`}>{label}</FieldLabel>
+      <FieldLabel htmlFor={`p-${key}`}>
+        {label}
+        {required && <span className="text-xs font-normal text-muted-foreground"> required</span>}
+      </FieldLabel>
       <Input
         {...input}
         id={`p-${key}`}
-        aria-invalid={form.invalid(`personal.${key}`) || undefined}
+        aria-required={required ? true : undefined}
+        aria-invalid={form.invalid(`personal.${key}`) || (required && !value.trim()) || undefined}
         aria-describedby={odd ? `p-${key}-hint` : undefined}
         value={value}
         onFocus={() => setEditing(true)}
         onBlur={() => setEditing(false)}
         onChange={(e) => form.draft && form.set('personal', { ...form.draft.personal, [key]: e.target.value })}
       />
+      {required && !value.trim() && <p className="text-xs text-muted-foreground">Needed for {required}.</p>}
       {odd && (
         <p id={`p-${key}-hint`} className="text-sm text-amber-700 dark:text-amber-400">
           {hint}
@@ -314,12 +350,12 @@ function OtherFacts({ form }: { form: ProfileForm }) {
               <div className="grid gap-2 sm:grid-cols-[11rem_1fr_2.25rem] sm:items-start">
                 <Input
                   aria-label="Fact"
-                  placeholder="e.g. clearance"
+                  placeholder="e.g. driving licence"
                   aria-invalid={problem !== null || undefined}
                   value={row.name}
                   onChange={(e) => change(group, i, { name: e.target.value })}
                 />
-                <LongInput aria-label="Value" placeholder="e.g. Baseline" value={row.value} onChange={(value) => change(group, i, { value })} />
+                <LongInput aria-label="Value" placeholder="e.g. Full, clean" value={row.value} onChange={(value) => change(group, i, { value })} />
                 <Button variant="ghost" size="icon" aria-label={`Remove ${row.name || 'fact'}`} onClick={() => form.set(group, d[group].filter((_, j) => j !== i))}>
                   <Trash2Icon />
                 </Button>
@@ -363,7 +399,7 @@ function Skills({ form }: { form: ProfileForm }) {
                 onChange={(e) => change(i, { name: e.target.value })}
               />
               <TagInput
-                placeholder="e.g. Python, TypeScript"
+                placeholder="Skills, separated by commas"
                 invalid={form.invalid(`skills_boundary.${row.name}`)}
                 value={row.value}
                 onChange={(value) => change(i, { value })}

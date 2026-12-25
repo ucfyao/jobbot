@@ -100,8 +100,8 @@ export function FindPane({ config, settings, overview }: Props) {
         {lists('Leave out titles with', 'search.exclude_titles', search.exclude_titles, 'e.g. intern')}
         {lists('Leave out companies', 'search.exclude_companies', search.exclude_companies, 'e.g. Acme Recruitment')}
         {lists('Leave out descriptions with', 'search.exclude_description_terms', search.exclude_description_terms, 'e.g. security clearance')}
-        {lists('Places to keep', 'search.location.accept_patterns', search.location.accept_patterns, places.length ? `From your searches: ${places.join(', ')}` : 'e.g. Sydney')}
-        {lists('Places to drop', 'search.location.reject_patterns', search.location.reject_patterns, 'e.g. Melbourne')}
+        {lists('Places to keep', 'search.location.accept_patterns', search.location.accept_patterns, places.length ? `From your searches: ${places.join(', ')}` : 'e.g. a nearby town')}
+        {lists('Places to drop', 'search.location.reject_patterns', search.location.reject_patterns, 'e.g. a place too far to travel')}
         {sites && (
           <Row title="Blocked sites" wide errors={config.problemsAt('blocked')}>
             <TagInput aria-label="Blocked sites" placeholder="e.g. example-recruiter.com" value={sites.blocked.domains} onChange={(v) => config.save('sites.yaml', 'blocked.domains', v)} />
