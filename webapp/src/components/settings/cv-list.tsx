@@ -41,7 +41,7 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
   function usedFor(name: string): string {
     const searches = queries.filter((q) => q.enabled && (names.includes(q.master) ? q.master : usual) === name).map((q) => q.keywords)
     if (name === usual) return ['Default', ...searches].join(' · ')
-    return searches.join(' · ') || 'Not used by a search'
+    return searches.join(' · ') || 'Not used'
   }
 
   /** A CV was replaced, or put back. What is being typed stays as it is. */
@@ -122,14 +122,20 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
         <ul className="divide-y">
           {files.map((file) => (
             <li key={file}>
-              <div className="flex min-h-9 items-center gap-2">
-                <div className="flex min-w-0 flex-1 gap-x-2 max-sm:flex-col max-sm:py-1.5 sm:items-center">
-                  <button type="button" aria-expanded={open === file} disabled={editing} className="relative flex cursor-pointer items-center gap-1 rounded-sm pointer-coarse:after:absolute pointer-coarse:after:-inset-y-3 pointer-coarse:after:inset-x-0 text-left text-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:no-underline sm:shrink-0" onClick={() => setOpen(open === file ? null : file)}>
-                    <ChevronRightIcon className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', open === file && 'rotate-90')} />
-                    <span className="truncate">{titleOf(file)}</span>
-                  </button>
-                  <span className="min-w-0 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
-                </div>
+              <div className="flex min-h-9 items-center gap-2 rounded-md has-[>[aria-expanded]:enabled:hover]:bg-muted/50">
+                <button
+                  type="button"
+                  aria-expanded={open === file}
+                  disabled={editing}
+                  className="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default pointer-coarse:min-h-11"
+                  onClick={() => setOpen(open === file ? null : file)}
+                >
+                  <ChevronRightIcon className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', open === file && 'rotate-90')} />
+                  <span className="flex min-w-0 flex-1 gap-x-2 max-sm:flex-col max-sm:py-1.5 sm:items-center">
+                    <span className="truncate text-sm font-medium sm:shrink-0">{titleOf(file)}</span>
+                    <span className="min-w-0 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
+                  </span>
+                </button>
                 {reading === file && <Loader2Icon className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />}
                 <div className="flex shrink-0 items-center">
                   <IconAction label="Preview as a PDF" of={titleOf(file)} icon={<EyeIcon />} href={masterUrl(file)} />
