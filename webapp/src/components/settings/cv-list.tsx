@@ -47,6 +47,11 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
   /** The PDF of a CV; a new address after every change, or the old one would show. */
   const pdf = (file: string) => `${masterUrl(file)}&v=${version}-${stamp(who)}`
 
+  function edit(file: string) {
+    setOpen(file)
+    setEditing(true)
+  }
+
   /** The text of a CV changed. */
   function changed() {
     setVersion((v) => v + 1)
@@ -125,12 +130,8 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
                   </span>
                 </button>
                 <div className="flex shrink-0 items-center">
-                  {open === file && !editing && (
-                    <>
-                      <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy} onClick={() => setEditing(true)} />
-                      <IconAction label="Full size" of={titleOf(file)} icon={<ExternalLinkIcon />} href={pdf(file)} />
-                    </>
-                  )}
+                  <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy || editing} onClick={() => edit(file)} />
+                  <IconAction label="Full size" of={titleOf(file)} icon={<ExternalLinkIcon />} href={pdf(file)} />
                   {files.length > 1 && <IconAction label="Delete" of={titleOf(file)} icon={<Trash2Icon />} danger disabled={busy || (editing && open === file)} onClick={() => void remove(file)} />}
                 </div>
               </div>

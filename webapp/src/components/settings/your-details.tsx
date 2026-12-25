@@ -7,7 +7,7 @@ import { COUNTRY_LIST, CountryList } from '@/lib/countries'
 import { joinPhone, splitPhone } from '@/lib/phone'
 import { showIn } from '@/lib/show'
 import { useUnsaved } from '@/lib/unsaved'
-import { Field, Group, oneLine, Row, SaveBar } from './form-kit'
+import { Field, oneLine, Row, SaveBar } from './form-kit'
 import { FillFromCv } from './read-cv'
 
 // What "Discard your changes?" calls the edits here.
@@ -196,11 +196,11 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
         <Row title="Phone" help={config.help('profile.phone')} htmlFor="p-phone" required changed={changed('phone')} errors={phoneErrors} hint={noCode ? <Odd>Start with your country code, such as +44.</Odd> : undefined}>
           <Field {...field('phone', 'Phone')} type="tel" autoComplete="tel" placeholder="+44 7700 900123" invalid={phoneErrors.length > 0} />
         </Row>
-        <Group title="Links" />
+        <Gap />
         {LINKS.map((of) => detail(of))}
-        <Group title="Where you live" note="Street and postal code are only for forms" />
+        <Gap />
         {ADDRESS.map((of) => detail(of))}
-        <Group title="Right to work" note="For scoring jobs and answering forms" />
+        <Gap />
         <div className="sm:col-span-2">{detail(RIGHTS)}</div>
         <Sponsorship config={config} value={now('needs_sponsorship')} changed={changed('needs_sponsorship')} onChange={(value) => set('needs_sponsorship', value)} />
         {detail(NOTICE)}
@@ -210,6 +210,9 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
     </>
   )
 }
+
+/** Space between two groups of fields; the next one starts on a new row. */
+const Gap = () => <div className="h-4 sm:col-span-2" />
 
 const Odd = ({ children }: { children: React.ReactNode }) => <span className="text-amber-700 dark:text-amber-400">{children}</span>
 
