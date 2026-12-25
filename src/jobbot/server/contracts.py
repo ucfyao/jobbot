@@ -353,6 +353,16 @@ class CvImported(BaseModel):
     markdown: str
 
 
+class DraftRequest(BaseModel):
+    name: Literal["preferences.md", "cover_template.md"]
+
+
+class TextDraft(BaseModel):
+    """A draft of one of the person's texts, for them to edit: nothing is saved yet."""
+
+    text: str
+
+
 class ConfigSaved(BaseModel):
     name: str
     warnings: list[str] = Field(default_factory=list)

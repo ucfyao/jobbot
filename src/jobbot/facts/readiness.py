@@ -60,9 +60,13 @@ class Missing:
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
+def without_comments(markdown: str) -> str:
+    return _COMMENT.sub("", markdown).strip()
+
+
 def has_text(markdown: str) -> bool:
     """Whether a Markdown file says anything once its comments and headings are left out."""
-    body = _COMMENT.sub("", markdown)
+    body = without_comments(markdown)
     return any(line.strip() and not line.lstrip().startswith("#") for line in body.splitlines())
 
 
