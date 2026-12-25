@@ -457,6 +457,12 @@ def test_cover_is_cut_to_greeting_body_and_sign_off() -> None:
     )
 
 
+@pytest.mark.parametrize("end", ["Cheers,\nAlex Example", "Warm wishes,\n\nAlex Example", "Alex Example"])
+def test_a_letter_has_one_sign_off(end: str) -> None:
+    letter = normalize_cover(f"Dear team,\n\nI built billing.\n\n{end}", "Alex Example")
+    assert letter == "Dear team,\n\nI built billing.\n\nKind regards,\nAlex Example"
+
+
 async def test_ready_applications_get_a_cover_letter(conn: sqlite3.Connection, tmp_path: Path) -> None:
     app_id = scored(conn)
     skills = [SkillRow(category="Tools", items="Python, Kubernetes, Helm")]

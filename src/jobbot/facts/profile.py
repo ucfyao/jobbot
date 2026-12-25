@@ -3,7 +3,7 @@
 - profile.yaml: contact details, work rights and what else forms ask
 - masters/*.md: one or more master CVs; scoring picks one per job as the base for tailoring
 - preferences.md: free text on what jobs are wanted, given to scoring
-- cover_template.md: optional style guide for cover letters
+- cover_template.md: optional instructions for cover letters
 
 jobbot never decides which is right: when a master does not hold the name in the profile,
 `master_warnings` says so, for the user to fix.

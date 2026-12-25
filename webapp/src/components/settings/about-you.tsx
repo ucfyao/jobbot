@@ -91,25 +91,22 @@ export function AboutYou({ config, view, missing, at, onRun }: Props) {
         id="p-letter"
         title="Cover letter style"
         file="cover_template.md"
-        description="Every cover letter follows this. Empty: jobbot decides."
-        placeholder="How your letters should read: their structure, length and tone, and how you sign off."
-        example={letterExample([profile?.first_name, profile?.last_name].filter(Boolean).join(' '))}
+        description="Instructions for the AI, used for every new cover letter. Empty: it decides the structure."
+        placeholder="For example: three short paragraphs, plain tone, always mention that I can start in two weeks."
+        example={LETTER_EXAMPLE}
         onSaved={config.reload}
       />
     </div>
   )
 }
 
-const letterExample = (name: string) => `Dear Hiring Manager,
+const LETTER_EXAMPLE = `Keep it under 250 words, in a plain and friendly tone.
 
 Paragraph 1: the role, and the one piece of your work closest to it.
 
 Paragraph 2: two concrete results from your CV that match the job's main requirements.
 
 Paragraph 3: why this company, in one or two specific sentences.
-
-Kind regards,
-${name || '[your name]'}
 `
 
 // Where the config view holds the values of each file.
