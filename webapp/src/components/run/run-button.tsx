@@ -1,4 +1,4 @@
-import { BellRingIcon, Loader2Icon, SquareIcon, ZapIcon } from 'lucide-react'
+import { BellRingIcon, Loader2Icon, SquareIcon } from 'lucide-react'
 import { stopTask } from '@/api/client'
 import type { TaskState } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -18,12 +18,21 @@ export function RunButton({ task, onOpen, onShowConsole, onStopped, onError }: P
     return (
       <Button
         // The one coloured button: amber, green and sky already mean a state.
-        className="bg-linear-to-b from-[#c15f3c] to-[#b5532f] bg-origin-border px-3 text-white shadow-sm inset-shadow-2xs inset-shadow-white/25 hover:from-[#b95838] hover:to-[#a34827] pointer-coarse:h-11"
+        className="run-glow relative px-3 pointer-coarse:h-11"
         aria-haspopup="dialog"
         title="Choose steps and start a run"
         onClick={onOpen}
       >
-        <ZapIcon className="size-3.5 fill-current" /> Run
+        <span className="run-tints" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <path d="M10 3c.7 6.3 2.7 8.3 9 9-6.3.7-8.3 2.7-9 9-.7-6.3-2.7-8.3-9-9 6.3-.7 8.3-2.7 9-9z" />
+          <path d="M19.5 1.5c.3 2.5 1 3.2 3.5 3.5-2.5.3-3.2 1-3.5 3.5-.3-2.5-1-3.2-3.5-3.5 2.5-.3 3.2-1 3.5-3.5z" />
+        </svg>
+        Run
       </Button>
     )
   const waiting = task.decisions.length

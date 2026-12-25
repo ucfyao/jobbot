@@ -142,3 +142,70 @@
 @media (prefers-reduced-motion: reduce) {
   .live-flash { display: none; }
 }
+
+/* The Run button: pale tints of Claude's clay. At rest it is still; on hover the tints drift and a halo comes up. */
+.run-glow {
+  --run-line: inset 0 0 0 1px rgb(235 179 156 / 50%);
+  isolation: isolate;
+  border-width: 0;
+  background: #fde5da;
+  color: #5a2412;
+  box-shadow: var(--run-line), 0 1px 2px rgb(122 52 26 / 8%), 0 4px 12px -5px rgb(236 176 153 / 60%);
+  transition: box-shadow 0.35s;
+}
+.run-glow:hover {
+  box-shadow: var(--run-line), 0 0 6px rgb(244 176 148 / 55%), 0 0 20px 2px rgb(240 160 128 / 60%);
+}
+.run-glow:focus-visible {
+  box-shadow: var(--run-line), 0 0 0 2px var(--background), 0 0 0 4px #d97757;
+}
+.run-glow:active {
+  filter: brightness(0.95);
+}
+.run-glow svg {
+  color: #c4582f;
+  overflow: visible;
+}
+.run-glow path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.run-tints {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 70%);
+}
+.run-tints i {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(8px);
+}
+.run-tints i:nth-child(1) { width: 46px; height: 40px; left: -10px; top: 4px; background: #f9cdbb; }
+.run-tints i:nth-child(2) { width: 44px; height: 34px; right: -10px; top: -14px; background: #fff0d2; }
+.run-tints i:nth-child(3) { width: 36px; height: 30px; left: 44%; top: 14px; background: #fcded5; }
+@keyframes run-drift-right {
+  33% { transform: translate(26px, -10px) scale(1.15); }
+  66% { transform: translate(42px, 8px) scale(0.9); }
+}
+@keyframes run-drift-left {
+  33% { transform: translate(-24px, 14px); }
+  66% { transform: translate(-44px, 4px) scale(1.2); }
+}
+@keyframes run-star {
+  45% { transform: scale(0.8) rotate(45deg); }
+  80% { transform: scale(1.05) rotate(90deg); }
+}
+@keyframes run-star-small {
+  30% { transform: scale(1.45); }
+  60% { transform: scale(0.3); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .run-glow:hover .run-tints i:nth-child(1) { animation: run-drift-right 5s ease-in-out infinite; }
+  .run-glow:hover .run-tints i:nth-child(2) { animation: run-drift-left 6s ease-in-out infinite; }
+  .run-glow:hover .run-tints i:nth-child(3) { animation: run-drift-right 7s ease-in-out infinite reverse; }
+  .run-glow:hover path:nth-child(1) { animation: run-star 2.4s ease-in-out infinite; }
+  .run-glow:hover path:nth-child(2) { animation: run-star-small 2.4s ease-in-out infinite; }
+}
