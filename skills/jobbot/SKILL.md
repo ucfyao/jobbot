@@ -32,7 +32,7 @@ jb() { uv run --project "$JOBBOT_HOME" jobbot "$@"; }
 | follow-ups | `jb track` |
 | stats | `jb stats` or `jb stats --days 7` for the weekly brief |
 | schedule | `jb schedule install --at 08:00`, `jb schedule status`, `jb schedule remove` |
-| change a setting (search terms, excluded titles, platforms, companies, score threshold, models, daily caps) | edit `$JOBBOT_HOME/config/settings.yaml` (`employers.yaml` for company boards, `sites.yaml` for site rules) with the person's yes, then `jb config check` |
+| change a setting (search terms, excluded titles, platforms, companies, score threshold, models, daily caps) | edit `$JOBBOT_HOME/config/settings.yaml` (`employers.yaml` for company boards) with the person's yes, then `jb config check` |
 | is the config right | `jb config check` |
 
 Application ids come from `jb review`, `jb track` and the brief. If the person names a company instead
@@ -42,7 +42,7 @@ of an id, find the id there first and confirm when more than one matches.
 
 - Never pass `--live` unless the person asked to send in the current message. Never answer the send
   prompt for them.
-- Model calls are capped per stage per day (`quota` in settings.yaml). When a run says "stopped early",
+- Model calls are capped per stage per day (`stages` in settings.yaml). When a run says "stopped early",
   report it; do not rerun to get around it.
 - Settings change in the files under `config/` (or `$JOBBOT_CONFIG_DIR`), the same ones the dashboard's
   Settings page edits. Show the change before saving, keep the file's comments, and run

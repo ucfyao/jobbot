@@ -10,7 +10,7 @@ from jobbot.db import repo
 from jobbot.domain.models import Platform, RawJob
 from jobbot.pipeline import progress
 from jobbot.pipeline.discover import discover
-from jobbot.settings import LocationFilters, Search, SearchQuery, SearchSettings
+from jobbot.settings import Search, SearchQuery, SearchSettings
 from jobbot.sources.base import SourceError
 
 
@@ -46,7 +46,7 @@ class FakeSource:
 SEARCH = SearchSettings(
     queries=[SearchQuery(keywords="engineer"), SearchQuery(keywords="developer")],
     exclude_titles=["graduate"],
-    location=LocationFilters(accept_patterns=["Sydney"]),
+    keep_places=["Sydney"],
 )
 
 
@@ -153,10 +153,10 @@ async def test_discover_warns_when_a_source_reports_a_warning(conn: sqlite3.Conn
 def test_a_search_that_is_off_is_not_made_and_its_place_not_accepted() -> None:
     search = SearchSettings.model_validate(
         {
-            "where": {"country": "Australia"},
+            "country": "Australia",
             "queries": [
-                {"keywords": "Engineer", "where": {"city": "Sydney"}},
-                {"keywords": "Engineer", "where": {"city": "Perth"}, "enabled": False},
+                {"keywords": "Engineer", "city": "Sydney"},
+                {"keywords": "Engineer", "city": "Perth", "enabled": False},
             ],
         }
     )

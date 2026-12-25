@@ -86,68 +86,66 @@ export function YourCv({ files, onSaved, onContact, locked }: Props) {
   }
 
   return (
-    <div id="your-cv">
-      <Section title="Your CV" description="Your experience, skills and education come from here. One is enough for most people; add another for a different kind of role." locked={locked}>
-        {files.length > 0 && (
-          <ul className="divide-y rounded-lg border">
-            {files.map((file) => (
-              <li key={file} className="p-2 pl-3">
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="mr-auto min-w-0 truncate text-sm font-medium">{titleOf(file)}</span>
-                  {reading === file && <Loader2Icon className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />}
-                  <Button variant="ghost" size="sm" aria-label={`Edit ${titleOf(file)}`} disabled={busy || editing !== null} onClick={() => setEditing(file)}>
-                    Edit
+    <Section id="your-cv" title="Your CV" description="Your experience, skills and education come from here. One is enough for most people; add another for a different kind of role." locked={locked}>
+      {files.length > 0 && (
+        <ul className="divide-y rounded-lg border">
+          {files.map((file) => (
+            <li key={file} className="p-2 pl-3">
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="mr-auto min-w-0 truncate text-sm font-medium">{titleOf(file)}</span>
+                {reading === file && <Loader2Icon className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />}
+                <Button variant="ghost" size="sm" aria-label={`Edit ${titleOf(file)}`} disabled={busy || editing !== null} onClick={() => setEditing(file)}>
+                  Edit
+                </Button>
+                <Button variant="ghost" size="sm" aria-label={`Replace ${titleOf(file)} with a PDF`} disabled={busy || editing === file} onClick={() => pick(file)}>
+                  Replace
+                </Button>
+                {files.length > 1 && (
+                  <Button variant="ghost" size="sm" aria-label={`Delete ${titleOf(file)}`} disabled={busy || editing === file} onClick={() => void remove(file)}>
+                    Delete
                   </Button>
-                  <Button variant="ghost" size="sm" aria-label={`Replace ${titleOf(file)} with a PDF`} disabled={busy || editing === file} onClick={() => pick(file)}>
-                    Replace
-                  </Button>
-                  {files.length > 1 && (
-                    <Button variant="ghost" size="sm" aria-label={`Delete ${titleOf(file)}`} disabled={busy || editing === file} onClick={() => void remove(file)}>
-                      Delete
-                    </Button>
-                  )}
-                </div>
-                {editing === file && <EditCv file={file} onClose={() => setEditing(null)} onSaved={onSaved} />}
-              </li>
-            ))}
-          </ul>
-        )}
+                )}
+              </div>
+              {editing === file && <EditCv file={file} onClose={() => setEditing(null)} onSaved={onSaved} />}
+            </li>
+          ))}
+        </ul>
+      )}
 
-        <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => picked(e.currentTarget)} />
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant={files.length > 0 ? 'outline' : 'default'} disabled={busy} onClick={() => pick(null)}>
-            {reading === 'new' ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}
-            {files.length > 0 ? 'Upload another CV (PDF)' : 'Upload a CV (PDF)'}
+      <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => picked(e.currentTarget)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant={files.length > 0 ? 'outline' : 'default'} disabled={busy} onClick={() => pick(null)}>
+          {reading === 'new' ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}
+          {files.length > 0 ? 'Upload another CV (PDF)' : 'Upload a CV (PDF)'}
+        </Button>
+        {pasted === null && (
+          <Button variant="ghost" disabled={busy} onClick={() => setPasted('')}>
+            or paste the text
           </Button>
-          {pasted === null && (
-            <Button variant="ghost" disabled={busy} onClick={() => setPasted('')}>
-              or paste the text
+        )}
+      </div>
+      {pasted !== null && (
+        <div className="space-y-2">
+          <Textarea autoFocus aria-label="The text of your CV" placeholder="Paste the text of your CV" className="max-h-80" value={pasted} disabled={busy} onChange={(e) => setPasted(e.target.value)} />
+          <div className="flex gap-2">
+            <Button size="sm" disabled={busy || !pasted.trim()} onClick={() => void read(pasted, null)}>
+              Read it
             </Button>
-          )}
-        </div>
-        {pasted !== null && (
-          <div className="space-y-2">
-            <Textarea autoFocus aria-label="The text of your CV" placeholder="Paste the text of your CV" className="max-h-80" value={pasted} disabled={busy} onChange={(e) => setPasted(e.target.value)} />
-            <div className="flex gap-2">
-              <Button size="sm" disabled={busy || !pasted.trim()} onClick={() => void read(pasted, null)}>
-                Read it
-              </Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPasted(null)}>
-                Cancel
-              </Button>
-            </div>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPasted(null)}>
+              Cancel
+            </Button>
           </div>
-        )}
-        <p role="status" className="text-sm text-muted-foreground">
-          {busy ? 'Reading your CV. You can go on filling in the rest.' : 'Your CV is sent to the model you use with jobbot, in one call.'}
+        </div>
+      )}
+      <p role="status" className="text-sm text-muted-foreground">
+        {busy ? 'Reading your CV. You can go on filling in the rest.' : 'Your CV is sent to the model you use with jobbot, in one call.'}
+      </p>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
         </p>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-      </Section>
-    </div>
+      )}
+    </Section>
   )
 }
 

@@ -169,7 +169,7 @@ run: here 173 postings to score.
 
 ### 1. Your facts
 
-jobbot tailors only from what you give it. Open **Settings → About you** and upload your CV as a PDF:
+jobbot tailors only from what you give it. Open **Settings** and upload your CV as a PDF:
 jobbot reads it into a master CV and fills in your contact details. Check both against your own CV, add
 your work rights and the work you want, and save. To update later, press **Replace** beside the CV
 (contact details that differ in the new one are filled in for you to check) or change the field.
@@ -187,15 +187,15 @@ yourself or with Claude (see [Claude Code skills](#claude-code-skills)):
 
 | File | What goes in it | |
 |---|---|---|
-| `config/profile.yaml` | Your name, contact details, work rights and sponsorship, notice period. Optional: an address; and, in the file only, skills your CVs leave out, and names and numbers every CV must keep | **required** |
+| `config/profile.yaml` | Your name, contact details, work rights and sponsorship, notice period. Optional: an address and your highest degree | **required** |
 | `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `main.md`, or `analyst.md` and `engineer.md`). Put everything true in them; tailoring only selects and rewords | **required** |
 | `config/preferences.md` | The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
-| `config/answers.yaml` | Fixed answers for application forms (Expected salary, and More → Other answers for forms). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
-| `config/cover_template.md` | How your cover letters should read (More → Cover letter style). Without it the model picks the structure | optional |
+| `config/answers.yaml` | Fixed answers for application forms (Answers for forms: expected salary and others). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
+| `config/cover_template.md` | How your cover letters should read (Cover letter style). Without it the model picks the structure | optional |
 
 `jobbot init` writes each file with comments that explain every field, with short examples. A master CV
-is plain Markdown in any layout; it must hold your name as in the profile, and whatever you list under
-`resume_facts` in `profile.yaml`. A common shape:
+is plain Markdown in any layout; it must hold your name as in the profile. A common
+shape:
 
 ```markdown
 # Your Name
@@ -226,7 +226,8 @@ In **Run… → Find jobs** (or `config/settings.yaml`):
   Lever and Ashby board names, Workday tenants, or any careers page URL); they are kept in
   `config/employers.yaml`.
 - **Posted within** (LinkedIn and Indeed), and **Postings per search** under More. Pick a common value or type your own.
-- **More:** titles, companies, description terms and sites to leave out, and a hand-written location list.
+- **More:** titles, companies and description terms to leave out, places to keep or drop, and sites you apply to
+  yourself: their jobs are found and scored all the same, and the form is handed to you.
 
 ### 3. Models and limits
 
@@ -254,7 +255,7 @@ profile, jobbot warns you without blocking.
 ### 5. Sign-ins (to apply on a platform)
 
 Searching needs no sign-in. Applying through LinkedIn Easy Apply, SEEK or Indeed does. Open Settings →
-Accounts → **Sign in**: a browser window opens, you sign in yourself, and jobbot keeps the session
+Sign-ins and Gmail → **Sign in**: a browser window opens, you sign in yourself, and jobbot keeps the session
 cookies. It never sees your password.
 
 ```bash
@@ -276,7 +277,7 @@ party ever holds your access.
 2. Under **Google Auth Platform**, set up the consent screen as **External**, and add your own address
    as a **test user**.
 3. Under **Clients**, create an OAuth client of type **Desktop app** and download its JSON.
-4. On Settings → Integrations → Gmail, paste the JSON and click **Connect Gmail**. In the browser tab that
+4. In Settings → Sign-ins and Gmail, paste the JSON and click **Connect Gmail**. In the browser tab that
    opens, allow access. Google warns that the app is unverified: it is your own, so continue.
 
 From a terminal instead: `uv run jobbot login gmail --client ~/Downloads/client_secret_….json`.
@@ -434,7 +435,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 | Path | What |
 |---|---|
 | `config/settings.yaml` | Searches, platforms, threshold, models and caps per stage, apply rules, tracking, Gmail, the brief and the dashboard port. Every key has a default, shown in the file `jobbot init` writes |
-| `config/employers.yaml` · `sites.yaml` | Companies to watch, and sites jobbot must not automate, or must hand to you (blocked, manual only, sign-in providers to avoid) |
+| `config/employers.yaml` | Companies to watch |
 | `config/profile.yaml` · `masters/` · `answers.yaml` · `preferences.md` | Your facts (see [Your facts](#1-your-facts)) |
 | `data/jobbot.db` | SQLite database: jobs, applications and their full history, emails read, model calls |
 | `data/output/<job>/` | The tailored CV (`cv.pdf` and `cv.txt`), the cover letter, and why each was written that way |
@@ -451,7 +452,7 @@ JOBBOT_DATA_DIR=…`.
 <details>
 <summary><b>"LinkedIn jobs are waiting: run <code>jobbot login linkedin</code> first"</b></summary>
 
-Easy Apply needs your LinkedIn session. Sign in once on Settings → Integrations. The application stays
+Easy Apply needs your LinkedIn session. Sign in once in Settings → Sign-ins and Gmail. The application stays
 ready in the meantime. Jobs on company sites apply without it.
 </details>
 
@@ -495,8 +496,8 @@ The statuses changed and old data is not converted. Move `data/jobbot.db` away (
 <details>
 <summary><b>Gmail says "access expired: connect it again"</b></summary>
 
-Google drops the access of apps in testing mode after 7 days. Click **Connect again** on Settings →
-Accounts → Gmail. No email is missed: the next read looks back 90 days.
+Google drops the access of apps in testing mode after 7 days. Click **Connect again** in Settings →
+Sign-ins and Gmail. No email is missed: the next read looks back 90 days.
 </details>
 
 <details>

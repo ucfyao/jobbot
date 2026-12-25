@@ -172,7 +172,7 @@ interface Props {
 }
 
 /** Above the Sent table, with Gmail connected: the emails waiting to be confirmed, or a quiet way to the
- * recent ones (to undo a change). Nothing without Gmail: connecting lives in Settings → Integrations. */
+ * recent ones (to undo a change). Nothing without Gmail: connecting lives in Settings → Sign-ins and Gmail. */
 export function MailBanner({ mail, busy, onChange }: Props) {
   const [open, setOpen] = useState(false)
   if (!mail?.account.connected) return null

@@ -1,9 +1,9 @@
-"""Checks on what the model wrote: banned words, fabricated skills, kept names, structure.
+"""Checks on what the model wrote: banned words, fabricated skills, structure.
 
-The checks are profile-driven (the skills boundary and the names a CV must keep come from profile.yaml).
+What the person really has is what their master CV says.
 
 Modes: strict (banned words are errors), normal (banned words are warnings), lenient (ignored).
-Fabrication, kept names and model self-talk are always errors.
+Fabrication and model self-talk are always errors.
 """
 
 from __future__ import annotations
@@ -11,8 +11,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
-
-from jobbot.domain.models import CandidateProfile
 
 if TYPE_CHECKING:
     from jobbot.facts.resume import TailoredResume
@@ -55,7 +53,7 @@ LLM_LEAK_PHRASES: list[str] = [
 ]  # fmt: skip
 
 # Tools far from a typical candidate's stack, and certifications, which cannot be stretched. A skill in
-# the master or in the profile's skills boundary is never flagged.
+# the master is never flagged.
 FABRICATION_WATCHLIST: set[str] = {
     "c#", "c++", "golang", "rust", "ruby",
     "kotlin", "swift", "scala", "matlab",
@@ -83,25 +81,20 @@ def sanitize_text(text: str) -> str:
     return text.strip()
 
 
-def allowed_skills(profile: CandidateProfile) -> set[str]:
-    return {skill.lower().strip() for items in profile.skills_boundary.values() for skill in items}
-
-
 def _names(master: str, skill: str) -> bool:
     """Whether the master names `skill`, from the start of a word ("trust" does not name rust)."""
     return re.search(rf"(?<![a-z0-9]){re.escape(skill)}", master.lower()) is not None
 
 
-def added_skills(data: TailoredResume, profile: CandidateProfile, master: str = "") -> list[str]:
-    """Skills the CV lists that neither the profile's skills boundary nor the master names: added for the
-    job as learnable stretches. They are allowed, and each is shown to the person in review."""
-    allowed = allowed_skills(profile)
+def added_skills(data: TailoredResume, master: str) -> list[str]:
+    """Skills the CV lists that the master does not name: added for the job as learnable stretches.
+    They are allowed, and each is shown to the person in review."""
     source = f" {_plain(master)} "
     found: list[str] = []
     for row in data.skills:
         for item in re.split(r"[,()]", row.items):
             name = item.strip()
-            if not name or name.lower() in allowed or name in found:
+            if not name or name in found:
                 continue
             if f" {_plain(name)} " not in source:
                 found.append(name)
@@ -124,9 +117,7 @@ def _plain(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def validate_resume(
-    data: TailoredResume, profile: CandidateProfile, mode: str = "normal", master: str = ""
-) -> Validation:
+def validate_resume(data: TailoredResume, mode: str = "normal", master: str = "") -> Validation:
     """Every field checked; certifications and publications must come from the master."""
     result = Validation()
     for name in ("title", "summary", "skills", "experience", "education"):
@@ -135,23 +126,12 @@ def validate_resume(
     if result.errors:
         return result
 
-    allowed = allowed_skills(profile)
     skills_text = " ".join(f"{row.category} {row.items}" for row in data.skills).lower()
     for fake in sorted(FABRICATION_WATCHLIST):
-        if len(fake) > 2 and fake not in allowed and fake in skills_text and not _names(master, fake):
+        if len(fake) > 2 and fake in skills_text and not _names(master, fake):
             result.errors.append(f"Fabricated skill: '{fake}'")
-    if added := added_skills(data, profile, master):
-        result.warnings.append(f"Added for this job (not in your profile or master CVs): {', '.join(added)}")
-
-    facts = profile.resume_facts
-    for company in facts.preserved_companies:
-        if not any(company.lower() in f"{e.header} {e.subtitle}".lower() for e in data.experience):
-            result.errors.append(f"Company '{company}' missing from experience")
-    for project in facts.preserved_projects:
-        if not any(project.lower() in f"{e.header} {e.subtitle}".lower() for e in data.projects):
-            result.errors.append(f"Project '{project}' missing from projects")
-    if facts.preserved_school and facts.preserved_school.lower() not in data.education.lower():
-        result.errors.append(f"Education '{facts.preserved_school}' missing")
+    if master and (added := added_skills(data, master)):
+        result.warnings.append(f"Added for this job (not in your master CV): {', '.join(added)}")
 
     if master:
         source = _plain(master)

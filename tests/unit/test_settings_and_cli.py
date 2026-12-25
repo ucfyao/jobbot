@@ -27,10 +27,29 @@ def test_the_settings_template_parses_with_the_defaults() -> None:
     assert settings.submit.auto_submit is False
 
 
-def test_the_settings_template_caps_every_stage_with_a_default_cap() -> None:
-    # A daily_calls written in settings replaces the defaults: a stage left out has no cap at all.
-    data = yaml.safe_load(_template("settings.yaml"))
-    assert set(Settings().quota.daily_calls) <= set(data["quota"]["daily_calls"])
+def test_a_step_keeps_its_daily_cap_unless_the_file_sets_one() -> None:
+    template = Settings.model_validate(yaml.safe_load(_template("settings.yaml")))
+    assert template.daily_calls == Settings().daily_calls
+    settings = Settings.model_validate({"stages": {"score": {"model": "opus"}, "draft": {"calls_a_day": 0}}})
+    assert settings.stages["score"].model == "opus" and settings.daily_calls["score"] == 80
+    assert settings.daily_calls["draft"] == 0 and settings.daily_calls["mail"] == 50  # 0 turns a step off
+    assert "import" not in settings.daily_calls  # reading a CV has no cap
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "search:\n  county: Kent\n",
+        "stages:\n  scoring: {}\n",
+        "search:\n  queries: [{keywords: a, town: b}]\n",
+    ],
+)
+def test_a_name_jobbot_does_not_know_is_an_error(empty_config_dir: Path, text: str) -> None:
+    (empty_config_dir / "settings.yaml").write_text(text)
+    with pytest.raises(ConfigError):
+        load_settings(empty_config_dir)
+    result = runner.invoke(app, ["status"])
+    assert result.exit_code == 1 and "settings.yaml" in result.output
 
 
 def test_the_templates_hold_no_real_persons_details() -> None:
@@ -67,7 +86,6 @@ def test_init_writes_empty_files_for_the_person_to_fill(empty_config_dir: Path) 
         "profile.yaml",
         "answers.yaml",
         "employers.yaml",
-        "sites.yaml",
         "preferences.md",
     ):
         assert (empty_config_dir / name).is_file(), name
@@ -75,12 +93,7 @@ def test_init_writes_empty_files_for_the_person_to_fill(empty_config_dir: Path) 
     assert not (empty_config_dir / "masters").exists()
     assert not (empty_config_dir / "cover_template.md").exists()
     profile = CandidateProfile.model_validate(yaml.safe_load((empty_config_dir / "profile.yaml").read_text()))
-    personal = profile.personal.model_dump()
-    assert personal.pop("address") == {
-        key: "" for key in ("street", "city", "region", "postal_code", "country")
-    }
-    assert personal == {key: "" for key in personal}
-    assert not any(profile.work_authorization.values()) and not any(profile.skills_boundary.values())
+    assert not any(profile.model_dump().values())
     assert AnswerBook.load(empty_config_dir / "answers.yaml").rules == []
     settings = load_settings(empty_config_dir)
     assert settings.search.queries == [] and settings.search.exclude_titles == []
@@ -102,11 +115,10 @@ def test_status_on_empty_database(empty_config_dir: Path) -> None:
 def test_a_negative_daily_cap_is_refused_and_an_empty_name_loads() -> None:
     from pydantic import ValidationError
 
-    from jobbot.settings import QuotaSettings
+    from jobbot.settings import StageSettings
 
     with pytest.raises(ValidationError, match="greater than or equal to 0"):
-        QuotaSettings(daily_calls={"score": -1})
-    assert QuotaSettings(daily_calls={"score": 0}).daily_calls["score"] == 0  # 0 turns a stage off
+        StageSettings(calls_a_day=-1)
     # An empty name loads: the file is filled in step by step, and readiness says what is still missing.
-    assert CandidateProfile.model_validate({"personal": {"first_name": "  "}}).personal.full_name == ""
-    assert CandidateProfile().personal.full_name == ""
+    assert CandidateProfile.model_validate({"first_name": "  "}).full_name == ""
+    assert CandidateProfile().full_name == ""

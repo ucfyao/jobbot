@@ -1,38 +1,18 @@
-# Who you are and what a tailored CV must keep.
-# Tailoring checks every CV against this file, so keep it in line with your master CVs:
-# jobbot warns when a master lacks a company or school listed here.
+# Who you are, for tests: a made-up person.
 
-personal:
-  first_name: "Alex"
-  last_name: "Example"
-  email: "alex@example.com"
-  phone_country_code: "+61"
-  phone: "400 000 000"
-  location: "Sydney, NSW"
-  linkedin_url: "https://www.linkedin.com/in/alex-example/"
-  github_url: "https://github.com/alex-example"
-  website_url: ""
+first_name: "Alex"
+last_name: "Example"
+email: "alex@example.com"
+phone_country_code: "+61"
+phone: "400 000 000"
+location: "Sydney, NSW"
+linkedin_url: "https://www.linkedin.com/in/alex-example/"
+github_url: "https://github.com/alex-example"
+website_url: ""
 
 # Facts a posting's requirements may hinge on; scoring reads them.
-work_authorization:
-  status: "Australian permanent resident"
-  sponsorship_needed: "no"
-availability:
-  notice_period: "2 weeks"
+work_rights: "Australian permanent resident"
+needs_sponsorship: "no"
+notice_period: "2 weeks"
 
-education_level: "Master of Information Technology"
-
-# The skills you really have. A tailored CV may also list a tool the job asks for that you could pick up
-# quickly (Kubernetes if you know Docker): each one is flagged in review. A watchlist of unrelated tools
-# (Rust, Django, certifications...) is rejected unless it is here.
-skills_boundary:
-  languages: [TypeScript, Python, SQL]
-  frameworks: [Next.js, React, FastAPI, Node.js]
-  cloud_and_devops: [AWS, Vercel, Docker, GitHub Actions]
-  databases: [PostgreSQL, Supabase, Redis]
-
-resume_facts:
-  preserved_companies: ["Acme Pty Ltd"]       # every tailored CV keeps each of these in its experience
-  preserved_projects: ["Demo Project"]     # every tailored CV keeps each of these in its projects
-  preserved_school: "Example University"
-  real_metrics: ["4,000 customers", "40%"]   # numbers that may never change
+highest_degree: "Master of Information Technology"

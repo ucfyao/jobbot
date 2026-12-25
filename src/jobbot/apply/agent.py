@@ -28,7 +28,6 @@ from typing import Any
 from jobbot.apply.answers import AnswerBook, normalized
 from jobbot.apply.base import ApplyContext, ApplyOutcome, Approve, Blocked, Filled, OutcomeKind
 from jobbot.apply.easy_apply import EasyApplyRun, Given
-from jobbot.apply.router import Sites
 from jobbot.apply.submit import screenshot
 from jobbot.browser.chrome import open_agent_browser
 from jobbot.domain.models import BlockReason, CandidateProfile, Job
@@ -109,7 +108,6 @@ class AgentApplier:
         book: AnswerBook,
         *,
         plugins: tuple[Plugin, ...],
-        sites: Sites,
         profile_dir: Path,
         traces: Path,
         max_steps: int = 60,
@@ -120,7 +118,6 @@ class AgentApplier:
         self.profile = profile
         self.book = book
         self.plugins = plugins
-        self.sites = sites
         self.profile_dir = profile_dir
         self.traces = traces
         self.max_steps = max_steps
@@ -134,23 +131,8 @@ class AgentApplier:
         value = normalized(answer)
         if value in {normalized(rule.answer) for rule in self.book.rules}:
             return "rule"
-        personal = self.profile.personal
-        known = [
-            personal.first_name,
-            personal.last_name,
-            personal.full_name,
-            personal.email,
-            personal.phone,
-            personal.phone_digits,
-            personal.phone_international,
-            personal.location,
-            personal.linkedin_url,
-            personal.github_url,
-            personal.website_url,
-            *personal.address.model_dump().values(),
-            self.profile.education_level,
-        ]
-        known += [*self.profile.work_authorization.values(), *self.profile.availability.values()]
+        me = self.profile
+        known = [*me.model_dump().values(), me.full_name, me.phone_digits, me.phone_international]
         return "config" if value and value in {normalized(v) for v in known if str(v).strip()} else "agent"
 
     def can_handle(self, job: Job) -> bool:
@@ -195,7 +177,6 @@ class AgentApplier:
         config = AgentConfig(
             cdp_url=cdp,
             hosts=allowed_hosts(form_url, site.hosts if site else ()),
-            blocked_sso=self.sites.blocked_sso,
             uploads=[ctx.cv_path, *([ctx.cover_path] if ctx.cover_path else [])],
             max_steps=self.max_steps,
             result_path=result,

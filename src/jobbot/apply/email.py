@@ -22,13 +22,13 @@ def address(job: Job) -> str | None:
 def build_draft(ctx: ApplyContext, profile: CandidateProfile, cover_text: str) -> EmailMessage:
     message = EmailMessage()
     message["To"] = address(ctx.job) or ""
-    message["From"] = profile.personal.email
-    message["Subject"] = f"Application: {ctx.job.title} — {profile.personal.full_name}"
+    message["From"] = profile.email
+    message["Subject"] = f"Application: {ctx.job.title} — {profile.full_name}"
     body = (
         cover_text or f"Dear Hiring Manager,\n\nPlease find my CV attached for the {ctx.job.title} role.\n\n"
     )
     if not cover_text:
-        body += f"Kind regards,\n{profile.personal.full_name}"
+        body += f"Kind regards,\n{profile.full_name}"
     message.set_content(body)
     for path in (ctx.cv_path, ctx.cover_path):
         if path and Path(path).is_file():

@@ -143,7 +143,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         return Overview(
             by_status={str(s): n for s, n in counts.items()},
             calls_today={stage: n for stage, (n, _) in calls.items()},
-            caps=settings.quota.daily_calls,
+            caps=settings.daily_calls,
             limit_hit=any(hit for _, hit in calls.values()),
             waiting=waiting,
         )
@@ -965,7 +965,6 @@ def _config_view(config: ConfigDir) -> ConfigView:
         files=[ConfigFileInfo(name=f.name, kind=f.kind, exists=f.exists) for f in config.files()],
         settings=values("settings.yaml"),
         employers=values("employers.yaml"),
-        sites=values("sites.yaml"),
         profile=values("profile.yaml"),
         answers=values("answers.yaml"),
         indeed_available=_indeed_available(values("settings.yaml")),
@@ -977,7 +976,7 @@ def _indeed_available(settings: dict | None) -> bool | None:
     """Whether Indeed has a site in the country searched, or None before a country is set."""
     from jobbot.sources.jobspy import indeed_country
 
-    country = ((settings or {}).get("search") or {}).get("where", {}).get("country", "").strip()
+    country = ((settings or {}).get("search") or {}).get("country", "").strip()
     return indeed_country(country) is not None if country else None
 
 

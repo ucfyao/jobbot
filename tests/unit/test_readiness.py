@@ -51,15 +51,15 @@ def test_stages_that_use_no_personal_facts_need_nothing(empty_config_dir: Path) 
 @pytest.mark.parametrize(
     ("change", "expected"),
     [
-        (lambda d: d["personal"].update(last_name=""), [("name", "score")]),
-        (lambda d: d["personal"].update(email=" "), [("email", "draft")]),
-        (lambda d: d["personal"].update(phone=""), [("phone", "apply")]),
-        (lambda d: d["personal"].update(phone_country_code=""), [("phone", "apply")]),
-        (lambda d: d["personal"].update(location=""), [("location", "score")]),
-        (lambda d: d.update(work_authorization={}), [("work_rights", "score"), ("sponsorship", "apply")]),
-        (lambda d: d["work_authorization"].update(status=" "), [("work_rights", "score")]),
-        (lambda d: d["work_authorization"].update(sponsorship_needed="maybe"), [("sponsorship", "apply")]),
-        (lambda d: d.update(skills_boundary={"languages": []}), []),
+        (lambda d: d.update(last_name=""), [("name", "score")]),
+        (lambda d: d.update(email=" "), [("email", "draft")]),
+        (lambda d: d.update(phone=""), [("phone", "apply")]),
+        (lambda d: d.update(phone_country_code=""), [("phone", "apply")]),
+        (lambda d: d.update(location=""), [("location", "score")]),
+        (lambda d: d.update(work_rights=" "), [("work_rights", "score")]),
+        (lambda d: d.update(needs_sponsorship=""), [("sponsorship", "apply")]),
+        (lambda d: d.update(needs_sponsorship="maybe"), [("sponsorship", "apply")]),
+        (lambda d: d.update(highest_degree="", notice_period=""), []),
     ],
 )
 def test_each_profile_fact_is_asked_for_by_the_stages_that_use_it(
@@ -87,7 +87,7 @@ def test_every_search_needs_a_country(config_dir: Path) -> None:
 
 
 def test_a_search_needs_keywords(config_dir: Path) -> None:
-    settings = "search:\n  where: {country: United Kingdom}\n  queries:\n    - keywords: ' '\n"
+    settings = "search:\n  country: United Kingdom\n  queries:\n    - keywords: ' '\n"
     (config_dir / "settings.yaml").write_text(settings)
     assert found(config_dir, ("discover",)) == [("searches", "discover")]
 
@@ -105,7 +105,7 @@ def test_preferences_count_once_they_say_something(text: str, said: bool) -> Non
 
 
 def test_files_that_do_not_load_come_before_missing_facts(config_dir: Path) -> None:
-    (config_dir / "profile.yaml").write_text("personal: [not, a, mapping]\n")
+    (config_dir / "profile.yaml").write_text("first_name: [not, a, text]\n")
     found_now = blockers(["score"], config_dir)
     assert found_now.errors and found_now.missing == []
     assert found_now.message().startswith("Fix the config first")
@@ -117,7 +117,7 @@ def test_what_to_fill_is_named_with_where_to_fill_it(empty_config_dir: Path) -> 
     assert found_now.message() == "Fill these in first: a search; the country you look for work in"
     assert found_now.lines() == [
         "search.queries: discover needs something to search for — fill it in under Run… → Find jobs",
-        "search.where.country: every search is made in a country — fill it in under Run… → Find jobs",
+        "search.country: every search is made in a country — fill it in under Run… → Find jobs",
     ]
 
 

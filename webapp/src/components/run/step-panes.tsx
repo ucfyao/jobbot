@@ -64,7 +64,7 @@ export function DraftPane({ config, settings, overview }: Props) {
       </Row>
       <More>
         <NumberRow config={config} path="draft.max_retries" value={draft.max_retries} title="Try again, at most" options={[0, 1, 2, 3, 4, 5]} min={0} max={5} text={(n) => (n === 1 ? '1 time' : `${n} times`)} />
-        <Row title="Paper" hint={draft.paper === 'auto' && `${autoPaper(settings.search.where.country)} for ${settings.search.where.country || 'an unset country'}`} errors={config.problemsAt('draft.paper')}>
+        <Row title="Paper" hint={draft.paper === 'auto' && `${autoPaper(settings.search.country)} for ${settings.search.country || 'an unset country'}`} errors={config.problemsAt('draft.paper')}>
           <Pick
             label="Paper"
             value={draft.paper}
@@ -119,7 +119,7 @@ export function CoverPane({ config, settings, overview }: Props) {
 }
 
 export function ApplyPane({ config, settings, overview, choice, onChoice }: Props & { choice: RunChoice; onChoice: (change: Partial<RunChoice>) => void }) {
-  const { submit, quota } = settings
+  const { submit } = settings
   const [asking, setAsking] = useState(false)
   const which = `Scores of ${submit.auto_min_score} and up${submit.auto_require_no_risk_flags ? ' with nothing to check' : ', even with something to check,'}`
   return (
@@ -170,7 +170,7 @@ export function ApplyPane({ config, settings, overview, choice, onChoice }: Prop
         <NumberRow config={config} path="submit.auto_min_score" value={submit.auto_min_score} title="Send from score" options={HIGH_SCORES} min={0} max={100} text={andUp} />
       )}
       <More>
-        <NumberRow config={config} path="quota.agent_max_steps" value={quota.agent_max_steps} title="Browser steps per form" options={[40, 60, 80, 100]} min={1} max={500} text={upTo} />
+        <NumberRow config={config} path="submit.agent_max_steps" value={submit.agent_max_steps} title="Browser steps per form" options={[40, 60, 80, 100]} min={1} max={500} text={upTo} />
         <ModelRow {...{ config, settings, overview }} stage="apply" title="Form model" />
         <ModelRow {...{ config, settings, overview }} stage="answer" title="Answer model" />
       </More>

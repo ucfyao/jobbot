@@ -1,43 +1,27 @@
 # Who you are. Every CV, cover letter and application form is written from this file and your master
-# CVs, and from nothing else: fill in only what is true. Settings → About you on the dashboard edits it.
+# CVs, and from nothing else: fill in only what is true. Settings on the dashboard edits it.
 #
 # `jobbot config check` lists what is still missing, and which step needs it.
 
-personal:
-  first_name: ""      # given name(s), as on your ID
-  last_name: ""       # family name(s), as on your ID
-  email: ""
-  phone_country_code: ""   # with the +, e.g. "+44", "+1", "+81"
-  phone: ""                # the number without the country code and its leading 0, e.g. "7700 900123"
-  location: ""        # where you live, e.g. "Manchester, UK"
-  linkedin_url: ""
-  github_url: ""
-  website_url: ""
-  # Optional. Some application forms ask for it (Workday, Breezy); left empty, those fields are handed to you.
-  address:
-    street: ""
-    city: ""
-    region: ""        # state / province / county
-    postal_code: ""
-    country: ""       # English name, e.g. "United Kingdom"
+first_name: ""           # given name(s), as on your ID
+last_name: ""            # family name(s), as on your ID
+email: ""
+phone_country_code: ""   # with the +, e.g. "+44", "+1", "+81"
+phone: ""                # the number without the country code and its leading 0, e.g. "7700 900123"
+location: ""             # where you live, e.g. "Manchester, UK"
+linkedin_url: ""
+github_url: ""
+website_url: ""
 
 # Facts a posting's requirements may hinge on. Scoring reads them; forms are answered from them.
-work_authorization:
-  status: ""              # e.g. "Citizen", or a visa's name, subclass and expiry date
-  sponsorship_needed: ""  # "yes" or "no": forms ask whether you need visa sponsorship
-availability:
-  notice_period: ""       # e.g. "2 weeks", "Immediately"
+work_rights: ""          # e.g. "Citizen", or a visa's name, subclass and expiry date
+needs_sponsorship: ""    # "yes" or "no", in quotes: forms ask whether you need visa sponsorship
+notice_period: ""        # e.g. "2 weeks", "Immediately"
 
-education_level: ""       # your highest degree, e.g. "Bachelor of Nursing"
-
-# Optional. jobbot takes your skills from your CVs; add here the ones they leave out, in groups you name:
-#   skills_boundary:
-#     software: [Excel, SAP]
-skills_boundary: {}
-
-# Optional. What every tailored CV must keep, whatever the job. jobbot warns when a CV of yours lacks one.
-resume_facts:
-  preserved_companies: []   # employers every CV keeps in its experience
-  preserved_projects: []    # projects every CV keeps
-  preserved_school: ""      # the school every CV keeps
-  real_metrics: []          # numbers that may never change, e.g. "4,000 customers"
+# Optional. Some application forms ask for these; what is left empty is asked of you.
+street: ""
+city: ""
+region: ""               # state / province / county
+postal_code: ""
+country: ""              # English name, e.g. "United Kingdom"
+highest_degree: ""       # e.g. "Bachelor of Nursing"

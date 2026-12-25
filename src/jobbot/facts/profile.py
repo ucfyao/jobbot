@@ -1,12 +1,12 @@
 """The candidate's own material, all under the config directory:
 
-- profile.yaml: contact details, work rights, the skills boundary and what a CV must keep
+- profile.yaml: contact details, work rights and what else forms ask
 - masters/*.md: one or more master CVs; scoring picks one per job as the base for tailoring
 - preferences.md: free text on what jobs are wanted, given to scoring
 - cover_template.md: optional style guide for cover letters
 
-jobbot never decides which master is right. When masters disagree with each other or with the
-profile (a company one master has and another lacks), `master_warnings` says so, for the user to fix.
+jobbot never decides which is right: when a master does not hold the name in the profile,
+`master_warnings` says so, for the user to fix.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def load_material(config_dir: Path | None = None) -> Material:
     folder = config_dir or paths.config_dir()
     profile_file = folder / "profile.yaml"
     if not profile_file.is_file():
-        raise ConfigError(f"no {profile_file}: run `jobbot init`, then fill it in (Settings → About you)")
+        raise ConfigError(f"no {profile_file}: run `jobbot init`, then fill it in (Settings)")
     profile = CandidateProfile.model_validate(load_yaml(profile_file))
     masters = load_masters(folder / "masters")
     if not masters:
@@ -57,16 +57,9 @@ def load_material(config_dir: Path | None = None) -> Material:
 
 
 def master_warnings(material: Material) -> list[str]:
-    """Where the masters disagree with the profile: tailoring keeps these names, so a master that
-    lacks one will fail validation every time. The user fixes the master or the profile."""
-    facts = material.profile.resume_facts
-    must_have = [*facts.preserved_companies, *([facts.preserved_school] if facts.preserved_school else [])]
+    """The masters that lack the name in the profile. The user fixes the master or the profile."""
     warnings: list[str] = []
-    for slug, text in material.masters.items():
-        missing = [name for name in must_have if name.lower() not in text.lower()]
-        if missing:
-            warnings.append(f"master '{slug}' does not mention {', '.join(repr(m) for m in missing)}")
-    name = material.profile.personal.full_name
+    name = material.profile.full_name
     for slug, text in material.masters.items():
         if name and name.lower() not in text.lower():
             warnings.append(f"master '{slug}' does not hold the name '{name}' from profile.yaml")
@@ -76,19 +69,19 @@ def master_warnings(material: Material) -> list[str]:
 def candidate_context(profile: CandidateProfile) -> str:
     """The structured facts a posting's requirements may hinge on
     (work rights, location, availability), which a CV alone does not carry."""
-    lines = []
-    if profile.personal.location:
-        lines.append(f"location: {profile.personal.location}")
-    for section in (profile.work_authorization, profile.availability):
-        lines += [f"{key.replace('_', ' ')}: {value}" for key, value in section.items() if value]
-    if profile.education_level:
-        lines.append(f"education level: {profile.education_level}")
-    return "\n".join(lines)
+    facts = {
+        "location": profile.location,
+        "work rights": profile.work_rights,
+        "needs visa sponsorship": profile.needs_sponsorship,
+        "notice period": profile.notice_period,
+        "highest degree": profile.highest_degree,
+    }
+    return "\n".join(f"{name}: {value}" for name, value in facts.items() if value)
 
 
 def contact_facts(profile: CandidateProfile) -> str:
     """Name, phone and address as forms ask for them, for the form agent."""
-    me = profile.personal
+    me = profile
     lines = [
         f"first name: {me.first_name}",
         f"last name: {me.last_name}",
@@ -98,8 +91,8 @@ def contact_facts(profile: CandidateProfile) -> str:
         f"phone country code (when asked apart): {me.phone_country_code}",
         f"phone without the country code: {me.phone_digits}",
     ]
-    address = me.address
     lines += [
-        f"address {key.replace('_', ' ')}: {value}" for key, value in address.model_dump().items() if value
+        f"address {key.replace('_', ' ')}: {getattr(me, key)}"
+        for key in ("street", "city", "region", "postal_code", "country")
     ]
     return "\n".join(line for line in lines if not line.endswith(": "))

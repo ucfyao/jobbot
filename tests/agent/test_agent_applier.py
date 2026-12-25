@@ -17,7 +17,6 @@ import pytest
 from jobbot.apply.agent import AFTER_SEND, AgentApplier
 from jobbot.apply.answers import AnswerBook, AnswerRule
 from jobbot.apply.base import ApplyContext, Filled, OutcomeKind
-from jobbot.apply.router import Sites
 from jobbot.browser.chrome import open_agent_browser
 from jobbot.domain.models import Application, Ats, BlockReason, CandidateProfile, Job, Platform, Status
 from jobbot.llm.provider import AgentResult
@@ -30,12 +29,10 @@ FORM = Path(__file__).resolve().parents[1] / "fixtures" / "agent" / "form.html"
 NOW = datetime(2026, 12, 19, tzinfo=UTC)
 PROFILE = CandidateProfile.model_validate(
     {
-        "personal": {
-            "first_name": "Alex",
-            "last_name": "Example",
-            "email": "alex@example.com",
-            "location": "Sydney, NSW",
-        }
+        "first_name": "Alex",
+        "last_name": "Example",
+        "email": "alex@example.com",
+        "location": "Sydney, NSW",
     }
 )
 Script = Callable[[FormTools, str], Awaitable[None]]
@@ -111,7 +108,6 @@ def applier(tmp_path: Path, agent: ScriptedAgent, book: AnswerBook | None = None
         PROFILE,
         book or AnswerBook(rules=[AnswerRule(match=["salary"], answer="140000")]),
         plugins=load_plugins(),
-        sites=Sites(blocked_sso=["accounts.google.com"]),
         profile_dir=tmp_path / "profile",
         traces=tmp_path / "traces",
         browser=lambda folder: open_agent_browser(folder, headless=True),

@@ -18,7 +18,7 @@ from jobbot.settings import Settings
     ],
 )
 def test_the_paper_follows_the_country_unless_chosen(country: str, paper: str, expected: str) -> None:
-    settings = Settings.model_validate({"search": {"where": {"country": country}}, "draft": {"paper": paper}})
+    settings = Settings.model_validate({"search": {"country": country}, "draft": {"paper": paper}})
     assert settings.paper == expected
 
 

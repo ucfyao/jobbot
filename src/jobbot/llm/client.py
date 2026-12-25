@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from pydantic import BaseModel
 
@@ -17,7 +17,7 @@ from jobbot.llm.claude_cli import ClaudeCLI
 from jobbot.llm.codex_cli import CodexCLI
 from jobbot.llm.provider import AgentResult, Provider, UsageLimitError
 from jobbot.llm.quota import QuotaGuard
-from jobbot.settings import Settings
+from jobbot.settings import Settings, StageName
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -41,13 +41,13 @@ class LLM:
     ) -> None:
         self.settings = settings
         self.providers = providers if providers is not None else build_providers(settings)
-        self.quota = QuotaGuard(conn, settings.quota.daily_calls)
+        self.quota = QuotaGuard(conn, settings.daily_calls)
         self.cache = cache if cache is not None else Cache(settings.data.cache / "llm")
 
     def route(self, stage: str) -> tuple[Provider, str | None]:
         """The provider and model configured for `stage`."""
         cfg = self.settings.providers
-        stage_cfg = cfg.stages.get(stage)
+        stage_cfg = self.settings.stages.get(cast(StageName, stage))
         name = (stage_cfg.provider if stage_cfg else None) or cfg.default
         return self.providers[name], stage_cfg.model if stage_cfg else None
 

@@ -29,7 +29,6 @@ Frame = Annotated[
 class AgentConfig(BaseModel):
     cdp_url: str
     hosts: list[str]
-    blocked_sso: list[str] = Field(default_factory=list)
     uploads: list[Path] = Field(default_factory=list)
     max_steps: int = 60
     result_path: Path
@@ -59,7 +58,7 @@ class Browser:
 
 def build(config: AgentConfig, page: Any = None) -> tuple[MCPServer, FormTools]:
     browser = Browser(config.cdp_url)
-    guard = Guard(config.hosts, config.blocked_sso, list(config.uploads), config.max_steps)
+    guard = Guard(config.hosts, list(config.uploads), config.max_steps)
 
     async def current() -> Any:
         return page if page is not None else await browser.page()

@@ -81,7 +81,7 @@ def cover_prompt(job: Job, material: Material, cv_text: str, master: str = "") -
         if template
         else ""
     )
-    name = material.profile.personal.full_name
+    name = material.profile.full_name
     prompt = prompts.load("cover").render(
         template=block,
         company=job.company,
@@ -127,7 +127,7 @@ async def cover(
 ) -> CoverReport:
     to_pdf = render or render_pdf
     report = CoverReport()
-    name = material.profile.personal.full_name
+    name = material.profile.full_name
     apps = repo.pending(conn, repo.Stage.COVER, limit, only=only)
     progress.expect("cover", len(apps))
     for app in apps:

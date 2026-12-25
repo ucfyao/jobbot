@@ -1,6 +1,6 @@
 """Daily subscription budget per stage, kept in the quota_ledger table.
 
-A stage may make at most `quota.daily_calls[stage]` CLI calls a day. Once any call hits the
+A stage may make at most `stages.<stage>.calls_a_day` CLI calls a day. Once any call hits the
 subscription's usage limit, every stage stops for the rest of the day.
 """
 

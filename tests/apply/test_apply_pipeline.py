@@ -11,7 +11,7 @@ from jobbot.apply.answers import AnswerBook, Answerer, AnswerRule, from_profile,
 from jobbot.apply.base import ApplyContext, ApplyOutcome, Blocked, Filled, OutcomeKind
 from jobbot.apply.easy_apply import EasyApplyRun, Given
 from jobbot.apply.email import EmailApplier, address
-from jobbot.apply.router import Route, Sites, route
+from jobbot.apply.router import Route, route
 from jobbot.db import repo
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import (
@@ -35,18 +35,17 @@ from jobbot.sources.liveness import Liveness
 
 PROFILE = CandidateProfile.model_validate(
     {
-        "personal": {
-            "first_name": "Alex",
-            "last_name": "Example",
-            "email": "alex@example.com",
-            "phone_country_code": "+61",
-            "phone": "400 111 222",
-        },
-        "work_authorization": {"status": "permanent resident", "sponsorship_needed": "no"},
-        "availability": {"notice_period": "2 weeks"},
+        "first_name": "Alex",
+        "last_name": "Example",
+        "email": "alex@example.com",
+        "phone_country_code": "+61",
+        "phone": "400 111 222",
+        "work_rights": "permanent resident",
+        "needs_sponsorship": "no",
+        "notice_period": "2 weeks",
     }
 )
-PROFILE.personal.location = "Sydney, NSW"
+PROFILE.location = "Sydney, NSW"
 
 
 # ── answers ──────────────────────────────────────────────────────────────────
@@ -105,7 +104,7 @@ def job(conn: sqlite3.Connection, platform: Platform = Platform.LINKEDIN, **fiel
 
 
 def test_routes(conn: sqlite3.Connection) -> None:
-    sites = Sites(manual_only=["careers.hardsite.com"])
+    by_hand = ["hardsite.com"]
     linkedin = repo.get_job(conn, job(conn))
     greenhouse = repo.get_job(
         conn,
@@ -125,26 +124,13 @@ def test_routes(conn: sqlite3.Connection) -> None:
         job(conn, Platform.INDEED, source_id="4", company="D", apply_url="https://careers.hardsite.com/1"),
     )
     assert linkedin and greenhouse and mail and hard
-    assert [route(j, sites) for j in (linkedin, greenhouse, mail, hard)] == [
+    assert [route(j, by_hand) for j in (linkedin, greenhouse, mail, hard)] == [
         Route.EASY_APPLY,
         Route.AGENT,
         Route.EMAIL,
         Route.MANUAL,
     ]
     assert address(mail) == "jobs@c.com"
-
-
-def test_sites_file_is_read(tmp_path: Path) -> None:
-    file = tmp_path / "sites.yaml"
-    file.write_text(
-        "blocked:\n  domains: [a.com]\nmanual_only:\n  domains: [b.com]\nblocked_sso: [accounts.google.com]\n"
-    )
-    sites = Sites.load(file)
-    assert (sites.blocked, sites.manual_only, sites.blocked_sso) == (
-        ["a.com"],
-        ["b.com"],
-        ["accounts.google.com"],
-    )
 
 
 # ── pipeline ─────────────────────────────────────────────────────────────────
@@ -215,7 +201,7 @@ async def test_dry_run_fills_and_keeps_the_application_ready(
     fake.run = EasyApplyRun(
         answers=[Given("Email", "a@b.c", "config"), Given("Heard of us", "LinkedIn", "agent")]
     )
-    report = await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    report = await apply(conn, lambda *_: fake, no, check=open_, submit=SubmitSettings())
     assert report.filled == 1 and fake.contexts[0].dry_run
     assert status(conn, app_id) == Status.READY
     assert repo.events_for(conn, app_id)[-1].to_status == Status.READY  # a try is not a status change
@@ -252,9 +238,7 @@ async def test_a_letter_with_a_gap_is_left_out_and_one_application_can_be_picked
     covers = []
     for app_id in ids:
         fake = FakeApplier(ApplyOutcome(kind=OutcomeKind.DRY_RUN))
-        await apply(
-            conn, lambda *_, f=fake: f, no, sites=Sites(), check=open_, submit=SubmitSettings(), only=[app_id]
-        )
+        await apply(conn, lambda *_, f=fake: f, no, check=open_, submit=SubmitSettings(), only=[app_id])
         [ctx] = fake.contexts
         assert ctx.application.id == app_id
         covers.append(ctx.cover_path and ctx.cover_path.name)
@@ -271,7 +255,7 @@ async def test_closed_postings_are_skipped_before_any_form(conn: sqlite3.Connect
     def never(*_: object) -> FakeApplier:
         raise AssertionError("no applier for a closed posting")
 
-    report = await apply(conn, never, no, sites=Sites(), check=closed, submit=SubmitSettings())
+    report = await apply(conn, never, no, check=closed, submit=SubmitSettings())
     assert report.closed == 1 and status(conn, app_id) == Status.SKIPPED
     stored = repo.get_job(conn, job_id)
     assert stored is not None and stored.closed_at is not None
@@ -279,7 +263,7 @@ async def test_closed_postings_are_skipped_before_any_form(conn: sqlite3.Connect
 
 async def test_forms_without_an_applier_go_to_the_person(conn: sqlite3.Connection, tmp_path: Path) -> None:
     app_id = ready(conn, tmp_path, job(conn, Platform.INDEED, apply_url="https://jobs.lever.co/acme/1"))
-    report = await apply(conn, lambda *_: None, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    report = await apply(conn, lambda *_: None, no, check=open_, submit=SubmitSettings())
     assert report.stuck == 1 and status(conn, app_id) == Status.READY
     assert "no applier" in report.lines[0]
     last = repo.last_try(conn, app_id)
@@ -298,14 +282,14 @@ async def test_a_job_with_no_link_goes_to_the_person(conn: sqlite3.Connection, t
         return Liveness.OPEN
 
     fails = FakeApplier(ApplyOutcome(kind=OutcomeKind.FAILED))
-    report = await apply(conn, lambda *_: fails, no, sites=Sites(), check=check, submit=SubmitSettings())
+    report = await apply(conn, lambda *_: fails, no, check=check, submit=SubmitSettings())
     assert report.stuck == 1 and report.failed == 0 and status(conn, app_id) == Status.READY
     assert "no link to apply to" in report.lines[0] and checked == []  # nothing to open
 
 
 async def test_linkedin_jobs_wait_for_a_session(conn: sqlite3.Connection, tmp_path: Path) -> None:
     app_id = ready(conn, tmp_path, job(conn))
-    report = await apply(conn, lambda *_: None, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    report = await apply(conn, lambda *_: None, no, check=open_, submit=SubmitSettings())
     assert status(conn, app_id) == Status.READY and "jobbot login linkedin" in report.lines[0]
 
 
@@ -329,7 +313,6 @@ async def test_quota_keeps_the_application_ready_and_stops(conn: sqlite3.Connect
         conn,
         lambda *_: Spent(ApplyOutcome(kind=OutcomeKind.FAILED)),
         no,
-        sites=Sites(),
         check=open_,
         submit=SubmitSettings(),
     )
@@ -355,7 +338,7 @@ async def test_live_send_asks_the_person_unless_the_auto_rule_approves(
         return False
 
     rules = SubmitSettings(auto_submit=True, auto_min_score=95)
-    await apply(conn, appliers, person, sites=Sites(), check=open_, submit=rules, dry_run=False)
+    await apply(conn, appliers, person, check=open_, submit=rules, dry_run=False)
     assert fakes[asked].approved == [False] and fakes[auto].approved == [True]
     assert len(questions) == 1  # only the job under the auto threshold was put to the person
     assert not auto_approves(SubmitSettings(auto_submit=True, auto_min_score=85), 90, ["judge: stretch"])
@@ -396,7 +379,6 @@ async def test_only_a_send_or_a_skip_changes_the_status(conn: sqlite3.Connection
             conn,
             lambda *_, fake=fake: fake,
             yes,
-            sites=Sites(),
             check=open_,
             submit=SubmitSettings(),
             dry_run=False,
@@ -425,7 +407,7 @@ async def test_linkedin_external_link_is_kept_for_the_next_route(
     ready(conn, tmp_path, job_id)
     fake = FakeApplier(ApplyOutcome(kind=OutcomeKind.BLOCKED, blocked=Blocked(reason=BlockReason.OTHER)))
     fake.run = type("Run", (), {"answers": [], "external_url": "https://jobs.lever.co/acme/9"})()  # type: ignore[attr-defined]
-    await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    await apply(conn, lambda *_: fake, no, check=open_, submit=SubmitSettings())
     stored = repo.get_job(conn, job_id)
     assert (
         stored is not None and stored.apply_url == "https://jobs.lever.co/acme/9" and stored.ats == Ats.LEVER
@@ -445,7 +427,7 @@ async def test_email_jobs_get_a_draft_with_attachments(conn: sqlite3.Connection,
     def appliers(route: Route, *_: object) -> EmailApplier | None:
         return EmailApplier(PROFILE) if route == Route.EMAIL else None
 
-    report = await apply(conn, appliers, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    report = await apply(conn, appliers, no, check=open_, submit=SubmitSettings())
     assert report.stuck == 1 and status(conn, app_id) == Status.READY
     draft = email.message_from_bytes((app.cv_path.parent / "application.eml").read_bytes())
     assert draft["To"] == "jobs@acme.com" and "Backend Engineer" in draft["Subject"]
@@ -461,7 +443,7 @@ async def test_apply_reports_each_application(conn: sqlite3.Connection, tmp_path
     )
     seen: list[progress.Event] = []
     with progress.reporting(seen.append):
-        await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+        await apply(conn, lambda *_: fake, no, check=open_, submit=SubmitSettings())
     assert seen[0].kind == "start" and seen[0].total == 2
     done = {e.application_id: e.result for e in seen if e.kind == "item" and e.result != "busy"}
     assert done == {sent_id: "ok", manual_id: "warn"}
@@ -475,7 +457,7 @@ async def test_an_unconfirmed_send_is_a_warning_because_it_needs_the_person(
     fake = FakeApplier(ApplyOutcome(kind=OutcomeKind.UNCONFIRMED))
     seen: list[progress.Event] = []
     with progress.reporting(seen.append):
-        await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+        await apply(conn, lambda *_: fake, no, check=open_, submit=SubmitSettings())
     assert [e.result for e in seen if e.kind == "item" and e.result != "busy"] == ["warn"]
 
 
@@ -487,7 +469,7 @@ async def test_apply_ends_its_stage_when_something_raises(conn: sqlite3.Connecti
 
     seen: list[progress.Event] = []
     with progress.reporting(seen.append), pytest.raises(RuntimeError):
-        await apply(conn, lambda *_: None, no, sites=Sites(), check=broken, submit=SubmitSettings())
+        await apply(conn, lambda *_: None, no, check=broken, submit=SubmitSettings())
     assert (seen[-1].stage, seen[-1].kind, seen[-1].result) == ("apply", "end", "error")
     assert seen[-1].errors == ("RuntimeError: no network",)
 
@@ -518,9 +500,7 @@ async def test_an_open_form_holds_the_application_and_a_stop_lets_it_go(
     app_id = ready(conn, tmp_path, job(conn))
     slow = SlowApplier()
     rules = SubmitSettings()
-    going = asyncio.create_task(
-        apply(conn, lambda *_: slow, no, sites=Sites(), check=open_, submit=rules, dry_run=False)
-    )
+    going = asyncio.create_task(apply(conn, lambda *_: slow, no, check=open_, submit=rules, dry_run=False))
     await slow.filling.wait()
     app = repo.get_application(conn, app_id)
     assert app is not None and app.status == Status.READY and app.filling_since is not None
@@ -550,7 +530,6 @@ async def test_a_stop_while_sending_waits_until_it_is_recorded(
             conn,
             lambda *_: slow,
             no if auto else yes,
-            sites=Sites(),
             check=open_,
             submit=SubmitSettings(auto_submit=auto),
             dry_run=False,
@@ -576,9 +555,7 @@ async def test_ctrl_c_while_sending_leaves_it_to_the_person(conn: sqlite3.Connec
     slow = SlowApplier()
     slow.filled.set()
     rules = SubmitSettings(auto_submit=True)
-    going = asyncio.create_task(
-        apply(conn, lambda *_: slow, no, sites=Sites(), check=open_, submit=rules, dry_run=False)
-    )
+    going = asyncio.create_task(apply(conn, lambda *_: slow, no, check=open_, submit=rules, dry_run=False))
     await slow.sending.wait()
     going.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -607,7 +584,6 @@ async def test_an_error_after_the_send_leaves_it_to_the_person(
         conn,
         lambda *_: Breaks(ApplyOutcome(kind=OutcomeKind.FAILED), ask=True),
         yes,
-        sites=Sites(),
         check=open_,
         submit=SubmitSettings(),
         dry_run=False,
@@ -633,7 +609,7 @@ async def test_one_skipped_while_another_is_filled_is_left_alone(
             return await super().apply(ctx, approve)
 
     fake = SkipsTheOther(ApplyOutcome(kind=OutcomeKind.FAILED, evidence="crash"))
-    report = await apply(conn, lambda *_: fake, no, sites=Sites(), check=open_, submit=SubmitSettings())
+    report = await apply(conn, lambda *_: fake, no, check=open_, submit=SubmitSettings())
     assert filled == [first] and report.failed == 1
     assert status(conn, second) == Status.SKIPPED
 
@@ -643,12 +619,10 @@ def test_names_and_phone_codes_are_answered_from_their_own_fields() -> None:
 
     me = CandidateProfile.model_validate(
         {
-            "personal": {
-                "first_name": "Mei",
-                "last_name": "Chen",
-                "phone_country_code": "+44",
-                "phone": "7700 900123",
-            }
+            "first_name": "Mei",
+            "last_name": "Chen",
+            "phone_country_code": "+44",
+            "phone": "7700 900123",
         }
     )
 
@@ -677,17 +651,17 @@ def test_the_notice_period_answers_every_way_of_asking_it(question: str) -> None
 @pytest.mark.parametrize(
     ("rights", "expected"),
     [
-        ({"status": "Citizen", "sponsorship_needed": "no"}, "Yes"),
-        ({"status": "Student visa", "sponsorship_needed": "yes"}, None),
-        ({"sponsorship_needed": "yes"}, None),
-        ({"sponsorship_needed": "no"}, None),
-        ({"status": "Citizen"}, None),
+        ({"work_rights": "Citizen", "needs_sponsorship": "no"}, "Yes"),
+        ({"work_rights": "Student visa", "needs_sponsorship": "yes"}, None),
+        ({"needs_sponsorship": "yes"}, None),
+        ({"needs_sponsorship": "no"}, None),
+        ({"work_rights": "Citizen"}, None),
         ({}, None),
     ],
 )
 def test_the_right_to_work_is_claimed_only_when_the_profile_settles_it(
     rights: dict[str, str], expected: str | None
 ) -> None:
-    me = CandidateProfile.model_validate({"work_authorization": rights})
+    me = CandidateProfile.model_validate(rights)
     answer = from_profile("Are you authorized to work here?", "radio", ["Yes", "No"], me)
     assert (answer.value if answer else None) == expected

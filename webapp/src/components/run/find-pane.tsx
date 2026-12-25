@@ -1,9 +1,8 @@
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import type { Board, EmployersValues, FormFile, Overview, SearchQuery, SettingsValues, Where } from '@/api/types'
+import type { Board, EmployersValues, Overview, SearchQuery, SettingsValues, Where } from '@/api/types'
 import { CallsRow, More, NumberRow, Pick, Row } from '@/components/run/run-fields'
-import { TextToggle } from '@/components/settings/as-text'
 import { Problems, Rows, TagInput } from '@/components/settings/form-kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -23,10 +22,9 @@ export const SITES: { id: string; title: string; description: string }[] = [
   { id: 'smartextract', title: 'Career pages', description: 'Any other, read by the model' },
 ]
 
-/** Where a search is made: search.where with the parts the search names itself. */
+/** Where a search is made: the usual place, with the parts the search names itself. */
 export function placeOf(where: Where, query: SearchQuery): Where {
-  const own = Object.fromEntries(Object.entries(query.where ?? {}).filter(([, v]) => typeof v === 'string' && v.trim()))
-  return { ...where, ...own }
+  return { country: query.country.trim() || where.country, region: query.region.trim() || where.region, city: query.city.trim() || where.city }
 }
 const indeedText = (country: string, available: boolean | null) =>
   available === null ? 'Indeed: set the country first' : available ? `Indeed ${country}` : `Indeed: not available in ${country}`
@@ -47,13 +45,11 @@ interface Props {
   config: RunConfig
   settings: SettingsValues
   overview: Overview | null
-  onText: (file: FormFile, at: string) => void // shows a file as text in the place of the pane
 }
 
-export function FindPane({ config, settings, overview, onText }: Props) {
+export function FindPane({ config, settings, overview }: Props) {
   const { search, platforms } = settings
   const employers = config.view?.employers ?? null
-  const sites = config.view?.sites ?? null
   const indeedAvailable = config.view?.indeed_available ?? null
   const save = (path: string, value: unknown) => config.save('settings.yaml', path, value)
   const cvs = (config.view?.files ?? []).filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name.slice(8, -3))
@@ -61,7 +57,7 @@ export function FindPane({ config, settings, overview, onText }: Props) {
     ...new Set(
       search.queries
         .filter((q) => q.enabled)
-        .map((q) => placeOf(search.where, q))
+        .map((q) => placeOf(search, q))
         .flatMap((w) => [w.city, w.region, w.country])
         .map((p) => p.trim())
         .filter(Boolean),
@@ -79,7 +75,7 @@ export function FindPane({ config, settings, overview, onText }: Props) {
         title="Where you look for work"
         wide
         hint="Every search is made here unless it names its own city. Indeed has no site in some countries: a run then says so and skips it."
-        errors={config.problemsAt('search.where')}
+        errors={(['country', 'region', 'city'] as const).flatMap((part) => config.problemsAt(`search.${part}`))}
       >
         <div className="grid gap-2 sm:grid-cols-3">
           {(['country', 'region', 'city'] as const).map((part) => (
@@ -88,25 +84,25 @@ export function FindPane({ config, settings, overview, onText }: Props) {
               aria-label={part === 'region' ? 'State or region' : part === 'country' ? 'Country' : 'City'}
               placeholder={part === 'country' ? 'Country, e.g. United Kingdom' : part === 'region' ? 'State / region (optional)' : 'City (optional)'}
               list={part === 'country' ? COUNTRY_LIST : undefined}
-              defaultValue={search.where[part]}
-              onBlur={(e) => e.target.value.trim() !== search.where[part] && save(`search.where.${part}`, e.target.value.trim())}
+              defaultValue={search[part]}
+              onBlur={(e) => e.target.value.trim() !== search[part] && save(`search.${part}`, e.target.value.trim())}
             />
           ))}
         </div>
         <CountryList />
       </Row>
-      <Searches config={config} queries={search.queries} where={search.where} cvs={cvs} />
+      <Searches config={config} queries={search.queries} where={search} cvs={cvs} />
       <Row
         title="Sites"
         wide
-        hint={platforms.jobspy && indeedAvailable === false && indeedText(search.where.country, false)}
+        hint={platforms.jobspy && indeedAvailable === false && indeedText(search.country, false)}
         errors={config.problemsAt('platforms')}
       >
         <div className="flex flex-wrap gap-2">
           {SITES.map((site) => {
             const on = Boolean(platforms[site.id])
             return (
-              <Button key={site.id} size="sm" variant={on ? 'secondary' : 'outline'} aria-pressed={on} title={site.id === 'jobspy' ? indeedText(search.where.country, indeedAvailable) : site.description} className={cn('rounded-full', !on && 'text-muted-foreground')} onClick={() => save(`platforms.${site.id}`, !on)}>
+              <Button key={site.id} size="sm" variant={on ? 'secondary' : 'outline'} aria-pressed={on} title={site.id === 'jobspy' ? indeedText(search.country, indeedAvailable) : site.description} className={cn('rounded-full', !on && 'text-muted-foreground')} onClick={() => save(`platforms.${site.id}`, !on)}>
                 {on && <CheckIcon />} {site.title}
               </Button>
             )
@@ -116,20 +112,13 @@ export function FindPane({ config, settings, overview, onText }: Props) {
       <NumberRow config={config} path="search.max_age_days" value={search.max_age_days} title="Posted within" options={[1, 3, 7, 14, 30]} min={1} max={90} text={(n) => (n === 1 ? 'Last day' : `Last ${n} days`)} />
       <More>
         <NumberRow config={config} path="search.max_per_query" value={search.max_per_query} title="Postings per search" options={[25, 50, 100]} min={1} max={500} text={(n) => `Up to ${n}`} />
-        {employers && <Companies config={config} employers={employers} platforms={platforms} onText={() => onText('employers.yaml', '')} />}
+        {employers && <Companies config={config} employers={employers} platforms={platforms} />}
         {lists('Leave out titles with', 'search.exclude_titles', search.exclude_titles, 'e.g. intern')}
         {lists('Leave out companies', 'search.exclude_companies', search.exclude_companies, 'e.g. Acme Recruitment')}
         {lists('Leave out descriptions with', 'search.exclude_description_terms', search.exclude_description_terms, 'e.g. security clearance')}
-        {lists('Places to keep', 'search.location.accept_patterns', search.location.accept_patterns, places.length ? `From your searches: ${places.join(', ')}` : 'e.g. a nearby town')}
-        {lists('Places to drop', 'search.location.reject_patterns', search.location.reject_patterns, 'e.g. a place too far to travel')}
-        {sites && (
-          <Row title="Sites you apply to yourself" wide errors={config.problemsAt('blocked')}>
-            <div className="flex items-start gap-1">
-              <TagInput aria-label="Sites you apply to yourself" placeholder="e.g. example-recruiter.com" value={sites.blocked.domains} onChange={(v) => config.save('sites.yaml', 'blocked.domains', v)} />
-              <TextToggle of="sites" onClick={() => onText('sites.yaml', '')} />
-            </div>
-          </Row>
-        )}
+        {lists('Places to keep', 'search.keep_places', search.keep_places, places.length ? `From your searches: ${places.join(', ')}` : 'e.g. a nearby town')}
+        {lists('Places to drop', 'search.drop_places', search.drop_places, 'e.g. a place too far to travel')}
+        {lists('Sites you apply to yourself', 'submit.by_hand_sites', settings.submit.by_hand_sites, 'e.g. example-recruiter.com')}
         <CallsRow config={config} settings={settings} overview={overview} stage="discover" title="Model calls to find" />
         <CallsRow config={config} settings={settings} overview={overview} stage="enrich" title="Model calls to read" />
       </More>
@@ -140,7 +129,7 @@ export function FindPane({ config, settings, overview, onText }: Props) {
 /** One line per search; the one that is clicked opens for editing. */
 function Searches({ config, queries, where, cvs }: { config: RunConfig; queries: SearchQuery[]; where: Where; cvs: string[] }) {
   const [open, setOpen] = useState<number | 'new' | null>(null)
-  const save = (next: SearchQuery[]) => config.save('settings.yaml', 'search.queries', next)
+  const save = (next: SearchQuery[], toFile: unknown = next) => config.save('settings.yaml', 'search.queries', next, toFile)
   const change = (i: number, part: Partial<SearchQuery>) => save(queries.map((q, j) => (j === i ? { ...q, ...part } : q)))
 
   function remove(i: number) {
@@ -193,11 +182,12 @@ function Searches({ config, queries, where, cvs }: { config: RunConfig; queries:
       </ul>
       {open === 'new' && (
         <SearchFields
-          query={{ keywords: '', where: null, remote_ok: true, enabled: true, master: '' }}
+          query={{ keywords: '', country: '', region: '', city: '', remote_ok: true, enabled: true, master: '' }}
           cvs={cvs}
           onSave={(next) => {
             setOpen(null)
-            save([...queries, next])
+            // Only what was filled in is written: the rest are defaults.
+            save([...queries, next], [...queries, Object.fromEntries(Object.entries(next).filter(([, value]) => value !== '' && value !== true))])
           }}
           onCancel={() => setOpen(null)}
         />
@@ -225,8 +215,8 @@ function SearchFields({ query, cvs, onSave, onCancel, onDelete }: { query: Searc
         <Input
           aria-label="City for this search"
           placeholder="City, only for this search (optional)"
-          value={draft.where?.city ?? ''}
-          onChange={(e) => setDraft({ ...draft, where: e.target.value ? { ...draft.where, city: e.target.value } : null })}
+          value={draft.city}
+          onChange={(e) => setDraft({ ...draft, city: e.target.value })}
         />
       </div>
       {(cvs.length > 1 || draft.master) && (
@@ -262,7 +252,7 @@ function SearchFields({ query, cvs, onSave, onCancel, onDelete }: { query: Searc
 }
 
 /** The companies searched directly, for the sites that are on. */
-function Companies({ config, employers, platforms, onText }: { config: RunConfig; employers: EmployersValues; platforms: Record<string, boolean>; onText: () => void }) {
+function Companies({ config, employers, platforms }: { config: RunConfig; employers: EmployersValues; platforms: Record<string, boolean> }) {
   const [shown, setShown] = useState(false)
   const count = BOARDS.reduce((n, b) => n + employers[b.id].length, 0) + employers.workday.length + employers.career_pages.length
   const saveBoards = (id: 'greenhouse' | 'lever' | 'ashby', slugs: string[]) => {
@@ -277,7 +267,6 @@ function Companies({ config, employers, platforms, onText }: { config: RunConfig
         <Button variant="outline" className="w-full" aria-expanded={shown} onClick={() => setShown(!shown)}>
           {shown ? 'Done' : `Edit ${count}`}
         </Button>
-        <TextToggle of="companies" onClick={onText} />
       </Row>
       {shown && (
         <div className="space-y-5 py-4">

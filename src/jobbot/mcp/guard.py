@@ -42,10 +42,13 @@ def allowed_hosts(form_url: str, plugin_hosts: tuple[str, ...] = ()) -> list[str
     return list(dict.fromkeys(h for h in hosts if h))
 
 
+# Third-party sign-in the agent must never use. A safety rule, not a setting.
+BLOCKED_SSO = ("accounts.google.com", "login.microsoftonline.com", "www.linkedin.com/oauth")
+
+
 @dataclass
 class Guard:
     hosts: list[str]
-    blocked_sso: list[str] = field(default_factory=list)
     uploads: list[Path] = field(default_factory=list)
     max_steps: int = 60
     steps: int = 0
@@ -57,7 +60,7 @@ class Guard:
             return ""
         host = (parts.hostname or "").lower()
         target = f"{host}{parts.path}"
-        if any(target.startswith(sso.lower()) for sso in self.blocked_sso):
+        if any(target.startswith(sso) for sso in BLOCKED_SSO):
             return f"{host} is a third-party sign-in: never sign in through another account"
         if not any(host == known or host.endswith("." + known) for known in self.hosts):
             return f"{host or url} is not the form's site: stay on {', '.join(self.hosts) or 'the form page'}"

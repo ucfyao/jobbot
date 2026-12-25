@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 from jobbot.domain.models import CandidateProfile, Job
 from jobbot.llm import prompts
 from jobbot.llm.client import LLM
-from jobbot.settings import load_yaml
+from jobbot.settings import ConfigModel, load_yaml
 
 STAGE = "answer"
 
@@ -39,7 +39,7 @@ MANUAL_PATTERNS = (
 NOTICE_QUESTIONS = ("notice period", "when can you start", "earliest start")
 
 
-class AnswerRule(BaseModel):
+class AnswerRule(ConfigModel):
     match: list[str]
     answer: str = ""  # empty: the rule is off, the question goes to the person
 
@@ -118,43 +118,42 @@ def from_profile(
 ) -> Answer | None:
     """An answer the profile settles by rule, if any."""
     lowered = question.lower()
-    personal = profile.personal
+    me = profile
     if not options:
-        if any(word in lowered for word in ("first name", "given name")) and personal.first_name:
-            return Answer(personal.first_name, "rule", "profile.first_name")
-        if any(word in lowered for word in ("last name", "surname", "family name")) and personal.last_name:
-            return Answer(personal.last_name, "rule", "profile.last_name")
+        if any(word in lowered for word in ("first name", "given name")) and me.first_name:
+            return Answer(me.first_name, "rule", "profile.first_name")
+        if any(word in lowered for word in ("last name", "surname", "family name")) and me.last_name:
+            return Answer(me.last_name, "rule", "profile.last_name")
         asks_name = "full name" in lowered or lowered.strip(" *:?") in ("name", "your name")
-        if asks_name and personal.full_name:
-            return Answer(personal.full_name, "rule", "profile.full_name")
-    code = personal.phone_country_code
+        if asks_name and me.full_name:
+            return Answer(me.full_name, "rule", "profile.full_name")
+    code = me.phone_country_code
     if "country code" in lowered and code and options:
         pattern = re.compile(re.escape(code) + r"(?!\d)")
         if picked := next((option for option in options if pattern.search(option.replace(" ", ""))), None):
             return Answer(picked, "rule", "profile.phone_country_code")
-    if ("phone" in lowered or "mobile" in lowered) and personal.phone and not options:
+    if ("phone" in lowered or "mobile" in lowered) and me.phone and not options:
         # The number without its code: forms that take one phone field are filled by the agent, which
         # gets the international form too (facts/profile.py contact_facts).
-        return Answer(personal.phone_digits, "rule", "profile.phone")
-    if "email" in lowered and personal.email and not options:
-        return Answer(personal.email, "rule", "profile.email")
-    notice = profile.availability.get("notice_period")
+        return Answer(me.phone_digits, "rule", "profile.phone")
+    if "email" in lowered and me.email and not options:
+        return Answer(me.email, "rule", "profile.email")
+    notice = me.notice_period
     asks_notice = any(phrase in lowered for phrase in NOTICE_QUESTIONS)
     if asks_notice and notice and (value := _fit(notice, options)):
-        return Answer(value, "rule", "profile.availability.notice_period")
-    city = personal.location.split(",")[0].strip().lower()
+        return Answer(value, "rule", "profile.notice_period")
+    city = me.location.split(",")[0].strip().lower()
     lives_there = bool(city) and city in lowered and any(w in lowered for w in ("based", "located", "live"))
     if lives_there and (value := _yes_no(options, True)):
         return Answer(value, "rule", "profile.location")
-    rights = profile.work_authorization
-    needed = normalized(rights.get("sponsorship_needed", ""))
+    needed = normalized(me.needs_sponsorship)
     # Yes only when the person wrote their work rights and needs no sponsorship; the rest is theirs to say.
-    settled = bool(rights.get("status", "").strip()) and needed == "no"
+    settled = bool(me.work_rights.strip()) and needed == "no"
     asks_rights = any(p in lowered for p in ("authorized to work", "authorised to work", "work rights"))
     if asks_rights and settled and (value := _yes_no(options, True)):
-        return Answer(value, "rule", "profile.work_authorization")
+        return Answer(value, "rule", "profile.work_rights")
     if "sponsorship" in lowered and needed in ("yes", "no") and (value := _yes_no(options, needed == "yes")):
-        return Answer(value, "rule", "profile.work_authorization.sponsorship_needed")
+        return Answer(value, "rule", "profile.needs_sponsorship")
     return None
 
 
@@ -195,18 +194,19 @@ class Answerer:
 
     async def _draft(self, question: str) -> str:
         assert self.llm is not None and self.job is not None
-        personal = self.profile.personal
+        me = self.profile
         facts = [
-            f"location: {personal.location}",
-            *(f"{k}: {v}" for k, v in self.profile.work_authorization.items()),
+            f"location: {me.location}",
+            f"work rights: {me.work_rights}",
+            f"needs visa sponsorship: {me.needs_sponsorship}",
         ]
         prompt = prompts.load("answer_question").render(
-            name=personal.full_name,
+            name=me.full_name,
             company=self.job.company,
             title=self.job.title,
             question=question,
             profile="\n".join(facts),
             description=self.job.description[:1500],
         )
-        system = prompts.load("answer_system").render(name=personal.full_name)
+        system = prompts.load("answer_system").render(name=me.full_name)
         return (await self.llm.complete_text(STAGE, prompt, system=system)).strip()[:600]

@@ -1,7 +1,7 @@
 import { ArrowLeftIcon, ChevronRightIcon, OctagonAlertIcon, PlayIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { getSchedule, startRun } from '@/api/client'
-import type { FormFile, MissingItem, Overview } from '@/api/types'
+import type { MissingItem, Overview } from '@/api/types'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
 import { FileText, TextToggle } from '@/components/settings/as-text'
@@ -43,7 +43,7 @@ interface Props {
   stageNeeds: Record<string, string[]> // step -> the facts it needs
   onFill: (item: MissingItem) => void // go where it is filled in
   onConfigSaved: () => void // a setting saved here may fill one in
-  onFixConfig: () => void
+  onFixConfig: () => void // to the file that does not load, in Settings
   onReview: () => void // the CVs that wait, in Matched
   onStarted: () => void
   onError: (message: string) => void
@@ -73,22 +73,11 @@ export function RunDialog({
   const schedule = useRefreshable(getSchedule, [open])
   const [inPane, setInPane] = useState(false) // on a narrow screen: the settings, not the list of steps
   const [starting, setStarting] = useState(false)
-  const [asText, setAsText] = useState<{ file: FormFile; at: string } | null>(null) // the pane shown as the text of its file
-  const toFix = brokenFile(configErrors)
-  const fixHere = toFix?.page === 'run'
-  useEffect(() => {
-    if (open && fixHere) setInPane(true) // on a narrow screen too, the file to fix is what shows
-  }, [open, fixHere])
-
+  const [asText, setAsText] = useState(false) // the pane shown as the text of settings.yaml
   const settings = config.view?.settings ?? null
   const ticked = STEPS.filter((step) => choice.steps.includes(step.id))
   const stages = ticked.flatMap((step) => step.stages)
   const blocking = missing.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key)))
-  // A file that does not load has no form: its text stands in for the pane.
-  const view = config.view
-  const broken: FormFile | null =
-    view === null || pane === 'daily' ? null : !view.settings ? 'settings.yaml' : pane !== 'find' ? null : !view.employers ? 'employers.yaml' : !view.sites ? 'sites.yaml' : null
-  const text = broken ? { file: broken, at: '' } : asText
   const searches = settings?.search.queries ?? []
   const searching = searches.filter((q) => q.enabled).length
   const nowhere = settings !== null && choice.steps.includes('find') && (searching === 0 || !Object.values(settings.platforms).some(Boolean))
@@ -119,14 +108,14 @@ export function RunDialog({
   /** Back from the text to the form; false when the person stays with unsaved edits. */
   function leaveText(): boolean {
     if (!mayLeave()) return false
-    setAsText(null)
+    setAsText(false)
     return true
   }
 
-  /** Shows a file in the place of the pane, once what was just changed in the form is in it. */
-  async function openText(file: FormFile, at: string) {
+  /** Shows the file in the place of the pane, once what was just changed in the form is in it. */
+  async function openText() {
     await config.saved()
-    setAsText({ file, at })
+    setAsText(true)
   }
 
   function show(id: RunPane) {
@@ -210,11 +199,11 @@ export function RunDialog({
             </Button>
             <div className="flex min-h-7 items-center justify-between gap-2">
               <h3 className="font-medium">{current.title}</h3>
-              {pane !== 'daily' && settings && !broken && (
-                <TextToggle of={current.title} on={asText !== null} onClick={() => (asText ? leaveText() : void openText('settings.yaml', SECTION[pane]))} />
+              {pane !== 'daily' && settings && (
+                <TextToggle of={current.title} on={asText} onClick={() => (asText ? leaveText() : void openText())} />
               )}
             </div>
-            {text ? <p className="text-sm text-muted-foreground">{text.file}</p> : current.about && <p className="text-sm text-muted-foreground">{current.about}</p>}
+            {asText ? <p className="text-sm text-muted-foreground">settings.yaml</p> : current.about && <p className="text-sm text-muted-foreground">{current.about}</p>}
             <div className="mb-2" />
             {pane === 'daily' ? (
               <DailyRun schedule={schedule.data} onChange={schedule.refresh} missing={missing.length} />
@@ -224,21 +213,22 @@ export function RunDialog({
                 <Skeleton className="h-12" />
                 <Skeleton className="h-12" />
               </div>
-            ) : text || settings === null ? (
-              text && (
-                <FileText
-                  {...text}
-                  height="min(32vh, 16rem)"
-                  onSaved={() => {
-                    void config.reload()
-                    onConfigSaved()
-                  }}
-                  onClose={broken ? undefined : () => setAsText(null)}
-                />
-              )
+            ) : settings === null ? (
+              <p className="text-sm text-muted-foreground">settings.yaml does not load: fix it in Settings.</p>
+            ) : asText ? (
+              <FileText
+                file="settings.yaml"
+                at={SECTION[pane]}
+                height="min(32vh, 16rem)"
+                onSaved={() => {
+                  void config.reload()
+                  onConfigSaved()
+                }}
+                onClose={() => setAsText(false)}
+              />
             ) : (
               <>
-                {pane === 'find' && <FindPane {...{ config, settings, overview }} onText={(file, at) => void openText(file, at)} />}
+                {pane === 'find' && <FindPane {...{ config, settings, overview }} />}
                 {pane === 'score' && <ScorePane {...{ config, settings, overview }} />}
                 {pane === 'draft' && <DraftPane {...{ config, settings, overview }} />}
                 {pane === 'approve' && <ApprovePane {...{ config, settings, overview, onReview }} ticked={choice.steps.includes('approve')} />}
@@ -251,8 +241,7 @@ export function RunDialog({
           </section>
         </div>
 
-        {/* The one error of the file open above is said there. */}
-        {configErrors.length > 0 && !(broken && configErrors.length === 1) && (
+        {configErrors.length > 0 && (
           <Alert variant="destructive" className="rounded-none border-x-0 border-b-0">
             <OctagonAlertIcon />
             <AlertTitle>The config has errors: runs will not start until they are fixed</AlertTitle>
@@ -262,8 +251,8 @@ export function RunDialog({
                   <li key={e}>{e}</li>
                 ))}
               </ul>
-              {toFix && !(fixHere && broken) && (
-                <Button size="sm" variant="outline" className="mt-2" onClick={() => (fixHere ? show('find') : onFixConfig())}>
+              {brokenFile(configErrors) && (
+                <Button size="sm" variant="outline" className="mt-2" onClick={onFixConfig}>
                   Fix it
                 </Button>
               )}
@@ -303,7 +292,7 @@ export function RunDialog({
                       ? `${blocking.length} to fill in first.`
                       : ''}
           </p>
-          <Button disabled={busy || starting || nowhere || text !== null || ticked.length === 0 || configErrors.length > 0 || blocking.length > 0} onClick={start}>
+          <Button disabled={busy || starting || nowhere || asText || ticked.length === 0 || configErrors.length > 0 || blocking.length > 0} onClick={start}>
             <PlayIcon /> Run {ticked.length} step{ticked.length === 1 ? '' : 's'}
           </Button>
         </div>
