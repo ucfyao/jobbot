@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Config } from '@/hooks/useConfig'
 import { callText, CLAUDE_MODELS, modelFor, PROGRAMS, routing } from '@/lib/models'
-import { MODEL_STAGES, type StepId, STEPS } from '@/lib/steps'
+import { MODEL_STAGES, type StepId } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
 const DEFAULT = 'default'
@@ -132,16 +132,17 @@ function DefaultProgram({ config, usage }: { config: Config; usage: UsageView | 
 }
 
 // One line on a wide pane; on a narrow one the model goes under the name, where its text has room.
-const LINE = 'grid grid-cols-[minmax(0,1fr)_8.5rem] items-center gap-x-3 gap-y-1.5 @lg/models:grid-cols-[minmax(0,1fr)_14rem_8.5rem]'
+const LINE = 'grid grid-cols-[minmax(0,1fr)_2.5rem_6rem] items-center gap-x-3 gap-y-1.5 @lg/models:grid-cols-[minmax(0,1fr)_13rem_2.5rem_6rem]'
+const HEAD = 'flex items-center gap-1.5 pl-[11px] whitespace-nowrap' // over the text in the fields, not their border
 
-/** The model of each stage of these steps, and its calls: those made today and how many it may make. With several steps, the default program comes first. */
+/** The model of each stage of these steps, the calls it made today and how many it may make. With several steps, the default program comes first. */
 export function ModelRows({ steps, config, usage }: { steps: StepId[]; config: Config; usage: UsageView | null }) {
   const settings = config.view?.settings
   if (!settings) return null
   return (
     <div className="@container/models text-sm">
       {steps.length > 1 && (
-        <div className={cn(LINE, 'mb-4')}>
+        <div className={cn(LINE, 'mb-3 border-b pb-3')}>
           <div className="min-w-0 @max-lg/models:col-span-full">
             Default program
             <Problems errors={config.problemsAt('providers.default')} />
@@ -151,45 +152,35 @@ export function ModelRows({ steps, config, usage }: { steps: StepId[]; config: C
           </div>
         </div>
       )}
-      <div className={cn(LINE, 'mb-2')}>
+      <div className={cn(LINE, 'mb-2 text-xs text-muted-foreground')}>
         <span className="@max-lg/models:hidden" />
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span className={cn(HEAD, '@max-lg/models:pl-0')}>
           Model <Help of="Model" text={config.help('settings.stages.model')} />
         </span>
-        <span className="ml-auto flex w-20 items-center justify-between text-xs whitespace-nowrap text-muted-foreground">
+        <span className="text-right">Today</span>
+        <span className={HEAD}>
           Calls a day <Help of="Calls a day" text={config.help('settings.stages.calls_a_day')} />
         </span>
       </div>
-      {steps.map((step) => (
-        <div key={step} className="space-y-3 @lg/models:space-y-2">
-          {steps.length > 1 && <h3 className="mt-4 text-xs font-medium text-muted-foreground">{STEPS.find((s) => s.id === step)?.title}</h3>}
-          {MODEL_STAGES.filter((stage) => stage.step === step).map(({ id, title }) => {
-            const cap = settings.stages[id]?.calls_a_day ?? 0
-            const used = usage?.calls_today[id] ?? 0
-            return (
-              <div key={id} role="group" aria-label={title} className={LINE}>
-                <div className="min-w-0">
-                  {title}
-                  <Problems errors={config.problemsAt(`stages.${id}`)} />
-                </div>
-                <div className="min-w-0 @max-lg/models:order-last @max-lg/models:col-span-full">
-                  <ModelPick stage={id} label={title} config={config} usage={usage} />
-                </div>
-                <div className="flex items-center justify-end gap-1.5">
-                  {(cap > 0 || used > 0) && (
-                    <span className={cn('text-muted-foreground tabular-nums', cap > 0 && used >= cap && 'text-amber-700 dark:text-amber-400')} title={`${used} today`}>
-                      {used} /
-                    </span>
-                  )}
-                  <div className="w-20 shrink-0">
-                    <NumberPick tight label={`Calls a day: ${title}`} value={cap} options={[0, 10, 20, 50, 100, 200]} min={0} max={1000} text={(n) => (n === 0 ? 'Off' : String(n))} onChange={(n) => void config.save('settings.yaml', `stages.${id}.calls_a_day`, n)} />
-                  </div>
-                </div>
+      <div className="space-y-3 @lg/models:space-y-2">
+        {MODEL_STAGES.filter((stage) => steps.includes(stage.step)).map(({ id, title }) => {
+          const cap = settings.stages[id]?.calls_a_day ?? 0
+          const used = usage?.calls_today[id] ?? 0
+          return (
+            <div key={id} role="group" aria-label={title} className={LINE}>
+              <div className="min-w-0">
+                {title}
+                <Problems errors={config.problemsAt(`stages.${id}`)} />
               </div>
-            )
-          })}
-        </div>
-      ))}
+              <div className="min-w-0 @max-lg/models:order-last @max-lg/models:col-span-full">
+                <ModelPick stage={id} label={title} config={config} usage={usage} />
+              </div>
+              <span className={cn('text-right text-muted-foreground tabular-nums', cap > 0 && used >= cap && 'text-amber-700 dark:text-amber-400')}>{used}</span>
+              <NumberPick tight label={`Calls a day: ${title}`} value={cap} options={[0, 10, 20, 50, 100, 200]} min={0} max={1000} text={(n) => (n === 0 ? 'Off' : String(n))} onChange={(n) => void config.save('settings.yaml', `stages.${id}.calls_a_day`, n)} />
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }
