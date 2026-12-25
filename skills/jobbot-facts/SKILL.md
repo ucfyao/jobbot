@@ -12,10 +12,15 @@ CONFIG="${JOBBOT_CONFIG_DIR:-$JOBBOT_HOME/config}"
 
 | File | Holds |
 |---|---|
-| `$CONFIG/profile.yaml` | contact details, work authorization, availability, education level, `skills_boundary` (the only skills a tailored CV may list), `resume_facts` (companies, schools, titles a CV must keep) |
+| `$CONFIG/profile.yaml` | first and last name, email, phone (country code and number apart), location, optional address, work authorization and sponsorship, availability, education level, `skills_boundary` (the only skills a tailored CV may list), `resume_facts` (companies, schools, titles a CV must keep) |
 | `$CONFIG/masters/*.md` | one master CV per direction; every experience, metric and date in a tailored CV comes from one of them |
 | `$CONFIG/answers.yaml` | fixed answers to form questions (`match` keywords → `answer`; `sensitive: true` ones are never inferred), optional `account_password` for ATS accounts |
 | `$CONFIG/preferences.md` | what the person wants and avoids, used when scoring |
+
+A new setup starts from empty files (`jobbot init`): every value is the person's to give. To start from a
+CV they hand you, draft profile.yaml, one master CV and preferences.md from it only — leave a field empty
+rather than guess — show the result, and save on their yes. `config/*.example.*` show the format for a
+fictional person; never copy their values.
 
 Rules:
 - Only the person supplies facts. Write what they say; never add a metric, date, employer, title or
@@ -29,8 +34,9 @@ Rules:
 - Show the diff and get a yes before saving. The config folder is the person's private data: never
   commit it or send it anywhere.
 - After saving, run `uv run --project "$JOBBOT_HOME" jobbot config check`. It loads every file the way
-  jobbot does; on a ✗ line, fix what you wrote before saying you are done. `?` lines are masters that
-  disagree with the profile: tell the person.
+  jobbot does; on a ✗ line, fix what you wrote before saying you are done. ○ lines are details still
+  missing: ask the person for them, do not invent them. `?` lines are masters that disagree with the
+  profile: tell the person.
 - The dashboard's Settings page edits these same files. If the person says it is open with unsaved
   changes, ask them to save or discard there first, so neither edit overwrites the other.
 
