@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from bs4 import BeautifulSoup, Tag
 
 from jobbot.domain.models import Platform, RawJob
-from jobbot.settings import SearchQuery
+from jobbot.settings import Search
 from jobbot.sources.base import SourceError
 from jobbot.sources.common import Http, html_to_text, parse_time
 
@@ -34,7 +34,7 @@ def view_url(job_id: str) -> str:
     return f"https://www.linkedin.com/jobs/view/{job_id}/"
 
 
-def search_params(query: SearchQuery, start: int, max_age_days: int) -> dict[str, str]:
+def search_params(query: Search, start: int, max_age_days: int) -> dict[str, str]:
     params = {"keywords": query.keywords, "location": query.location, "start": str(start)}
     if max_age_days > 0:
         params["f_TPR"] = f"r{max_age_days * 86400}"
@@ -124,7 +124,7 @@ class LinkedInSource:
         page = await self.http.get_text(POSTING_URL.format(job_id=job_id))
         return parse_posting(job_id, page)
 
-    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+    async def search(self, query: Search, *, limit: int) -> list[RawJob]:
         jobs: list[RawJob] = []
         seen: set[str] = set()
         start = 0

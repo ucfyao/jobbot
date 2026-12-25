@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 from jobbot.domain.models import RawJob
-from jobbot.settings import SearchQuery
+from jobbot.settings import Search
 
 
 class SourceError(RuntimeError):
@@ -16,6 +16,6 @@ class SourceError(RuntimeError):
 class Source(Protocol):
     name: str
 
-    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+    async def search(self, query: Search, *, limit: int) -> list[RawJob]:
         """Up to `limit` postings for one query. Raise SourceError when the source itself fails."""
         ...

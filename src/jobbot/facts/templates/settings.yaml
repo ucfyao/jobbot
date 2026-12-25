@@ -3,11 +3,16 @@
 # data_dir: ~/jobbot-data          # default: <repo>/data
 
 search:
-  # What to search for: one entry per job title, with the place to search in. Add them under
-  # Run… → Find jobs, or here, e.g.
+  # Where you look for work. Every search is made there unless it names its own place.
+  where:
+    country: ""     # required: the country's English name, e.g. "United Kingdom", "United States", "Germany"
+    region: ""      # optional: state / province / county, e.g. "England", "California"
+    city: ""        # optional: empty searches the whole region or country
+  # What to search for: one entry per job title. Add them under Run… → Find jobs, or here, e.g.
   #   queries:
   #     - keywords: "Registered Nurse"
-  #       location: "Manchester, England, United Kingdom"
+  #     - keywords: "Charge Nurse"
+  #       where: {city: "York"}      # optional: this search only
   # Sites with a search use the keywords; job boards and career pages have none, so their titles must
   # hold the keywords as whole words.
   queries: []

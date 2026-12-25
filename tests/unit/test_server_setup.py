@@ -45,7 +45,10 @@ def test_a_fresh_install_lists_what_is_left(fresh: TestClient) -> None:
     }
     assert left["masters"]["done"] is False and left["masters"]["detail"] == "no master CV yet"
     assert left["preferences"]["done"] is False and left["preferences"]["detail"] == "nothing written yet"
-    assert left["searches"]["done"] is False and left["searches"]["detail"] == "missing: a search"
+    assert (
+        left["searches"]["done"] is False
+        and left["searches"]["detail"] == "missing: a search, the country you look for work in"
+    )
     assert left["first_run"]["done"] is False
     none_set = {"id": "answers", "done": False, "optional": True, "detail": "none set: forms ask you"}
     assert left["answers"] == none_set

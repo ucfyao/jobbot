@@ -32,6 +32,7 @@ def test_an_empty_folder_misses_each_fact_once_under_the_first_stage_that_needs_
 ) -> None:
     assert found(empty_config_dir) == [
         ("searches", "discover"),
+        ("country", "discover"),
         ("name", "score"),
         ("location", "score"),
         ("work_rights", "score"),
@@ -72,17 +73,21 @@ def test_masters_preferences_and_searches_are_asked_for(config_dir: Path) -> Non
     shutil.rmtree(config_dir / "masters")
     (config_dir / "preferences.md").write_text("# Job preferences\n\n<!-- what you want -->\n")
     (config_dir / "settings.yaml").write_text("search:\n  queries: []\n")
-    assert found(config_dir) == [("searches", "discover"), ("masters", "score"), ("preferences", "score")]
+    assert found(config_dir) == [
+        ("searches", "discover"),
+        ("country", "discover"),
+        ("masters", "score"),
+        ("preferences", "score"),
+    ]
 
 
-def test_every_search_needs_a_place(config_dir: Path) -> None:
-    settings = "search:\n  queries:\n    - keywords: Nurse\n      location: ''\n"
-    (config_dir / "settings.yaml").write_text(settings)
-    assert found(config_dir, ("discover",)) == [("places", "discover")]
+def test_every_search_needs_a_country(config_dir: Path) -> None:
+    (config_dir / "settings.yaml").write_text("search:\n  queries:\n    - keywords: Nurse\n")
+    assert found(config_dir, ("discover",)) == [("country", "discover")]
 
 
 def test_a_search_needs_keywords(config_dir: Path) -> None:
-    settings = "search:\n  queries:\n    - keywords: ' '\n      location: Leeds\n"
+    settings = "search:\n  where: {country: United Kingdom}\n  queries:\n    - keywords: ' '\n"
     (config_dir / "settings.yaml").write_text(settings)
     assert found(config_dir, ("discover",)) == [("searches", "discover")]
 
@@ -109,9 +114,10 @@ def test_files_that_do_not_load_come_before_missing_facts(config_dir: Path) -> N
 def test_what_to_fill_is_named_with_where_to_fill_it(empty_config_dir: Path) -> None:
     found_now = blockers(["discover"], empty_config_dir)
     assert found_now.errors == []
-    assert found_now.message() == "Fill these in first: a search"
+    assert found_now.message() == "Fill these in first: a search; the country you look for work in"
     assert found_now.lines() == [
-        "search.queries: discover needs something to search for — fill it in under Run… → Find jobs"
+        "search.queries: discover needs something to search for — fill it in under Run… → Find jobs",
+        "search.where.country: every search is made in a country — fill it in under Run… → Find jobs",
     ]
 
 

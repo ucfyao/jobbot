@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from jobbot.domain.models import Platform, RawJob
-from jobbot.settings import LocationFilters, SearchQuery, WorkdayTenant
+from jobbot.settings import LocationFilters, Search, WorkdayTenant
 from jobbot.sources.base import SourceError
 from jobbot.sources.common import Http, html_to_text, location_ok, parse_time
 
@@ -56,7 +56,7 @@ class WorkdaySource:
         self.gap = gap
         self.warnings: list[str] = []
 
-    async def _postings(self, tenant: WorkdayTenant, query: SearchQuery) -> list[dict]:
+    async def _postings(self, tenant: WorkdayTenant, query: Search) -> list[dict]:
         postings: list[dict] = []
         for page in range(MAX_PAGES):
             body = {
@@ -73,7 +73,7 @@ class WorkdaySource:
                 break
         return postings
 
-    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+    async def search(self, query: Search, *, limit: int) -> list[RawJob]:
         jobs: list[RawJob] = []
         failures = 0
         for tenant in self.tenants:

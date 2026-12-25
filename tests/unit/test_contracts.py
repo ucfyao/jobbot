@@ -11,7 +11,7 @@ from jobbot.apply.base import Applier, ApplyContext, ApplyOutcome, Approve, Outc
 from jobbot.browser.base import ToolBrowser, ToolResult
 from jobbot.domain.models import Job, Platform, RawJob
 from jobbot.llm.provider import AgentResult, Provider, ProviderError, UsageLimitError
-from jobbot.settings import SearchQuery
+from jobbot.settings import Search
 from jobbot.sources.base import Source
 from tests.fakes import FakeBrowser, FakeProvider, usage_limit
 
@@ -56,7 +56,7 @@ async def test_fake_browser_scripts_and_records() -> None:
 class StubSource:
     name = "stub"
 
-    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+    async def search(self, query: Search, *, limit: int) -> list[RawJob]:
         return [
             RawJob(source="stub", source_id="1", platform=Platform.MANUAL, url="u", title="t", company="c")
         ]

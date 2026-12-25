@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from jobbot.domain.models import Platform
-from jobbot.settings import Board, Employers, LocationFilters, SearchQuery, WorkdayTenant
+from jobbot.settings import Board, Employers, LocationFilters, Search, WorkdayTenant
 from jobbot.sources.ats_boards import AtsBoardsSource, ashby_job, greenhouse_job, lever_job
 from jobbot.sources.base import SourceError
 from jobbot.sources.workday import WorkdaySource
@@ -69,10 +69,10 @@ async def test_boards_are_fetched_once_and_matched_by_title() -> None:
     site = Boards()
     employers = Employers(greenhouse=["cultureamp"], lever=["gone"], ashby=["lorikeet"])  # type: ignore[list-item]
     source = AtsBoardsSource(mock_http(site), employers)
-    assert await source.search(SearchQuery(keywords="engineer"), limit=100) == []  # no engineers listed here
-    executives = await source.search(SearchQuery(keywords="Account Executive"), limit=100)
+    assert await source.search(Search(keywords="engineer"), limit=100) == []  # no engineers listed here
+    executives = await source.search(Search(keywords="Account Executive"), limit=100)
     assert {job.title.strip() for job in executives} == {"Account Executive"}
-    success = await source.search(SearchQuery(keywords="customer success"), limit=100)
+    success = await source.search(Search(keywords="customer success"), limit=100)
     assert {job.title for job in success} == {"Director, Customer Success"} and len(success) == 3
     assert len(site.calls) == 3  # each board once, the failing one included
 
@@ -82,7 +82,7 @@ async def test_boards_are_fetched_once_and_matched_by_title() -> None:
 async def test_all_boards_failing_fails_the_source() -> None:
     source = AtsBoardsSource(mock_http(lambda _: httpx.Response(404)), Employers(lever=["a"]))  # type: ignore[list-item]
     with pytest.raises(SourceError, match="every configured job board failed"):
-        await source.search(SearchQuery(keywords="x"), limit=5)
+        await source.search(Search(keywords="x"), limit=5)
 
 
 REA = WorkdayTenant(name="REA Group", tenant="reagroup", site="reacareers", host="wd3")
@@ -104,7 +104,7 @@ BRISBANE = LocationFilters(accept_patterns=["Brisbane"])
 
 async def test_workday_filters_by_location_then_fetches_details() -> None:
     source = WorkdaySource(mock_http(workday_site), [REA], locations=BRISBANE)
-    jobs = await source.search(SearchQuery(keywords="manager"), limit=10)
+    jobs = await source.search(Search(keywords="manager"), limit=10)
     assert len(jobs) == 1
     job = jobs[0]
     assert job.platform == Platform.WORKDAY and job.company == "REA Group"
@@ -120,19 +120,19 @@ async def test_workday_hidden_locations_are_filtered_out() -> None:
     source = WorkdaySource(
         mock_http(workday_site), [REA], locations=LocationFilters(accept_patterns=["Sydney"])
     )
-    jobs = await source.search(SearchQuery(keywords="manager"), limit=10)
+    jobs = await source.search(Search(keywords="manager"), limit=10)
     assert len(jobs) == 1  # "Sydney, NSW" passes; "2 Locations" does not
 
 
 async def test_workday_site_failure() -> None:
     source = WorkdaySource(mock_http(lambda _: httpx.Response(500), retries=0), [REA])
     with pytest.raises(SourceError, match="every configured Workday site failed"):
-        await source.search(SearchQuery(keywords="manager"), limit=5)
+        await source.search(Search(keywords="manager"), limit=5)
     assert "REA Group" in source.warnings[0]
 
 
 async def test_boards_filter_locations_before_the_limit() -> None:
     austin = LocationFilters(accept_patterns=["Austin"])
     source = AtsBoardsSource(mock_http(Boards()), Employers(greenhouse=["cultureamp"]), locations=austin)  # type: ignore[list-item]
-    jobs = await source.search(SearchQuery(keywords="customer success"), limit=1)
+    jobs = await source.search(Search(keywords="customer success"), limit=1)
     assert [job.location for job in jobs] == ["Austin TX"]  # the third posting, not the first two

@@ -25,7 +25,7 @@ from jobbot.domain.models import Platform, RawJob
 from jobbot.llm import prompts
 from jobbot.llm.provider import ProviderError
 from jobbot.llm.quota import QuotaExceeded
-from jobbot.settings import CareerPage, LocationFilters, SearchQuery
+from jobbot.settings import CareerPage, LocationFilters, Search
 from jobbot.sources.base import SourceError
 from jobbot.sources.common import html_to_text, location_ok, parse_time, title_matches
 
@@ -182,7 +182,7 @@ class SmartExtractSource:
             self._read[page.url] = jobs
         return self._read[page.url]
 
-    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+    async def search(self, query: Search, *, limit: int) -> list[RawJob]:
         """The page's postings whose titles hold the query's keywords as whole words, in the
         wanted locations: both before the limit."""
         found: list[RawJob] = []

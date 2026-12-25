@@ -55,7 +55,7 @@ def setup_view(settings: Settings, config: ConfigDir, conn: sqlite3.Connection) 
     wrote = not _labels(left, "preferences")
     items.append(SetupItem(id="preferences", done=wrote, detail="" if wrote else "nothing written yet"))
 
-    gap = _labels(left, "searches", "places")
+    gap = _labels(left, "searches", "country")
     items.append(SetupItem(id="searches", done=not gap, detail=f"missing: {gap}" if gap else ""))
 
     jobs = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]

@@ -146,18 +146,21 @@ NEEDS: dict[str, Need] = {
         "discover needs something to search for",
         lambda f: bool(f.settings.search.active) and _all_keywords(f),
     ),
-    "places": Need(
-        "search.queries.location",
-        "a place for every search",
+    "country": Need(
+        "search.where.country",
+        "the country you look for work in",
         FIND,
-        "each search needs a place to search in",
-        lambda f: all(query.location.strip() for query in f.settings.search.active),
+        "every search is made in a country",
+        lambda f: (
+            bool(f.settings.search.where.country.strip())
+            and all(f.settings.search.place(query).country.strip() for query in f.settings.search.active)
+        ),
     ),
 }
 
 # What each stage needs from the person. Stages not listed (enrich, approve, track) need nothing.
 STAGE_NEEDS: dict[str, tuple[str, ...]] = {
-    "discover": ("searches", "places"),
+    "discover": ("searches", "country"),
     "score": ("name", "location", "work_rights", "masters", "preferences"),
     "draft": ("name", "email", "location", "skills", "masters"),
     "cover": ("name", "masters"),

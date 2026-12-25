@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -13,11 +14,35 @@ from jobbot import paths
 ProviderName = Literal["claude", "codex"]
 
 
+class Where(BaseModel):
+    """A place to look for work. Empty parts are left out."""
+
+    country: str = ""  # English name: "Australia", "United States", "Germany"
+    region: str = ""  # state / province / county
+    city: str = ""
+
+    def parts(self) -> list[str]:
+        return [part.strip() for part in (self.city, self.region, self.country) if part.strip()]
+
+    def text(self) -> str:
+        return ", ".join(self.parts())
+
+
 class SearchQuery(BaseModel):
     keywords: str
-    location: str = "Sydney, New South Wales, Australia"
+    where: Where | None = None  # this search only: its non-empty parts replace those of search.where
     remote_ok: bool = True
     enabled: bool = True  # off: kept, but not searched
+
+
+@dataclass(frozen=True)
+class Search:
+    """One search as the sources make it: the keywords, the place as one line, and its country."""
+
+    keywords: str
+    location: str = ""
+    country: str = ""
+    remote_ok: bool = True
 
 
 class LocationFilters(BaseModel):
@@ -29,6 +54,7 @@ class LocationFilters(BaseModel):
 
 
 class SearchSettings(BaseModel):
+    where: Where = Field(default_factory=Where)
     queries: list[SearchQuery] = Field(default_factory=list)
     max_age_days: int = 7
     max_per_query: int = 50
@@ -43,13 +69,28 @@ class SearchSettings(BaseModel):
         """The searches a run makes."""
         return [query for query in self.queries if query.enabled]
 
+    def place(self, query: SearchQuery) -> Where:
+        """Where `query` searches: search.where, with the parts the query names itself."""
+        if query.where is None:
+            return self.where
+        own = {key: value for key, value in query.where.model_dump().items() if value.strip()}
+        return self.where.model_copy(update=own)
+
+    def searches(self) -> list[Search]:
+        """The active searches as the sources make them."""
+        out = []
+        for query in self.active:
+            place = self.place(query)
+            out.append(Search(query.keywords, place.text(), place.country.strip(), query.remote_ok))
+        return out
+
     def location_filter(self) -> LocationFilters:
-        """The filter in effect. With no accept patterns set, the places the searches name are accepted
-        ("Sydney, New South Wales, Australia" gives each part), so a location is written only once."""
+        """The filter in effect. With no accept patterns set, every part of the places searched is accepted
+        ("Sydney", "New South Wales", "Australia"), so a place is written only once."""
         if self.location.accept_patterns:
             return self.location
-        places = [part.strip() for query in self.active for part in query.location.split(",")]
-        accept = list(dict.fromkeys(place for place in places if place))
+        parts = [part for query in self.active for part in self.place(query).parts()]
+        accept = list(dict.fromkeys(parts))
         return LocationFilters(accept_patterns=accept, reject_patterns=self.location.reject_patterns)
 
 

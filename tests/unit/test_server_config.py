@@ -89,9 +89,9 @@ def test_editing_one_item_of_a_list_changes_only_its_field(client: TestClient, c
     assert saved.status_code == 200, saved.text
     text = (config_dir / "settings.yaml").read_text()
     assert "ML Engineer" in text
-    # Its other fields keep their quotes.
-    assert text.count('location: "Sydney, New South Wales, Australia"') == 3
-    assert "remote_ok" not in text  # and a default the file leaves out stays out
+    # The other values keep their quotes.
+    assert 'keywords: "Software Engineer"' in text and 'country: "Australia"' in text
+    assert "remote_ok" not in text and "where: null" not in text  # defaults the file leaves out stay out
 
 
 def test_an_invalid_value_is_refused_with_its_field(client: TestClient, config_dir: Path) -> None:

@@ -10,7 +10,7 @@ from jobbot.db import repo
 from jobbot.domain.models import Platform, RawJob
 from jobbot.pipeline import progress
 from jobbot.pipeline.discover import discover
-from jobbot.settings import LocationFilters, SearchQuery, SearchSettings
+from jobbot.settings import LocationFilters, Search, SearchQuery, SearchSettings
 from jobbot.sources.base import SourceError
 
 
@@ -34,7 +34,7 @@ class FakeSource:
         self.warnings: list[str] = []
         self.queries: list[str] = []
 
-    async def search(self, query: SearchQuery, *, limit: int) -> list[RawJob]:
+    async def search(self, query: Search, *, limit: int) -> list[RawJob]:
         self.queries.append(query.keywords)
         result = self.results.get(query.keywords, [])
         if isinstance(result, Exception):
@@ -153,11 +153,12 @@ async def test_discover_warns_when_a_source_reports_a_warning(conn: sqlite3.Conn
 def test_a_search_that_is_off_is_not_made_and_its_place_not_accepted() -> None:
     search = SearchSettings.model_validate(
         {
+            "where": {"country": "Australia"},
             "queries": [
-                {"keywords": "Engineer", "location": "Sydney"},
-                {"keywords": "Engineer", "location": "Perth", "enabled": False},
-            ]
+                {"keywords": "Engineer", "where": {"city": "Sydney"}},
+                {"keywords": "Engineer", "where": {"city": "Perth"}, "enabled": False},
+            ],
         }
     )
-    assert [query.location for query in search.active] == ["Sydney"]
-    assert search.location_filter().accept_patterns == ["Sydney"]
+    assert [s.location for s in search.searches()] == ["Sydney, Australia"]
+    assert search.location_filter().accept_patterns == ["Sydney", "Australia"]
