@@ -167,7 +167,10 @@ class ConfigDir:
         try:
             return _MODELS[name].model_validate(data)
         except ValidationError as error:
-            errors = [FieldError(loc=".".join(map(str, e["loc"])), message=e["msg"]) for e in error.errors()]
+            errors = [
+                FieldError(loc=".".join(map(str, e["loc"])), message=e["msg"].removeprefix("Value error, "))
+                for e in error.errors()
+            ]
             raise Invalid(errors) from error
 
     def review(self) -> Review:
