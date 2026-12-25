@@ -496,7 +496,7 @@ Install both browsers again, patchright first: `uv run patchright install chromi
 ## Development
 
 ```bash
-uv run pytest                                      # unit tests
+uv run pytest                                      # unit tests; add -m 'not live' for the browser tests too
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
 cd webapp && npm run lint && npm run build         # `npm run dev` serves on :5173 against `jobbot serve`

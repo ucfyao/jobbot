@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -52,3 +54,25 @@ def empty_config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("JOBBOT_CONFIG_DIR", str(folder))
     monkeypatch.setenv("JOBBOT_DATA_DIR", str(tmp_path / "data"))
     return folder
+
+
+class _QuickAsyncio:
+    """asyncio for code under test whose fixed waits are for live sites: a saved page needs none."""
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(asyncio, name)
+
+    @staticmethod
+    async def sleep(seconds: float, result: Any = None) -> Any:
+        return await asyncio.sleep(min(seconds, 0.01), result)
+
+
+@pytest.fixture
+def quick_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cut the fixed waits in the apply code (polls, settling after an upload or a send) to 10 ms, in
+    those modules only; Playwright's own waits are untouched. The fixture pages use no timers."""
+    from jobbot.apply import agent, linkedin_page, submit
+    from jobbot.mcp import tools
+
+    for module in (agent, linkedin_page, submit, tools):
+        monkeypatch.setattr(module, "asyncio", _QuickAsyncio())

@@ -64,5 +64,8 @@ venv = ".venv"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-m 'not live'"
-markers = ["live: calls a real CLI and uses your subscription (run with -m live)"]
+addopts = "-m 'not live and not browser'"
+markers = [
+    "live: calls a real CLI and uses your subscription (run with -m live)",
+    "browser: drives a real headless browser through the apply flow; CI runs them (locally: -m 'not live')",
+]

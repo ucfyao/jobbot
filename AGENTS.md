@@ -73,7 +73,7 @@ exact field, line or detail still at fault.
 ## Working on the code
 
 ```bash
-uv run pytest
+uv run pytest                  # -m 'not live' adds the browser tests of the apply flow (CI runs them)
 uv run ruff check . && uv run ruff format --check .
 uv run pyright
 cd webapp && npm run lint && npm run build

@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from jobbot.apply.agent import AFTER_SEND, AgentApplier
 from jobbot.apply.answers import AnswerBook, AnswerRule
 from jobbot.apply.base import ApplyContext, Filled, OutcomeKind
@@ -23,6 +25,7 @@ from jobbot.mcp.plugins.loader import load_plugins
 from jobbot.mcp.server import AgentConfig, build
 from jobbot.mcp.tools import FinishReport, FormTools
 
+pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("quick_waits")]
 FORM = Path(__file__).resolve().parents[1] / "fixtures" / "agent" / "form.html"
 NOW = datetime(2026, 12, 19, tzinfo=UTC)
 PROFILE = CandidateProfile.model_validate(

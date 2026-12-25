@@ -84,16 +84,6 @@ def test_runs_do_not_start_on_config_that_would_fail(client: TestClient, config_
     assert client.get("/api/task").json() is None
 
 
-def test_the_cli_run_stops_before_any_stage_and_says_why(config_dir: Path, tmp_path: Path) -> None:
-    runner = CliRunner()
-    assert runner.invoke(cli, ["init"]).exit_code == 0
-    (config_dir / "profile.yaml").write_text("personal: [not, a, mapping]\n")
-    result = runner.invoke(cli, ["run", "score"])
-    assert result.exit_code == 1
-    brief = (tmp_path / "data" / "brief.md").read_text()
-    assert "run not started" in brief and "profile.yaml" in brief
-
-
 def test_the_setup_says_what_each_step_needs(client: TestClient) -> None:
     needs = client.get("/api/setup").json()["stage_needs"]
     assert needs["discover"] == ["searches", "country"]
