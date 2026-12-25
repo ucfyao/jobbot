@@ -2,7 +2,8 @@ import { MailSearchIcon, PencilIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { draftText } from '@/api/client'
-import type { SettingsValues, SetupId, SetupItem } from '@/api/types'
+import type { SettingsValues, SetupId, SetupItem, UsageView } from '@/api/types'
+import { CallRows } from '@/components/models/model-rows'
 import { FromCv } from '@/components/run/from-cv'
 import { ButtonRow, NumberRow, Row, SwitchRow, TagsRow } from '@/components/run/run-fields'
 import { SitePassword } from '@/components/run/site-password'
@@ -21,6 +22,7 @@ import { cn } from '@/lib/utils'
 interface Props {
   config: Config
   settings: SettingsValues
+  usage: UsageView | null
 }
 
 const HIGH_SCORES = [75, 80, 85, 90, 95]
@@ -95,7 +97,7 @@ function Writing({ config, title, help, placeholder, ...text }: WritingProps) {
   )
 }
 
-export function ScorePane({ config, settings }: Props) {
+export function ScorePane({ config, settings, usage }: Props) {
   const { gate } = settings
   return (
     <div>
@@ -110,11 +112,12 @@ export function ScorePane({ config, settings }: Props) {
       />
       <NumberRow config={config} path="gate.match_threshold" value={gate.match_threshold} title="Passing score" explain options={[60, 65, 70, 75, 80]} min={0} max={100} text={andUp} />
       <SwitchRow config={config} path="gate.drop_high_ghost_risk" value={gate.drop_high_ghost_risk} title="Leave out likely ghost jobs" explain />
+      <CallRows title="Model" calls={['score_jobs']} config={config} usage={usage} />
     </div>
   )
 }
 
-export function DraftPane({ config, settings }: Props) {
+export function DraftPane({ config, settings, usage }: Props) {
   const { gate, draft, submit } = settings
   return (
     <div>
@@ -130,6 +133,7 @@ export function DraftPane({ config, settings }: Props) {
         placeholder="For example: always keep the hospital project, leave out jobs before 2015, British spelling."
         config={config}
       />
+      <CallRows calls={['write_cvs', 'check_cvs']} config={config} usage={usage} />
       <SwitchRow config={config} path="draft.cover_on_ready" value={draft.cover_on_ready} title="Write a cover letter once approved" explain />
       <Writing
         id="run-letter"
@@ -139,6 +143,7 @@ export function DraftPane({ config, settings }: Props) {
         placeholder="For example: three short paragraphs, plain tone, always mention that I can start in two weeks."
         config={config}
       />
+      <CallRows calls={['write_cover_letters']} config={config} usage={usage} />
     </div>
   )
 }
@@ -153,7 +158,7 @@ interface ApplyProps extends Props, SetupProps {
   onChoice: (change: Partial<RunChoice>) => void
 }
 
-export function ApplyPane({ config, settings, choice, onChoice, setup, onSetup }: ApplyProps) {
+export function ApplyPane({ config, settings, usage, choice, onChoice, setup, onSetup }: ApplyProps) {
   const { submit, draft } = settings
   return (
     <div>
@@ -167,6 +172,7 @@ export function ApplyPane({ config, settings, choice, onChoice, setup, onSetup }
       <Elsewhere title="LinkedIn" item={setup.find((i) => i.id === 'linkedin')} done="Signed in" todo="Sign in" onSetup={onSetup} />
       <SitePassword config={config} />
       <Elsewhere title="Answers for forms" item={setup.find((i) => i.id === 'answers')} done="Used before a question is asked of you" todo="Add" onSetup={onSetup} />
+      <CallRows calls={['fill_in_forms', 'answer_questions']} config={config} usage={usage} />
     </div>
   )
 }
@@ -175,7 +181,7 @@ interface TrackProps extends Props, SetupProps {
   onCheck?: () => void // left out while a run cannot start
 }
 
-export function TrackPane({ config, settings: { track }, setup, onSetup, onCheck }: TrackProps) {
+export function TrackPane({ config, settings: { track }, usage, setup, onSetup, onCheck }: TrackProps) {
   return (
     <div>
       <Button className="mb-1.5 w-full" disabled={!onCheck} onClick={onCheck}>
@@ -184,6 +190,7 @@ export function TrackPane({ config, settings: { track }, setup, onSetup, onCheck
       <Elsewhere title="Gmail" item={setup.find((i) => i.id === 'gmail')} done="Connected: replies are read" todo="Connect" onSetup={onSetup} />
       <NumberRow config={config} path="track.follow_up_days" value={track.follow_up_days} title="Remind me to follow up after" options={[7, 10, 14, 21]} min={1} max={180} text={days} />
       <NumberRow config={config} path="track.ghost_days" value={track.ghost_days} title="Mark as no reply after" options={[14, 21, 30, 45]} min={1} max={365} text={days} />
+      <CallRows title="Model" calls={['read_replies']} config={config} usage={usage} />
     </div>
   )
 }

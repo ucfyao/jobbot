@@ -15,7 +15,7 @@ export function titleOf(name: string): string {
 export interface Step {
   id: StepId
   stages: string[] // the pipeline stages asked for; the server adds what they need (pipeline/runner.py complete)
-  calls: string[] // the model calls made in it, by their names in settings.yaml; the main one first
+  calls: string[] // the model calls made in it, by their names in settings.yaml
 }
 
 /** What a run can do, in the order it does it. */

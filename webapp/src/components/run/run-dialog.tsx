@@ -1,9 +1,8 @@
 import { ArrowLeftIcon, ChevronRightIcon, OctagonAlertIcon, PlayIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { getSchedule, startRun } from '@/api/client'
+import { getSchedule, getUsage, startRun } from '@/api/client'
 import type { MissingItem, Overview, SetupId, SetupItem } from '@/api/types'
-import { StepModels } from '@/components/models/step-models'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
 import { TICK } from '@/components/run/run-fields'
@@ -104,6 +103,7 @@ export function RunDialog({
 }: Props) {
   const config = useConfig(open, onConfigSaved)
   const schedule = useRefreshable(getSchedule, [open])
+  const { data: usage } = useRefreshable(getUsage, [open])
   const [inPane, setInPane] = useState(false) // on a narrow screen: the settings, not the list of steps
   const [starting, setStarting] = useState(false)
   const [asText, setAsText] = useState(false) // the pane shown as the text of settings.yaml
@@ -312,12 +312,11 @@ export function RunDialog({
               />
             ) : (
               <>
-                {pane === 'find_jobs' && <FindPane {...{ config, settings }} />}
-                {pane === 'score_jobs' && <ScorePane {...{ config, settings }} />}
-                {pane === 'write_cvs' && <DraftPane {...{ config, settings }} />}
-                {pane === 'apply_to_jobs' && <ApplyPane {...{ config, settings, choice, onChoice, setup }} onSetup={toSetup} />}
-                {pane === 'check_replies' && <TrackPane {...{ config, settings, setup }} onSetup={toSetup} onCheck={busy || starting || configErrors.length > 0 ? undefined : () => leavePane(() => void check())} />}
-                <StepModels step={pane} {...{ config, settings }} />
+                {pane === 'find_jobs' && <FindPane {...{ config, settings, usage }} />}
+                {pane === 'score_jobs' && <ScorePane {...{ config, settings, usage }} />}
+                {pane === 'write_cvs' && <DraftPane {...{ config, settings, usage }} />}
+                {pane === 'apply_to_jobs' && <ApplyPane {...{ config, settings, usage, choice, onChoice, setup }} onSetup={toSetup} />}
+                {pane === 'check_replies' && <TrackPane {...{ config, settings, usage, setup }} onSetup={toSetup} onCheck={busy || starting || configErrors.length > 0 ? undefined : () => leavePane(() => void check())} />}
               </>
             )}
           </section>

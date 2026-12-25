@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Program, UsageView } from '@/api/types'
-import { NumberPick } from '@/components/run/run-fields'
+import { NumberPick, Row } from '@/components/run/run-fields'
 import { Help, Problems } from '@/components/settings/form-kit'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Config } from '@/hooks/useConfig'
-import { callText, CLAUDE_MODELS, modelFor, PROGRAMS, routing } from '@/lib/models'
-import { STEPS, type StepId, titleOf } from '@/lib/steps'
+import { callText, CLAUDE_MODELS, modelFor, routing } from '@/lib/models'
+import { titleOf } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
 const DEFAULT = 'default'
@@ -15,13 +15,6 @@ const CUSTOM = 'custom'
 
 /** Whether a program is on this computer; taken as there until the server has said. */
 const isInstalled = (usage: UsageView | null, id: Program) => usage?.programs.find((p) => p.id === id)?.installed ?? true
-
-const GroupLabel = ({ id, usage }: { id: Program; usage: UsageView | null }) => (
-  <SelectLabel>
-    {PROGRAMS[id]}
-    {!isInstalled(usage, id) && ' · Not installed'}
-  </SelectLabel>
-)
 
 /** The program and the model of one call, chosen as one: they always fit together. Every other call can follow 'default'. */
 function ModelPick({ call, label, config, usage }: { call: string; label: string; config: Config; usage: UsageView | null }) {
@@ -72,14 +65,14 @@ function ModelPick({ call, label, config, usage }: { call: string; label: string
         onBlur={(e) => finish(e.target.value)}
       />
     )
+  const missing = (id: Program) => !isInstalled(usage, id)
   return (
     <Select value={value} onValueChange={choose}>
+      {/* What it shows is the text of the option that is chosen, word for word. */}
       <SelectTrigger className="w-full min-w-0" aria-label={`Model: ${label}`}>
-        <SelectValue>
-          <span className="truncate">{byDefault ? `Default (${callText(program, model)})` : callText(program, model)}</span>
-        </SelectValue>
+        <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent position="popper">
         {call !== DEFAULT && (
           <>
             <SelectGroup>
@@ -89,26 +82,23 @@ function ModelPick({ call, label, config, usage }: { call: string; label: string
           </>
         )}
         <SelectGroup>
-          <GroupLabel id="claude" usage={usage} />
+          {missing('claude') && <SelectLabel>Claude is not installed</SelectLabel>}
           {claude.map((name) => (
-            <SelectItem key={name} value={`claude:${name}`} disabled={!isInstalled(usage, 'claude')}>
-              {name ? callText('claude', name).replace('Claude · ', '') : 'Default model'}
+            <SelectItem key={name} value={`claude:${name}`} disabled={missing('claude')}>
+              {callText('claude', name)}
             </SelectItem>
           ))}
         </SelectGroup>
         <SelectSeparator />
         <SelectGroup>
-          <GroupLabel id="codex" usage={usage} />
-          <SelectItem value="codex:" disabled={!isInstalled(usage, 'codex')}>
-            Default model
-          </SelectItem>
-          {own && (
-            <SelectItem value={`codex:${own}`} disabled={!isInstalled(usage, 'codex')}>
-              {own}
+          {missing('codex') && <SelectLabel>Codex is not installed</SelectLabel>}
+          {['', ...(own ? [own] : [])].map((name) => (
+            <SelectItem key={name} value={`codex:${name}`} disabled={missing('codex')}>
+              {callText('codex', name)}
             </SelectItem>
-          )}
-          <SelectItem value={CUSTOM} disabled={!isInstalled(usage, 'codex')}>
-            Custom…
+          ))}
+          <SelectItem value={CUSTOM} disabled={missing('codex')}>
+            Codex · Custom…
           </SelectItem>
         </SelectGroup>
       </SelectContent>
@@ -116,30 +106,54 @@ function ModelPick({ call, label, config, usage }: { call: string; label: string
   )
 }
 
+const CALLS = [0, 10, 20, 50, 100, 200]
+
+/** The model of each of these calls and how often it may be made, as settings among the others of a step. */
+export function CallRows({ calls, title, config, usage }: { calls: string[]; title?: string /* when the name of the call says no more than the step's */; config: Config; usage: UsageView | null }) {
+  const settings = config.view?.settings
+  if (!settings) return null
+  return calls.map((call) => {
+    const cap = settings.models[call]?.calls_a_day ?? 0
+    const label = titleOf(call)
+    return (
+      <Row key={call} title={title ?? label} hint={usedText(usage?.calls_today[call] ?? 0, cap)} errors={config.problemsAt(`models.${call}`)}>
+        <div className="grid grid-cols-[minmax(0,1fr)_6.75rem] gap-1.5">
+          <ModelPick call={call} label={label} config={config} usage={usage} />
+          <NumberPick tight label={`Calls a day: ${label}`} value={cap} options={CALLS} min={0} max={1000} text={(n) => (n === 0 ? 'Off' : `${n} a day`)} onChange={(n) => void config.save('settings.yaml', `models.${call}.calls_a_day`, n)} />
+        </div>
+      </Row>
+    )
+  })
+}
+
+/** The calls made today, only once a run may not have enough left. */
+function usedText(used: number, cap: number) {
+  if (cap === 0 || used <= cap * 0.8) return undefined
+  if (used < cap) return `${used} of ${cap} used today`
+  return <span className="text-amber-700 dark:text-amber-400">All {cap} used today</span>
+}
+
 // One line on a wide pane; on a narrow one the model goes under the name, where its text has room.
 const LINE = 'grid grid-cols-[minmax(0,1fr)_2.5rem_6rem] items-center gap-x-3 gap-y-1.5 @lg/models:grid-cols-[minmax(0,1fr)_13rem_2.5rem_6rem]'
 const HEAD = 'flex items-center gap-1.5 pl-[11px] whitespace-nowrap' // over the text in the fields, not their border
 
-/** The model of each call, how often it was made today and how often it may be; the calls are the lines of `models` in
- *  settings.yaml. With `step`, only those of that step; without, the default model comes first. */
-export function ModelRows({ step, config, usage }: { step?: StepId; config: Config; usage: UsageView | null }) {
+/** The table in Settings: the default model, then the model of each call, how often it was made today and how often it may
+ *  be. The calls are the lines of `models` in settings.yaml. */
+export function ModelRows({ config, usage }: { config: Config; usage: UsageView | null }) {
   const settings = config.view?.settings
   if (!settings) return null
-  const inStep = STEPS.find(({ id }) => id === step)?.calls
-  const rows = Object.entries(settings.models).flatMap(([call, { calls_a_day: cap }]) => (cap !== null && (inStep?.includes(call) ?? true) ? [{ call, cap, title: titleOf(call) }] : []))
+  const rows = Object.entries(settings.models).flatMap(([call, { calls_a_day: cap }]) => (cap !== null ? [{ call, cap, title: titleOf(call) }] : []))
   return (
     <div className="@container/models text-sm">
-      {!step && (
-        <div className={cn(LINE, 'mb-3 border-b pb-3')}>
-          <div className="min-w-0 @max-lg/models:col-span-full">
-            Default model
-            <Problems errors={config.problemsAt('models.default')} />
-          </div>
-          <div className="min-w-0 @max-lg/models:col-span-full">
-            <ModelPick call={DEFAULT} label="Default" config={config} usage={usage} />
-          </div>
+      <div className={cn(LINE, 'mb-3 border-b pb-3')}>
+        <div className="min-w-0 @max-lg/models:col-span-full">
+          Default model
+          <Problems errors={config.problemsAt('models.default')} />
         </div>
-      )}
+        <div className="min-w-0 @max-lg/models:col-span-full">
+          <ModelPick call={DEFAULT} label="Default" config={config} usage={usage} />
+        </div>
+      </div>
       <div className={cn(LINE, 'mb-2 text-xs text-muted-foreground')}>
         <span className="@max-lg/models:hidden" />
         <span className={cn(HEAD, '@max-lg/models:pl-0')}>
@@ -163,7 +177,7 @@ export function ModelRows({ step, config, usage }: { step?: StepId; config: Conf
                 <ModelPick call={call} label={title} config={config} usage={usage} />
               </div>
               <span className={cn('text-right text-muted-foreground tabular-nums', cap > 0 && used >= cap && 'text-amber-700 dark:text-amber-400')}>{used}</span>
-              <NumberPick tight label={`Calls a day: ${title}`} value={cap} options={[0, 10, 20, 50, 100, 200]} min={0} max={1000} text={(n) => (n === 0 ? 'Off' : String(n))} onChange={(n) => void config.save('settings.yaml', `models.${call}.calls_a_day`, n)} />
+              <NumberPick tight label={`Calls a day: ${title}`} value={cap} options={CALLS} min={0} max={1000} text={(n) => (n === 0 ? 'Off' : String(n))} onChange={(n) => void config.save('settings.yaml', `models.${call}.calls_a_day`, n)} />
             </div>
           )
         })}
