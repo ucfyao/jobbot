@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from jobbot.cli import app as cli
 from jobbot.server import app as server
+from jobbot.server.config import ConfigDir
 from jobbot.settings import load_settings
 
 
@@ -229,7 +230,13 @@ def test_a_search_with_its_own_city_is_added_without_rewriting_the_file(
     client: TestClient, config_dir: Path
 ) -> None:
     queries = client.get("/api/config").json()["settings"]["search"]["queries"]
-    added = {"keywords": "Data Engineer", "where": {"city": "Melbourne"}, "remote_ok": True, "enabled": True}
+    added = {
+        "keywords": "Data Engineer",
+        "where": {"city": "Melbourne"},
+        "remote_ok": True,
+        "enabled": True,
+        "master": "",
+    }
     body = {"name": "settings.yaml", "values": {"search.queries": [*queries, added]}}
     assert client.patch("/api/config/values", json=body).status_code == 200
     text = (config_dir / "settings.yaml").read_text()
@@ -264,3 +271,14 @@ def test_a_fixed_answer_without_keywords_is_refused(client: TestClient) -> None:
     refused = client.patch("/api/config/values", json={"name": "answers.yaml", "values": {"answers": bad}})
     assert refused.status_code == 422
     assert "at least one keyword" in refused.text
+
+
+def test_a_search_that_names_a_missing_cv_is_reported(client: TestClient, config_dir: Path) -> None:
+    query = {"keywords": "Data Engineer", "master": "gone"}
+    saved = client.patch(
+        "/api/config/values", json={"name": "settings.yaml", "values": {"search.queries": [query]}}
+    )
+    assert saved.status_code == 200, saved.text
+    assert ConfigDir(config_dir).review().searches == [
+        "the search 'Data Engineer' uses the CV 'gone', which is not there: the default one is used"
+    ]

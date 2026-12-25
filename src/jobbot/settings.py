@@ -43,6 +43,7 @@ class SearchQuery(BaseModel):
     where: WhereOverride | None = None  # this search only: its non-empty parts replace those of search.where
     remote_ok: bool = True
     enabled: bool = True  # off: kept, but not searched
+    master: str = ""  # the master CV its jobs are scored with; empty: the default one
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,7 @@ import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type { Board, EmployersValues, Overview, SearchQuery, SettingsValues, Where } from '@/api/types'
-import { CallsRow, More, NumberRow, Row } from '@/components/run/run-fields'
+import { CallsRow, More, NumberRow, Pick, Row } from '@/components/run/run-fields'
 import { Problems, Rows, TagInput } from '@/components/settings/form-kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -54,6 +54,7 @@ export function FindPane({ config, settings, overview }: Props) {
   const sites = config.view?.sites ?? null
   const indeedAvailable = config.view?.indeed_available ?? null
   const save = (path: string, value: unknown) => config.save('settings.yaml', path, value)
+  const cvs = (config.view?.files ?? []).filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name.slice(8, -3))
   const places = [
     ...new Set(
       search.queries
@@ -92,7 +93,7 @@ export function FindPane({ config, settings, overview }: Props) {
         </div>
         <CountryList />
       </Row>
-      <Searches config={config} queries={search.queries} where={search.where} />
+      <Searches config={config} queries={search.queries} where={search.where} cvs={cvs} />
       <Row
         title="Sites"
         wide
@@ -132,7 +133,7 @@ export function FindPane({ config, settings, overview }: Props) {
 }
 
 /** One line per search; the one that is clicked opens for editing. */
-function Searches({ config, queries, where }: { config: RunConfig; queries: SearchQuery[]; where: Where }) {
+function Searches({ config, queries, where, cvs }: { config: RunConfig; queries: SearchQuery[]; where: Where; cvs: string[] }) {
   const [open, setOpen] = useState<number | 'new' | null>(null)
   const save = (next: SearchQuery[]) => config.save('settings.yaml', 'search.queries', next)
   const change = (i: number, part: Partial<SearchQuery>) => save(queries.map((q, j) => (j === i ? { ...q, ...part } : q)))
@@ -157,6 +158,7 @@ function Searches({ config, queries, where }: { config: RunConfig; queries: Sear
             {open === i ? (
               <SearchFields
                 query={query}
+                cvs={cvs}
                 onSave={(next) => {
                   setOpen(null)
                   if (JSON.stringify(next) !== JSON.stringify(query)) save(queries.map((q, j) => (j === i ? next : q)))
@@ -186,7 +188,8 @@ function Searches({ config, queries, where }: { config: RunConfig; queries: Sear
       </ul>
       {open === 'new' && (
         <SearchFields
-          query={{ keywords: '', where: null, remote_ok: true, enabled: true }}
+          query={{ keywords: '', where: null, remote_ok: true, enabled: true, master: '' }}
+          cvs={cvs}
           onSave={(next) => {
             setOpen(null)
             save([...queries, next])
@@ -199,7 +202,7 @@ function Searches({ config, queries, where }: { config: RunConfig; queries: Sear
   )
 }
 
-function SearchFields({ query, onSave, onCancel, onDelete }: { query: SearchQuery; onSave: (q: SearchQuery) => void; onCancel: () => void; onDelete?: () => void }) {
+function SearchFields({ query, cvs, onSave, onCancel, onDelete }: { query: SearchQuery; cvs: string[]; onSave: (q: SearchQuery) => void; onCancel: () => void; onDelete?: () => void }) {
   const [draft, setDraft] = useState(query)
   const keywords = draft.keywords.trim()
   return (
@@ -221,6 +224,18 @@ function SearchFields({ query, onSave, onCancel, onDelete }: { query: SearchQuer
           onChange={(e) => setDraft({ ...draft, where: e.target.value ? { ...draft.where, city: e.target.value } : null })}
         />
       </div>
+      {(cvs.length > 1 || draft.master) && (
+        <Pick
+          label="CV to score its jobs with"
+          value={draft.master || '-default'}
+          options={[
+            ['-default', 'Score with the default CV'],
+            ...cvs.map((cv): [string, string] => [cv, `Score with ${cv}`]),
+            ...(draft.master && !cvs.includes(draft.master) ? [[draft.master, `${draft.master} (deleted)`] as [string, string]] : []),
+          ]}
+          onChange={(v) => setDraft({ ...draft, master: v === '-default' ? '' : v })}
+        />
+      )}
       <div className="flex items-center gap-2">
         <Label className="mr-auto cursor-pointer gap-2 font-normal">
           <Checkbox checked={draft.remote_ok} onCheckedChange={(on) => setDraft({ ...draft, remote_ok: on === true })} /> Remote too

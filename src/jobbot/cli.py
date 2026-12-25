@@ -238,7 +238,11 @@ def score(
     _stop_if_blocked(["score"])
     material = _material()
     conn = connect(settings.data.db)
-    report = asyncio.run(run_score(conn, LLM(settings, conn), material, settings.gate, limit=limit))
+    report = asyncio.run(
+        run_score(
+            conn, LLM(settings, conn), material, settings.gate, limit=limit, queries=settings.search.queries
+        )
+    )
     conn.close()
     typer.echo(
         f"scored {report.scored + report.gated_out}  a match {report.scored}  not a match {report.gated_out}"
@@ -709,14 +713,15 @@ def config_check() -> None:
     review = ConfigDir(paths.config_dir()).review()
     for error in review.errors:
         typer.secho(f"✗ {error}", fg=typer.colors.RED)
-    for warning in review.warnings:
+    looks = [*review.warnings, *review.searches]
+    for warning in looks:
         typer.secho(f"? {warning}", fg=typer.colors.YELLOW)
     left = [] if review.errors else missing(CHECKED_STAGES)
     for item in left:
         typer.secho(f"○ {item.line()}", fg=typer.colors.YELLOW)
     if review.errors or left:
         raise typer.Exit(1)
-    typer.echo("config ok" + (f" ({len(review.warnings)} to look at)" if review.warnings else ""))
+    typer.echo("config ok" + (f" ({len(looks)} to look at)" if looks else ""))
 
 
 schedule_app = typer.Typer(help="Run `jobbot run` every day (launchd on macOS).", no_args_is_help=True)

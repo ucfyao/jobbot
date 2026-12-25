@@ -963,7 +963,7 @@ def _config_view(config: ConfigDir) -> ConfigView:
         profile=values("profile.yaml"),
         answers=values("answers.yaml"),
         indeed_available=_indeed_available(values("settings.yaml")),
-        problems=[*review.errors, *review.warnings],
+        problems=[*review.errors, *review.warnings, *review.searches],
     )
 
 

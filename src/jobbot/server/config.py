@@ -14,7 +14,7 @@ import os
 import re
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -116,6 +116,7 @@ def allowed(name: str) -> bool:
 class Review:
     errors: list[str]  # files jobbot cannot load as they are
     warnings: list[str]  # loads, but needs a look (masters that disagree with the profile)
+    searches: list[str] = field(default_factory=list)  # searches that name a master CV that is not there
 
 
 class ConfigDir:
@@ -183,17 +184,25 @@ class ConfigDir:
                 except Invalid as error:
                     errors.append(f"{name}: {error}")
         warnings: list[str] = []
+        searches: list[str] = []
         if not errors:
             try:
                 material = load_material(self.folder)
             except (ConfigError, ValueError):
                 material = None  # no profile or no master CV yet: readiness asks for them, per stage
-            warnings = master_warnings(material) if material else []
+            if material:
+                warnings = master_warnings(material)
+                searches = [
+                    f"the search '{q.keywords}' uses the CV '{q.master}', which is not there:"
+                    " the default one is used"
+                    for q in self.check("settings.yaml", self.read("settings.yaml")).search.queries
+                    if q.master and q.master not in material.masters
+                ]
         try:
             load_plugins(self.folder / "plugins")
         except PluginError as error:
             errors.append(str(error))
-        return Review(errors, warnings)
+        return Review(errors, warnings, searches)
 
     # ── Writing ──────────────────────────────────────────────────────────────
 

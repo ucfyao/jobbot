@@ -178,7 +178,8 @@ Reading a CV is one model call, and sends the CV to the model you use with jobbo
 paste the text instead. A Word file can be saved as a PDF first.
 
 One CV is enough when your roles differ only in emphasis, as each tailored CV picks what fits the job.
-Upload another when a kind of role rests on different jobs or projects.
+Upload another when a kind of role rests on different jobs or projects, and choose it for that search in
+**Run… → Find jobs**: its jobs are then scored with that CV.
 
 The page edits these files, which you can also edit yourself or with Claude (see
 [Claude Code skills](#claude-code-skills)):
@@ -219,7 +220,7 @@ In **Run… → Find jobs** (or `config/settings.yaml`):
   place as written; the job-board filter matches the parts as written, so a posting that says "NY" is not
   matched by "New York" — add such spellings under More → *Places to keep*.
 - **Searches:** a job title each, for example "Registered Nurse" or "Data Analyst". A search can name its
-  own city. Click a search to edit it; untick it to keep it without using it.
+  own city and, when you have several CVs, the one its jobs are scored with. Click a search to edit it; untick it to keep it without using it.
 - **Sites:** turn job sites on or off. Under More → *Companies you follow*, add the ones to watch (Greenhouse,
   Lever and Ashby board names, Workday tenants, or any careers page URL); they are kept in
   `config/employers.yaml`.
