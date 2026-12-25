@@ -66,7 +66,7 @@ def test_the_profile_is_a_form_too(client: TestClient, config_dir: Path) -> None
     saved = client.patch("/api/config/values", json={"name": "profile.yaml", "values": values})
     assert saved.status_code == 200, saved.text
     text = (config_dir / "profile.yaml").read_text()
-    assert 'first_name: "Sam"' in text and 'last_name: "Lee"' in text and "city: Hull" in text
+    assert 'first_name: "Sam"' in text and 'last_name: "Lee"' in text and 'city: "Hull"' in text
     assert "# Who you are, for tests" in text  # comments stay
     assert client.get("/api/config").json()["profile"]["first_name"] == "Sam"
 

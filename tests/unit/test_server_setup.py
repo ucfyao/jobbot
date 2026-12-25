@@ -38,10 +38,7 @@ def test_a_fresh_install_lists_what_is_left(fresh: TestClient) -> None:
         "id": "profile",
         "done": False,
         "optional": False,
-        "detail": (
-            "missing: first and last name, email, phone (country code and number), location, work rights,"
-            " sponsorship (yes or no)"
-        ),
+        "detail": "missing: first and last name, email, phone (country code and number)",
     }
     assert left["masters"]["done"] is False and left["masters"]["detail"] == "no CV yet"
     assert left["preferences"]["done"] is False and left["preferences"]["detail"] == "nothing written yet"

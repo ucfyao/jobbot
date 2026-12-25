@@ -13,33 +13,33 @@ email: ""
 phone_country_code: ""
 # Your number without the country code and its leading 0, such as 7700 900123.
 phone: ""
-# Where you live, as your CV shows it, such as Manchester, UK. Scoring reads it too.
-location: ""
-# Your LinkedIn profile, for the CV header and for forms.
+# Your LinkedIn profile, for your CV and for forms.
 linkedin_url: ""
-# Your GitHub profile, for the CV header and for forms.
+# Your GitHub profile, for your CV and for forms.
 github_url: ""
-# Your own website, for the CV header and for forms.
+# Your own website, for your CV and for forms.
 website_url: ""
 
-# ── What jobs may hinge on. Scoring reads these, and forms are answered from them. ──
+# ── Where you live. All optional: a form that asks for what is empty asks you. ──
 
-# Your right to work, in your own words: citizen, or a visa with its type and end date.
+# Your street address. Only for forms that ask for it.
+street: ""
+# The city you live in, for your CV, for scoring and for forms. It is also searched in when Run… names no
+# country.
+city: ""
+# The state, province or county you live in. Used like the city.
+region: ""
+# Your postal code. Only for forms that ask for it.
+postal_code: ""
+# The country you live in, by its English name. Used like the city.
+country: ""
+
+# ── Your right to work. All optional; what is here is given to scoring and to forms. ──
+
+# Your right to work, in your own words: citizen, or a visa with its type and end date. Left empty, a job
+# closed to you may still score well, and forms that ask are left to you.
 work_rights: ""
-# Whether you need visa sponsorship: yes or no, in quotes. Forms ask.
+# Whether you need visa sponsorship: yes or no, in quotes. Left empty, forms that ask are left to you.
 needs_sponsorship: ""
 # How soon you can start, such as 2 weeks.
 notice_period: ""
-
-# ── Optional: what is left empty is asked of you when a form wants it. ──
-
-# Your street address. Only for forms that ask for an address.
-street: ""
-# The city of your address, for forms, and to search in when Run… names no country.
-city: ""
-# The state, province or county of your address. Used like the city.
-region: ""
-# The postal code of your address. Only for forms that ask.
-postal_code: ""
-# The country of your address, by its English name. Used like the city.
-country: ""

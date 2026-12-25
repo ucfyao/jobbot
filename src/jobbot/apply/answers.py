@@ -149,10 +149,10 @@ def from_profile(
     asks_notice = any(phrase in lowered for phrase in NOTICE_QUESTIONS)
     if asks_notice and notice and (value := _fit(notice, options)):
         return Answer(value, "rule", "profile.notice_period")
-    city = me.location.split(",")[0].strip().lower()
+    city = me.city.strip().lower()
     lives_there = bool(city) and city in lowered and any(w in lowered for w in ("based", "located", "live"))
     if lives_there and (value := _yes_no(options, True)):
-        return Answer(value, "rule", "profile.location")
+        return Answer(value, "rule", "profile.city")
     needed = normalized(me.needs_sponsorship)
     # Yes only when the person wrote their work rights and needs no sponsorship; the rest is theirs to say.
     settled = bool(me.work_rights.strip()) and needed == "no"
@@ -202,17 +202,17 @@ class Answerer:
     async def _draft(self, question: str) -> str:
         assert self.llm is not None and self.job is not None
         me = self.profile
-        facts = [
-            f"location: {me.location}",
-            f"work rights: {me.work_rights}",
-            f"needs visa sponsorship: {me.needs_sponsorship}",
-        ]
+        facts = {
+            "location": me.location,
+            "work rights": me.work_rights,
+            "needs visa sponsorship": me.needs_sponsorship,
+        }
         prompt = prompts.load("answer_question").render(
             name=me.full_name,
             company=self.job.company,
             title=self.job.title,
             question=question,
-            profile="\n".join(facts),
+            profile="\n".join(f"{name}: {value}" for name, value in facts.items() if value.strip()),
             description=self.job.description[:1500],
         )
         system = prompts.load("answer_system").render(name=me.full_name)

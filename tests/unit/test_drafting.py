@@ -44,7 +44,8 @@ PROFILE = CandidateProfile.model_validate(
         "first_name": "Alex",
         "last_name": "Example",
         "email": "alex@example.com",
-        "location": "Sydney, NSW",
+        "city": "Sydney",
+        "region": "NSW",
         "work_rights": "permanent resident",
     }
 )

@@ -55,3 +55,11 @@ def test_the_form_agent_gets_each_name_part_and_only_the_address_given() -> None
     assert "address" not in facts  # empty: those fields go to the person, never the search country
     me.city = "Leeds"
     assert "address city: Leeds" in contact_facts(me)
+
+
+def test_where_the_person_lives_is_put_together_from_its_parts() -> None:
+    me = CandidateProfile(city="Leeds", region="England", country="United Kingdom")
+    assert me.location == "Leeds, England, United Kingdom"
+    assert CandidateProfile(city="Leeds", country=" ").location == "Leeds"
+    assert CandidateProfile().location == ""
+    assert "location" not in me.model_dump()  # never written to the file

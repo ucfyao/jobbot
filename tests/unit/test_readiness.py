@@ -35,13 +35,10 @@ def test_an_empty_folder_misses_each_fact_once_under_the_first_stage_that_needs_
         ("searches", "discover"),
         ("country", "discover"),
         ("name", "score"),
-        ("location", "score"),
-        ("work_rights", "score"),
         ("masters", "score"),
         ("preferences", "score"),
         ("email", "draft"),
         ("phone", "apply"),
-        ("sponsorship", "apply"),
     ]
 
 
@@ -56,11 +53,8 @@ def test_stages_that_use_no_personal_facts_need_nothing(empty_config_dir: Path) 
         (lambda d: d.update(email=" "), [("email", "draft")]),
         (lambda d: d.update(phone=""), [("phone", "apply")]),
         (lambda d: d.update(phone_country_code=""), [("phone", "apply")]),
-        (lambda d: d.update(location=""), [("location", "score")]),
-        (lambda d: d.update(work_rights=" "), [("work_rights", "score")]),
-        (lambda d: d.update(needs_sponsorship=""), [("sponsorship", "apply")]),
-        (lambda d: d.update(needs_sponsorship="maybe"), [("sponsorship", "apply")]),
-        (lambda d: d.update(notice_period=""), []),
+        (lambda d: d.update(city="", region="", country=""), []),
+        (lambda d: d.update(work_rights="", needs_sponsorship="", notice_period=""), []),
     ],
 )
 def test_each_profile_fact_is_asked_for_by_the_stages_that_use_it(
@@ -89,7 +83,7 @@ def test_every_search_needs_a_country(config_dir: Path) -> None:
 
 def test_the_country_in_the_details_is_enough_to_search_in(config_dir: Path) -> None:
     (config_dir / "settings.yaml").write_text("search:\n  queries:\n    - keywords: Nurse\n")
-    home = {"country": "United Kingdom", "city": "Leeds"}
+    home = {"country": "United Kingdom", "region": "", "city": "Leeds"}
     edit_profile(config_dir, lambda d: d.update(home))
     assert found(config_dir, ("discover",)) == []
     assert load_settings(config_dir).search.searches()[0].location == "Leeds, United Kingdom"

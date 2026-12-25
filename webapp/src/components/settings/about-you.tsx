@@ -14,9 +14,6 @@ const FIELD_OF: Record<string, string> = {
   name: 'p-first_name',
   email: 'p-email',
   phone: 'p-phone',
-  location: 'p-location',
-  work_rights: 'p-work_rights',
-  sponsorship: 'p-sponsorship',
   masters: 'your-cv',
 }
 export const fieldOf = (key: string): string | undefined => FIELD_OF[key]
@@ -56,7 +53,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
 
       <YourCv files={cvs} queries={settings?.search.queries ?? []} onSaved={config.reload} onContact={(contact, replaced) => setRead({ contact, replaced })} />
 
-      <FileSection title="Your details" description="The header of every CV and cover letter, and the answers on forms." inside={(name) => name === DETAILS || name === FROM_CV} {...block('profile.yaml')}>
+      <FileSection title="Your details" description="Who you are and how to reach you." inside={(name) => name === DETAILS || name === FROM_CV} {...block('profile.yaml')}>
         {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} noCv={cvs.length === 0} />}
       </FileSection>
 

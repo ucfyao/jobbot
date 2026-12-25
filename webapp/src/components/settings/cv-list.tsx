@@ -153,7 +153,7 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
       )}
 
       <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => void picked(e.currentTarget)} />
-      {files.length === 0 && <p className="max-w-prose text-sm">Start here: jobbot also fills in your name, email, phone, location and links below from it, for you to check. Work rights and sponsorship are left to you.</p>}
+      {files.length === 0 && <p className="max-w-prose text-sm">Start here: jobbot also fills in your name, email, phone, links and city below from it, for you to check.</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button variant={files.length > 0 ? 'outline' : 'default'} disabled={busy} onClick={() => pick(null)}>
           {reading === 'new' ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}

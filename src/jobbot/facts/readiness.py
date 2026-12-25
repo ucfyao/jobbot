@@ -92,27 +92,6 @@ NEEDS: dict[str, Need] = {
         "most application forms require it",
         lambda f: bool(f.profile.phone_country_code and f.profile.phone),
     ),
-    "location": Need(
-        "profile.location",
-        "location",
-        ABOUT,
-        "scoring and the CV header use it",
-        lambda f: bool(f.profile.location.strip()),
-    ),
-    "work_rights": Need(
-        "profile.work_rights",
-        "work rights",
-        ABOUT,
-        "scoring checks what a posting asks of your work rights",
-        lambda f: bool(f.profile.work_rights.strip()),
-    ),
-    "sponsorship": Need(
-        "profile.needs_sponsorship",
-        "sponsorship (yes or no)",
-        ABOUT,
-        "forms ask whether you need visa sponsorship",
-        lambda f: f.profile.needs_sponsorship.strip().lower() in ("yes", "no"),
-    ),
     "masters": Need(
         "masters/",
         "a CV",
@@ -149,10 +128,10 @@ NEEDS: dict[str, Need] = {
 # What each stage needs from the person. Stages not listed (enrich, approve, track) need nothing.
 STAGE_NEEDS: dict[str, tuple[str, ...]] = {
     "discover": ("searches", "country"),
-    "score": ("name", "location", "work_rights", "masters", "preferences"),
-    "draft": ("name", "email", "location", "masters"),
+    "score": ("name", "masters", "preferences"),
+    "draft": ("name", "email", "masters"),
     "cover": ("name", "masters"),
-    "apply": ("name", "email", "phone", "location", "work_rights", "sponsorship", "masters"),
+    "apply": ("name", "email", "phone", "masters"),
 }
 # The stages `jobbot config check` and the setup checklist look at: everything a person will run.
 CHECKED_STAGES = ("discover", "score", "draft", "cover", "apply")

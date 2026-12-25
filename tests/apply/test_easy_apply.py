@@ -31,7 +31,8 @@ PROFILE = CandidateProfile.model_validate(
         "last_name": "Example",
         "phone_country_code": "+61",
         "phone": "400 111 222",
-        "location": "Sydney, NSW",
+        "city": "Sydney",
+        "region": "NSW",
         "work_rights": "permanent resident",
         "needs_sponsorship": "no",
     }

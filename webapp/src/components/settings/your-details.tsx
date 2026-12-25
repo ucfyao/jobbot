@@ -33,12 +33,10 @@ const NAME: Detail[] = [
   { key: 'email', label: 'Email', placeholder: 'you@example.com', type: 'email', autoComplete: 'email', looksRight: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, hint: 'This does not look like an email address.' },
 ]
 const LINKS: Detail[] = [
-  { key: 'location', label: 'Location', placeholder: 'Where you live' },
   { key: 'linkedin_url', label: 'LinkedIn', placeholder: 'linkedin.com/in/…', type: 'url', looksRight: /^(https?:\/\/)?([\w-]+\.)?linkedin\.com\/\S+$/i, hint: 'This does not look like a LinkedIn address.' },
   { key: 'github_url', label: 'GitHub', placeholder: 'github.com/…', type: 'url', looksRight: /^(https?:\/\/)?(www\.)?github\.com\/\S+$/i, hint: 'This does not look like a GitHub address.' },
   { key: 'website_url', label: 'Website', placeholder: 'https://…', type: 'url', autoComplete: 'url', looksRight: /^(https?:\/\/)?[^\s/.]+(\.[^\s/.]+)+(\/\S*)?$/i, hint: 'This does not look like a web address.' },
 ]
-const CONTACT = [...NAME, ...LINKS]
 const RIGHTS: Detail = { key: 'work_rights', label: 'Work rights', placeholder: 'Citizen, or a visa with its type and end date', long: true }
 const NOTICE: Detail = { key: 'notice_period', label: 'Notice period', placeholder: 'e.g. 2 weeks', long: true }
 const ADDRESS: Detail[] = [
@@ -48,11 +46,12 @@ const ADDRESS: Detail[] = [
   { key: 'postal_code', label: 'Postal code', autoComplete: 'postal-code' },
   { key: 'country', label: 'Country', autoComplete: 'country-name' },
 ]
+const PLACE = ['city', 'region', 'country'] as const // what a CV says of it
 
-/** Whether a CV says the same as the page, written another way ("Leeds" for "Leeds, UK", an address without https). */
-function sameDetail(key: string, now: string, given: string): boolean {
+/** Whether a CV says the same as the page, written another way (an address without https). */
+function sameDetail(now: string, given: string): boolean {
   const plain = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
-  return plain(now) === plain(given) || (key === 'location' && plain(now).startsWith(`${plain(given)},`))
+  return plain(now) === plain(given)
 }
 
 /** A CV just read; `replaced`: it took the place of another. */
@@ -61,40 +60,43 @@ export interface ReadCv {
   replaced: boolean
 }
 
-/** What a CV would change in the details. */
-function whatIsNew(profile: ProfileValues, { contact, replaced }: ReadCv): { key: Key; now: string; given: string }[] {
+/** What a CV would change in the details; `typing`: the fields being changed by hand, which stay. */
+function whatIsNew(profile: ProfileValues, { contact, replaced }: ReadCv, typing: (key: Key) => boolean): { key: Key; now: string; given: string }[] {
   const found: { key: Key; now: string; given: string }[] = []
-  for (const { key } of CONTACT) {
+  for (const { key } of [...NAME, ...LINKS]) {
     const given = contact[key]
     const now = profile[key]
     // A new CV fills in what is empty; one that replaces another also changes what it says differently.
-    if (given && (!now.trim() || (replaced && !sameDetail(key, now, given)))) found.push({ key, now, given })
+    if (given && (!now.trim() || (replaced && !sameDetail(now, given)))) found.push({ key, now, given })
   }
+  // The parts of a place belong together: a city from one is never put beside a country from another.
+  const says = PLACE.filter((key) => contact[key])
+  const lives = PLACE.some((key) => profile[key].trim())
+  const moved = replaced && says.some((key) => !sameDetail(profile[key], contact[key] ?? ''))
+  if (says.length > 0 && (!lives || moved) && !PLACE.some(typing))
+    for (const key of PLACE) if ((contact[key] ?? '') !== profile[key]) found.push({ key, now: profile[key], given: contact[key] ?? '' })
   // A number and its code belong together.
   const { phone = '', phone_country_code = '' } = contact
   const digits = (p: Phone) => joinPhone(p).replace(/\D/g, '')
   const given = { phone, phone_country_code }
   if (phone && (!digits(profile) || (replaced && !digits(profile).endsWith(digits(given))))) found.push({ key: 'phone', now: joinPhone(profile), given: joinPhone(given) })
-  return found
+  return found.filter((f) => !typing(f.key))
 }
 
 // What a run cannot do without, as the page shows it: the fact it belongs to (facts/readiness.py) and its field.
-const REQUIRED: { key: Key; need: string; label: string; id: string; inCv: boolean }[] = [
-  { key: 'first_name', need: 'name', label: 'First name', id: 'p-first_name', inCv: true },
-  { key: 'last_name', need: 'name', label: 'Last name', id: 'p-last_name', inCv: true },
-  { key: 'email', need: 'email', label: 'Email', id: 'p-email', inCv: true },
-  { key: 'phone', need: 'phone', label: 'Phone', id: 'p-phone', inCv: true },
-  { key: 'location', need: 'location', label: 'Location', id: 'p-location', inCv: true },
-  { key: 'work_rights', need: 'work_rights', label: 'Work rights', id: 'p-work_rights', inCv: false },
-  { key: 'needs_sponsorship', need: 'sponsorship', label: 'Needs sponsorship', id: 'p-sponsorship', inCv: false },
+const REQUIRED: { key: Key; need: string; label: string; id: string }[] = [
+  { key: 'first_name', need: 'name', label: 'First name', id: 'p-first_name' },
+  { key: 'last_name', need: 'name', label: 'Last name', id: 'p-last_name' },
+  { key: 'email', need: 'email', label: 'Email', id: 'p-email' },
+  { key: 'phone', need: 'phone', label: 'Phone', id: 'p-phone' },
 ]
 const valueOf = (profile: ProfileValues, key: Key) => (key === 'phone' ? joinPhone(profile) : profile[key])
 const emptyIn = (profile: ProfileValues) => REQUIRED.filter(({ key }) => !valueOf(profile, key).trim())
 
-/** Where to start: at the CV while it can still fill something in, else at the first empty field. */
+/** Where to start: at the CV when there is one to read, else at the first empty field. */
 export function firstEmpty(profile: ProfileValues, noCv: boolean): string | undefined {
-  const empty = emptyIn(profile)
-  return !noCv && empty.some((r) => r.inCv) ? 'fill-from-cv' : empty[0]?.id
+  const first = emptyIn(profile)[0]?.id
+  return first && !noCv ? 'fill-from-cv' : first
 }
 
 type Key = TextKey | 'phone' | 'needs_sponsorship' // the phone is one field here, two in the file
@@ -150,7 +152,7 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
   const required = (key: Key) => REQUIRED.some((r) => r.key === key)
   const needed = (key: Key) => REQUIRED.some((r) => r.key === key && needs.has(r.need)) && !now(key).trim()
   const left = REQUIRED.filter((r) => needed(r.key))
-  const unread = cv === null && emptyIn(profile).some((r) => r.inCv) // a CV could still fill something in
+  const unread = cv === null && emptyIn(profile).length > 0 // a CV could still fill something in
 
   // Reading a CV takes a while: it is compared with the details as they are when it is done.
   const page = useRef({ profile, typed, changed, unread })
@@ -158,7 +160,7 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
   /** Puts what a CV says in the fields, to be checked and saved. What is being typed stays. */
   const take = useCallback((from: ReadCv) => {
     const { profile, typed, changed, unread } = page.current
-    const found = whatIsNew(profile, from).filter((f) => !changed(f.key))
+    const found = whatIsNew(profile, from, changed)
     if (found.length === 0 && !unread) return // nothing new, and nothing was asked for
     const filled = { ...typed, ...Object.fromEntries(found.map((f) => [f.key, f.given])) }
     setTyped(filled)
@@ -226,13 +228,14 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
         <Row title="Phone" help={config.help('profile.phone')} htmlFor="p-phone" required changed={changed('phone')} errors={phoneErrors} hint={noCode ? <Odd>Start with your country code, such as +44.</Odd> : before('phone')}>
           <Field {...field('phone', 'Phone')} type="tel" autoComplete="tel" placeholder="+44 7700 900123" invalid={phoneErrors.length > 0} />
         </Row>
+        <Group title="Links" />
         {LINKS.map((of) => detail(of))}
-        <Group title="Right to work" />
+        <Group title="Where you live" note="Street and postal code are only for forms" />
+        {ADDRESS.map((of) => detail(of))}
+        <Group title="Right to work" note="For scoring jobs and answering forms" />
         <div className="sm:col-span-2">{detail(RIGHTS)}</div>
         <Sponsorship config={config} value={now('needs_sponsorship')} changed={changed('needs_sponsorship')} onChange={(value) => set('needs_sponsorship', value)} />
         {detail(NOTICE)}
-        <Group title="Address" note="Optional, for forms that ask" />
-        {ADDRESS.map((of) => detail(of))}
         <CountryList />
       </div>
       <SaveBar changes={changes.length} saving={saving} onSave={() => void save()} onCancel={cancel} />
@@ -258,13 +261,12 @@ function Sponsorship({ config, value, changed, onChange }: SponsorshipProps) {
       title="Needs sponsorship"
       help={config.help('profile.needs_sponsorship')}
       htmlFor="p-sponsorship"
-      required
       changed={changed}
       errors={config.problemsAt('needs_sponsorship')}
       hint={other && <Odd>The file says “{value}”. Forms are only answered from Yes or No.</Odd>}
     >
       <Select value={other || !answer ? '' : answer} onValueChange={(v) => onChange(v === 'unset' ? '' : v)}>
-        <SelectTrigger id="p-sponsorship" aria-label="Needs sponsorship" aria-required className="w-full">
+        <SelectTrigger id="p-sponsorship" aria-label="Needs sponsorship" className="w-full">
           <SelectValue placeholder="Choose" />
         </SelectTrigger>
         <SelectContent>

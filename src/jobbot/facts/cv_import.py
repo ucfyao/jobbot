@@ -28,7 +28,9 @@ class Contact(BaseModel):
     email: str
     phone_country_code: str
     phone: str
-    location: str
+    city: str
+    region: str
+    country: str
     linkedin_url: str
     github_url: str
     website_url: str
