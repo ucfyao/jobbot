@@ -384,6 +384,7 @@ export default function App() {
   function openRun(pane: RunPane) {
     setRunPane(pane)
     setRunOpen(true)
+    setup.refresh() // what is still missing, as of now: it may have been filled in a moment ago
   }
 
   function goSetup(id: SetupId) {
@@ -615,7 +616,10 @@ export default function App() {
   const runButton = (
     <RunButton
       task={task.data}
-      onOpen={() => setRunOpen(true)}
+      onOpen={() => {
+        setRunOpen(true)
+        setup.refresh()
+      }}
       onShowConsole={() => (check ? openCheck() : setConsoleOpen(true))}
       onStopped={task.refresh}
       onError={(m) => toast.error(m)}
@@ -768,6 +772,16 @@ export default function App() {
         overview={overview.data}
         busy={running}
         configErrors={setup.data?.errors ?? []}
+        missing={setup.data?.missing ?? []}
+        stageNeeds={setup.data?.stage_needs ?? {}}
+        onConfigSaved={() => setup.refresh()}
+        onFill={(item) => {
+          if (item.where.startsWith('Run')) return setRunPane('find') // filled in here, in Find jobs
+          setRunOpen(false)
+          if (item.key === 'masters') openSettings('cvs', 'masters/')
+          else if (item.key === 'preferences') openSettings('cvs', 'preferences.md')
+          else openSettings('profile')
+        }}
         onFixConfig={() => {
           setRunOpen(false)
           openBrokenFile(setup.data?.errors ?? [])

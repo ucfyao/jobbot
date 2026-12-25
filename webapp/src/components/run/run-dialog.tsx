@@ -1,7 +1,7 @@
 import { ArrowLeftIcon, ChevronRightIcon, OctagonAlertIcon, PlayIcon } from 'lucide-react'
 import { useState } from 'react'
 import { getSchedule, startRun } from '@/api/client'
-import type { Overview } from '@/api/types'
+import type { MissingItem, Overview } from '@/api/types'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
 import { ApplyPane, ApprovePane, CoverPane, DraftPane, ModelsPane, ScorePane, TrackPane } from '@/components/run/step-panes'
@@ -33,6 +33,10 @@ interface Props {
   overview: Overview | null
   busy: boolean
   configErrors: string[]
+  missing: MissingItem[] // facts not filled in yet (setup)
+  stageNeeds: Record<string, string[]> // step -> the facts it needs
+  onFill: (item: MissingItem) => void // go where it is filled in
+  onConfigSaved: () => void // a setting saved here may fill one in
   onFixConfig: () => void
   onReview: () => void // the CVs that wait, in Matched
   onStarted: () => void
@@ -40,14 +44,34 @@ interface Props {
 }
 
 /** Everything about running: which steps, what each one does, and when. */
-export function RunDialog({ open, onOpenChange, pane, onPane, choice, onChoice, overview, busy, configErrors, onFixConfig, onReview, onStarted, onError }: Props) {
-  const config = useRunConfig(open)
+export function RunDialog({
+  open,
+  onOpenChange,
+  pane,
+  onPane,
+  choice,
+  onChoice,
+  overview,
+  busy,
+  configErrors,
+  missing,
+  stageNeeds,
+  onFill,
+  onConfigSaved,
+  onFixConfig,
+  onReview,
+  onStarted,
+  onError,
+}: Props) {
+  const config = useRunConfig(open, onConfigSaved)
   const schedule = useRefreshable(getSchedule, [open])
   const [inPane, setInPane] = useState(false) // on a narrow screen: the settings, not the list of steps
   const [starting, setStarting] = useState(false)
 
   const settings = config.view?.settings ?? null
   const ticked = STEPS.filter((step) => choice.steps.includes(step.id))
+  const stages = ticked.flatMap((step) => step.stages)
+  const blocking = missing.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key)))
   const searches = settings?.search.queries ?? []
   const searching = searches.filter((q) => q.enabled).length
   const nowhere = settings !== null && choice.steps.includes('find') && (searching === 0 || !Object.values(settings.platforms).some(Boolean))
@@ -195,11 +219,36 @@ export function RunDialog({ open, onOpenChange, pane, onPane, choice, onChoice, 
             </AlertDescription>
           </Alert>
         )}
+        {configErrors.length === 0 && blocking.length > 0 && (
+          <Alert className="rounded-none border-x-0 border-b-0 border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
+            <OctagonAlertIcon />
+            <AlertTitle>Fill these in first: the steps you ticked use them</AlertTitle>
+            <AlertDescription className="text-amber-900/80 dark:text-amber-200/80">
+              <ul className="space-y-1">
+                {blocking.map((item) => (
+                  <li key={item.key} className="flex flex-wrap items-center gap-x-2">
+                    <span className="font-medium">{item.label}</span>
+                    <span className="text-xs">({item.why})</span>
+                    <Button size="sm" variant="link" className="h-auto p-0" onClick={() => onFill(item)}>
+                      {item.where}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
         <div className="flex items-center gap-4 border-t px-5 py-3">
           <p className={cn('min-w-0 flex-1 text-xs text-muted-foreground', nowhere && 'text-destructive')}>
-            {nowhere ? 'Find jobs needs at least one search and one site.' : busy ? 'Something is running: wait for it, or stop it.' : ''}
+            {nowhere
+              ? 'Find jobs needs at least one search and one site.'
+              : busy
+                ? 'Something is running: wait for it, or stop it.'
+                : blocking.length > 0
+                  ? `${blocking.length} to fill in first.`
+                  : ''}
           </p>
-          <Button disabled={busy || starting || nowhere || ticked.length === 0 || configErrors.length > 0} onClick={start}>
+          <Button disabled={busy || starting || nowhere || ticked.length === 0 || configErrors.length > 0 || blocking.length > 0} onClick={start}>
             <PlayIcon /> Run {ticked.length} step{ticked.length === 1 ? '' : 's'}
           </Button>
         </div>
