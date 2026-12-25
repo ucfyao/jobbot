@@ -444,7 +444,16 @@ export interface ScheduleView {
 
 // ── Setup checklist ──────────────────────────────────────────────────────────
 
-export type SetupId = 'profile' | 'masters' | 'searches' | 'first_run' | 'linkedin' | 'gmail' | 'schedule'
+export type SetupId =
+  | 'profile'
+  | 'masters'
+  | 'preferences'
+  | 'searches'
+  | 'first_run'
+  | 'linkedin'
+  | 'gmail'
+  | 'schedule'
+  | 'answers'
 
 export interface SetupItem {
   id: SetupId
@@ -453,9 +462,20 @@ export interface SetupItem {
   detail: string
 }
 
+/** A fact a step needs that is not filled in yet. */
+export interface MissingItem {
+  stage: string
+  key: string
+  what: string
+  label: string
+  where: string
+  why: string
+}
+
 export interface SetupView {
   errors: string[]
   items: SetupItem[]
+  missing: MissingItem[]
 }
 
 // ── Gmail tracking (mail/) ───────────────────────────────────────────────────
