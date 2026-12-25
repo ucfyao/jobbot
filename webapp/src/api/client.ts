@@ -1,4 +1,4 @@
-import type { Account, AddJob, Added, Answer, Ask, ConfigSaved, ConfigText, ConfigView, CvImported, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatesView, StatsView, TaskState } from './types'
+import type { Account, AddJob, Added, Answer, Ask, ConfigSaved, ConfigText, ConfigView, CvImported, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatesView, StatsView, TaskState, TextDraft } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -108,6 +108,8 @@ export const masterUrl = (name: string) => `/api/cv/preview?name=${encodeURIComp
 /** Reads a CV (a PDF, or its text) and saves nothing. One model call. */
 export const importCv = (cv: File | string) =>
   request<CvImported>('/api/cv/import', { method: 'POST', headers: { 'Content-Type': typeof cv === 'string' ? 'text/plain' : 'application/pdf' }, body: cv })
+/** Drafts a text from the person's CVs and searches, and saves nothing. One model call. */
+export const draftText = (name: 'preferences.md' | 'cover_template.md') => post<TextDraft>('/api/config/draft', { name })
 
 export const addJob = (job: AddJob) => post<Added>('/api/jobs', job)
 export const getAccounts = () => request<Account[]>('/api/accounts')

@@ -50,6 +50,7 @@ from jobbot.server.contracts import (
     Decision,
     DecisionAnswer,
     DescriptionSave,
+    DraftRequest,
     GivenAnswer,
     JobDetail,
     JobPage,
@@ -75,6 +76,7 @@ from jobbot.server.contracts import (
     StatesView,
     StatsView,
     TaskState,
+    TextDraft,
     ValueSave,
 )
 from jobbot.server.tasks import Busy, Task, Tasks
@@ -936,6 +938,29 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         return CvImported(
             name=free_name(found.role, taken), contact=contact_values(found.contact), markdown=found.markdown
         )
+
+    @api.post("/api/config/draft")
+    async def draft_config_text(body: DraftRequest) -> TextDraft:
+        """Draft a text from the person's CVs and searches. Writes no file and logs none of it."""
+        from jobbot.facts.drafts import draft_text
+        from jobbot.facts.readiness import load_facts
+        from jobbot.llm.client import LLM
+        from jobbot.llm.provider import ProviderError, UsageLimitError
+        from jobbot.llm.quota import QuotaExceeded
+
+        facts = load_facts(config.folder)
+        if not facts.masters:
+            raise HTTPException(422, "Add your CV in Settings first: this is written from it.")
+        conn = connect(settings.data.db, migrate=False)
+        try:
+            text = await draft_text(LLM(settings, conn), body.name, facts, config.read(body.name))
+            return TextDraft(text=text)
+        except (UsageLimitError, QuotaExceeded) as error:
+            raise HTTPException(429, str(error)) from error
+        except ProviderError as error:
+            raise HTTPException(502, f"It could not be written: {str(error)[:200]}. Try again.") from error
+        finally:
+            conn.close()
 
     @api.post("/api/decisions/{decision_id}")
     def decide(decision_id: int, body: DecisionAnswer) -> TaskState:

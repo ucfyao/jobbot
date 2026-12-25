@@ -186,7 +186,8 @@ class ProviderSettings(ConfigModel):
 StageName = Literal[
     "discover", "enrich", "score", "draft", "judge", "cover", "answer", "apply", "mail", "import"
 ]
-# Model calls a day where settings.yaml says nothing. Reading a CV ("import") is not counted out.
+# Model calls a day where settings.yaml says nothing. "import" has no cap: reading a CV, and drafting a
+# text of the person, are started by hand.
 CALLS_A_DAY: dict[StageName, int] = {
     "discover": 10,
     "enrich": 50,

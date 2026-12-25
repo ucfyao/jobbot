@@ -397,6 +397,11 @@ export interface CvImported {
   markdown: string
 }
 
+/** A draft of one of the person's texts (POST /api/config/draft); nothing is saved yet. */
+export interface TextDraft {
+  text: string
+}
+
 export interface ConfigSaved {
   name: string
   warnings: string[]
