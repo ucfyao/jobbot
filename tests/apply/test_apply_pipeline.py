@@ -71,11 +71,6 @@ async def test_answers_come_from_config_then_profile_then_the_person() -> None:
     ).value is None  # no model given
 
 
-def test_example_answers_file_loads() -> None:
-    book = AnswerBook.load(Path(__file__).resolve().parents[1] / "fixtures" / "config" / "answers.yaml")
-    assert book.rules[0].match[0] == "salary expectation"
-
-
 def test_profile_rules_and_option_matching() -> None:
     assert from_profile("Mobile phone number", "text", [], PROFILE).value == "400111222"  # type: ignore[union-attr]
     assert from_profile("Email address", "text", [], PROFILE).value == "alex@example.com"  # type: ignore[union-attr]

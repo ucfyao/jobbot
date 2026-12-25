@@ -35,12 +35,23 @@ def test_no_stage_starts_before_the_facts_it_needs_are_in(empty_config_dir: Path
     assert "○ " in result.output
 
 
-def test_a_run_that_cannot_start_says_why_in_the_brief(empty_config_dir: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("broken_profile", "why"),
+    [
+        (False, ["Fill these in first", "profile.personal.first_name / last_name"]),  # facts not filled in
+        (True, ["profile.yaml"]),  # a file that does not load comes first
+    ],
+)
+def test_a_run_that_cannot_start_says_why_in_the_brief(
+    empty_config_dir: Path, tmp_path: Path, broken_profile: bool, why: list[str]
+) -> None:
     assert runner.invoke(app, ["init"]).exit_code == 0
-    assert runner.invoke(app, ["run"]).exit_code == 1
+    if broken_profile:
+        (empty_config_dir / "profile.yaml").write_text("personal: [not, a, mapping]\n")
+    assert runner.invoke(app, ["run", "score"]).exit_code == 1
     brief = (tmp_path / "data" / "brief.md").read_text()
     assert "run not started" in brief
-    assert "Fill these in first" in brief and "profile.personal.first_name / last_name" in brief
+    assert all(part in brief for part in why), brief
 
 
 def test_stages_that_need_no_facts_still_run_on_a_fresh_init(empty_config_dir: Path) -> None:

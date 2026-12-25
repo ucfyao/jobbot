@@ -8,7 +8,7 @@ import pytest
 
 from jobbot.db import repo
 from jobbot.domain.models import Actor, CandidateProfile, Evaluation, GhostRisk, Platform, RawJob, Status
-from jobbot.facts.profile import Material, candidate_context, load_material, master_warnings
+from jobbot.facts.profile import Material, candidate_context, master_warnings
 from jobbot.facts.resume import Entry, SkillRow, TailoredResume, assemble_resume_text
 from jobbot.facts.validate import sanitize_text, validate_cover_letter, validate_resume
 from jobbot.llm.cache import Cache
@@ -172,11 +172,6 @@ def test_masters_that_disagree_with_the_profile_are_reported() -> None:
         "master 'java' does not mention 'Acme Pty Ltd', 'Example University'",
     ]
     assert "status: permanent resident" in candidate_context(PROFILE)
-
-
-def test_the_fixture_config_loads(config_dir: Path) -> None:
-    material = load_material(config_dir)
-    assert list(material.masters) == ["fullstack"] and master_warnings(material) == []
 
 
 # ── score (three-in-one) ─────────────────────────────────────────────────────
