@@ -1,9 +1,8 @@
-import { ArrowRightIcon, CheckCircle2Icon, ChevronDownIcon, CircleIcon, OctagonAlertIcon, XIcon } from 'lucide-react'
+import { ArrowRightIcon, CheckCircle2Icon, ChevronDownIcon, CircleIcon, OctagonAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 import type { SetupId, SetupItem, SetupView } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { useLocalStorageState } from '@/hooks/useLocalStorageState'
 import { cn } from '@/lib/utils'
 
 const ITEMS: Record<SetupId, { title: string; action: string }> = {
@@ -39,25 +38,18 @@ export function ConfigErrors({ errors, onFix }: { errors: string[]; onFix: () =>
   )
 }
 
-/** What is left to set up: one line with the next step, the rest on demand. A reminder only: nothing waits on it.
- * Gone once the required steps are done, or dismissed until the open steps change. */
+/** What is left to set up: one line with the next step, the rest on demand. It stays until every required
+ * step is done: runs refuse to start before then (optional steps live in Settings and Run). */
 export function SetupChecklist({ setup, onGo }: { setup: SetupView | null; onGo: (id: SetupId) => void }) {
-  const [dismissed, setDismissed] = useLocalStorageState<string>('jobbot-setup-dismissed', '')
   const [expanded, setExpanded] = useState(false)
   if (!setup) return null
   const open = setup.items.filter((i) => !i.done)
-  const key = open.map((i) => i.id).join(',')
-  if (open.length === 0 || dismissed === key) return null
+  if (open.length === 0) return null
   const required = setup.items.filter((i) => !i.optional)
   const optional = setup.items.filter((i) => i.optional)
   const doneRequired = required.filter((i) => i.done).length
   const next = required.find((i) => !i.done)
   if (!next) return null // optional steps live in Settings and Run: no reminder for them here
-  const dismiss = (
-    <Button variant="ghost" size="icon-sm" aria-label="Hide until something changes" title="Hide until something changes" onClick={() => setDismissed(key)}>
-      <XIcon />
-    </Button>
-  )
 
   return (
     <div className="mb-4 rounded-lg border bg-card text-sm">
@@ -92,7 +84,6 @@ export function SetupChecklist({ setup, onGo }: { setup: SetupView | null; onGo:
             All steps
             <ChevronDownIcon data-icon="inline-end" className={cn('transition-transform duration-200', expanded && 'rotate-180')} />
           </Button>
-          {dismiss}
         </div>
       </div>
       {expanded && (
