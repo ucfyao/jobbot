@@ -602,12 +602,12 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             with db() as conn:
                 if not any(repo.pending(conn, Stage(name), only=ids) for name in names):
                     raise HTTPException(409, "it does not wait for this step, or its posting is closed")
-        applying = names == [Stage.APPLY_TO_JOBS]
+        applying = names == [Stage.AUTO_APPLY]
         # Forms alone: the letters stage comes along only when one is missing.
         letters = body.letters and (not applying or _waits(Stage.WRITE_COVER_LETTERS, ids))
         names = complete(names, settings, letters=letters)
         _ready(config, names)
-        dry = body.dry_run and Stage.APPLY_TO_JOBS in names
+        dry = body.dry_run and Stage.AUTO_APPLY in names
         label = "apply" if applying else run_label(names)
         label += " (dry run)" if dry else ""
         work = _stages_work(
@@ -1188,7 +1188,7 @@ def _stages_work(  # noqa: ANN202
         conn = connect(settings.data.db, migrate=False)
         try:
             stages = build_stages(settings, conn, only)
-            stages[Stage.APPLY_TO_JOBS] = _apply_stage(settings, conn, task, only, dry_run, letters)
+            stages[Stage.AUTO_APPLY] = _apply_stage(settings, conn, task, only, dry_run, letters)
             report = await run(names, stages)
             if brief:
                 summary, problems = brief_after(conn, settings, report)
@@ -1196,8 +1196,8 @@ def _stages_work(  # noqa: ANN202
                     task.say(problem, "warn")
                 if task.log is not None:
                     alone = (
-                        set(names) <= {Stage.WRITE_COVER_LETTERS, Stage.APPLY_TO_JOBS}
-                        and names[-1] == Stage.APPLY_TO_JOBS
+                        set(names) <= {Stage.WRITE_COVER_LETTERS, Stage.AUTO_APPLY}
+                        and names[-1] == Stage.AUTO_APPLY
                     )
                     task.log.summary = report.stages[-1].summary if alone else summary
             elif report.stopped:
@@ -1246,11 +1246,11 @@ def _apply_stage(  # noqa: ANN202
             limit=settings.submit.max_per_run if only is None else None,
             only=only,
             need_letter=letters and settings.writes_letters,
-            warn=lambda text: progress.item(Stage.APPLY_TO_JOBS, "warn", text),
+            warn=lambda text: progress.item(Stage.AUTO_APPLY, "warn", text),
             hold=task.hold,
         )
         return StageResult(
-            Stage.APPLY_TO_JOBS, got.summary(dry_run), stopped=got.stopped, data=got, details=got.lines
+            Stage.AUTO_APPLY, got.summary(dry_run), stopped=got.stopped, data=got, details=got.lines
         )
 
     return stage

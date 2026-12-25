@@ -224,3 +224,57 @@
   .run-glow:hover path:nth-child(1) { animation: run-star 2.4s ease-in-out infinite; }
   .run-glow:hover path:nth-child(2) { animation: run-star-small 2.4s ease-in-out infinite; }
 }
+
+/* Auto apply in the Run dialog, in the colours of the Run button: ticked, a pale light drifts through its row; the stars turn once when it is ticked, and on hover. */
+.auto-apply {
+  position: relative;
+  isolation: isolate;
+}
+.auto-apply .run-stars {
+  color: #c4582f;
+  overflow: visible;
+}
+.dark .auto-apply .run-stars {
+  color: #e79a7c;
+}
+.auto-apply .run-stars path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.auto-apply-tints {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  background: rgb(217 119 87 / 7%);
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+.auto-apply[data-on] .auto-apply-tints {
+  opacity: 1;
+}
+.dark .auto-apply[data-on] .auto-apply-tints {
+  opacity: 0.55;
+}
+.auto-apply-tints i {
+  position: absolute;
+  top: -40%;
+  width: 45%;
+  height: 180%;
+  border-radius: 50%;
+  filter: blur(14px);
+}
+.auto-apply-tints i:nth-child(1) { left: -8%; background: rgb(240 150 115 / 28%); }
+.auto-apply-tints i:nth-child(2) { right: -8%; background: rgb(250 200 110 / 24%); }
+@keyframes auto-apply-drift {
+  to { transform: translateX(var(--drift)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .auto-apply[data-on] i:nth-child(1) { --drift: 140%; animation: auto-apply-drift 7s ease-in-out infinite alternate; }
+  .auto-apply[data-on] i:nth-child(2) { --drift: -140%; animation: auto-apply-drift 9s ease-in-out infinite alternate; }
+  .auto-apply[data-on] .run-stars path:nth-child(1) { animation: run-star 1.2s ease-in-out; }
+  .auto-apply[data-on] .run-stars path:nth-child(2) { animation: run-star-small 1.2s ease-in-out; }
+  .auto-apply:hover .run-stars path:nth-child(1) { animation: run-star 2.4s ease-in-out infinite; }
+  .auto-apply:hover .run-stars path:nth-child(2) { animation: run-star-small 2.4s ease-in-out infinite; }
+}

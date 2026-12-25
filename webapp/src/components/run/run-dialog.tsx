@@ -6,6 +6,7 @@ import type { MissingItem, Overview, SetupId, SetupItem } from '@/api/types'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
 import { TICK } from '@/components/run/run-fields'
+import { RunStars } from '@/components/run/run-stars'
 import { FileText, TextToggle } from '@/components/settings/as-text'
 import { Help, TOUCH } from '@/components/settings/form-kit'
 import { ApplyPane, DraftPane, ScorePane, TrackPane } from '@/components/run/step-panes'
@@ -33,7 +34,7 @@ export type RunPane = StepId | 'daily'
 const DAILY = { id: 'daily', title: 'Daily run' } as const
 
 // Where in settings.yaml the settings of a pane are. The daily run is not in a file.
-const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find_jobs: 'search', score_jobs: 'gate', tailor_cvs: 'draft', apply_to_jobs: 'submit', check_replies: 'track' }
+const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find_jobs: 'search', score_jobs: 'gate', tailor_cvs: 'draft', auto_apply: 'submit', check_replies: 'track' }
 
 /** Whether Apply sends by itself: the one setting to see without opening its step. */
 const howItSends = (autoSubmit: boolean, dryRun: boolean) => (dryRun ? 'Dry run' : autoSubmit ? 'Sends by itself' : 'Asks first')
@@ -132,7 +133,7 @@ export function RunDialog({
     if (id === 'check_replies' && setup.some((item) => item.id === 'gmail' && !item.done)) return 'Connect Gmail'
     const why = stuck(id, settings, overview)
     if (why) return <span className="text-amber-700 dark:text-amber-400">{why}</span>
-    return id === 'apply_to_jobs' ? howItSends(settings.submit.auto_submit, choice.dryRun) : null
+    return id === 'auto_apply' ? howItSends(settings.submit.auto_submit, choice.dryRun) : null
   }
 
   /** Run with nothing ticked: shows where to tick, on a phone back in the list of steps. */
@@ -149,7 +150,7 @@ export function RunDialog({
     try {
       if (!(await config.saved())) return // the refused setting is marked in its pane
       const submit = settings?.submit
-      if (submit?.auto_submit && !choice.dryRun && choice.steps.includes('apply_to_jobs')) {
+      if (submit?.auto_submit && !choice.dryRun && choice.steps.includes('auto_apply')) {
         const sends = `Up to ${submit.max_per_run} applications that score ${submit.auto_min_score} and up are sent without asking you${settings?.draft.skip_review && choice.steps.includes('tailor_cvs') ? ', CVs written in this run included' : ''}. A sent application cannot be taken back.`
         if (!(await confirmed({ title: 'Run and send applications?', text: sends, action: 'Run and send' }))) return
       }
@@ -203,13 +204,22 @@ export function RunDialog({
 
   const entry = (id: RunPane, title: string, tick?: React.ReactNode) => {
     const { count, text } = id === 'daily' ? NOTHING : waiting(id, overview)
-    const quiet = pane === id ? 'text-muted-foreground md:text-foreground/70' : 'text-muted-foreground' // darker on the grey of the open row
+    const auto = id === 'auto_apply' // the one step that can send something: it stands out
+    const lit = auto && choice.steps.includes(id)
+    const quiet = lit ? 'text-foreground/70' : pane === id ? 'text-muted-foreground md:text-foreground/70' : 'text-muted-foreground' // darker on a coloured row
     const need = needed(id)
     return (
-      <li key={id} className={cn('flex items-center rounded-lg hover:bg-muted/60 has-[button[data-row]:focus-visible]:bg-muted/60', pane === id && 'md:bg-muted md:hover:bg-muted')}>
+      <li key={id} data-on={lit || undefined} className={cn(auto && 'auto-apply', 'flex items-center rounded-lg hover:bg-muted/60 has-[button[data-row]:focus-visible]:bg-muted/60', pane === id && 'md:bg-muted md:hover:bg-muted')}>
+        {auto && (
+          <span className="auto-apply-tints" aria-hidden="true">
+            <i />
+            <i />
+          </span>
+        )}
         {tick}
         <button type="button" data-row aria-current={pane === id ? 'true' : undefined} onClick={() => show(id, need?.field)} className="flex min-h-9 pointer-coarse:min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
           <span className="truncate text-sm">{title}</span>
+          {auto && <RunStars className="-ml-0.5 size-4 shrink-0" />}
           {need && <span role="img" aria-label={need.text} title={need.text} className="size-1.5 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400" />}
           <span className={cn('ml-auto shrink-0 text-xs', quiet)}>{note(id)}</span>
           {count > 0 && (
@@ -332,7 +342,7 @@ export function RunDialog({
                 {pane === 'find_jobs' && <FindPane {...{ config, settings }} />}
                 {pane === 'score_jobs' && <ScorePane {...{ config, settings }} />}
                 {pane === 'tailor_cvs' && <DraftPane {...{ config, settings }} />}
-                {pane === 'apply_to_jobs' && <ApplyPane {...{ config, settings, choice, onChoice, setup }} onSetup={toSetup} />}
+                {pane === 'auto_apply' && <ApplyPane {...{ config, settings, choice, onChoice, setup }} onSetup={toSetup} />}
                 {pane === 'check_replies' && <TrackPane {...{ config, settings, setup }} onSetup={toSetup} onCheck={busy || starting || configErrors.length > 0 ? undefined : () => leavePane(() => void check())} />}
               </>
             )}

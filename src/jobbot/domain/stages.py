@@ -1,5 +1,6 @@
 """What a run does, stage by stage. One rule for every name, here and under `models` in settings.yaml: a verb
-and what it is done to. What the person reads is made from the name (`title`), never written a second time.
+and what it is done to; only `auto_apply` goes by the term job sites use. What the person reads is made from
+the name (`title`), never written a second time.
 
 A stage is work, not a status: which applications each one takes is in db/repo.py (`_PENDING_SQL`), and what
 it may change in domain/state.py.
@@ -19,7 +20,7 @@ class Stage(StrEnum):
     TAILOR_CVS = "tailor_cvs"
     APPROVE_CVS = "approve_cvs"
     WRITE_COVER_LETTERS = "write_cover_letters"
-    APPLY_TO_JOBS = "apply_to_jobs"
+    AUTO_APPLY = "auto_apply"
     CHECK_REPLIES = "check_replies"
 
 

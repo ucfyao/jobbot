@@ -38,7 +38,7 @@ def test_an_empty_folder_misses_each_fact_once_under_the_first_stage_that_needs_
         ("masters", "score_jobs"),
         ("preferences", "score_jobs"),
         ("email", "tailor_cvs"),
-        ("phone", "apply_to_jobs"),
+        ("phone", "auto_apply"),
     ]
 
 
@@ -51,8 +51,8 @@ def test_stages_that_use_no_personal_facts_need_nothing(empty_config_dir: Path) 
     [
         (lambda d: d.update(last_name=""), [("name", "score_jobs")]),
         (lambda d: d.update(email=" "), [("email", "tailor_cvs")]),
-        (lambda d: d.update(phone=""), [("phone", "apply_to_jobs")]),
-        (lambda d: d.update(phone_country_code=""), [("phone", "apply_to_jobs")]),
+        (lambda d: d.update(phone=""), [("phone", "auto_apply")]),
+        (lambda d: d.update(phone_country_code=""), [("phone", "auto_apply")]),
         (lambda d: d.update(city="", region="", country=""), []),
         (lambda d: d.update(work_rights="", needs_sponsorship="", notice_period=""), []),
     ],

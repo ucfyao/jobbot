@@ -252,12 +252,12 @@ _PENDING_SQL: dict[Stage, str] = {
     Stage.WRITE_COVER_LETTERS: "a.status = 'ready' AND a.cover_path IS NULL",
     # A form jobbot could not fill (a captcha, a question only the person can answer, no way to fill that
     # site) is not tried again by itself: it waits until the person asks for it (`pending(only=...)`).
-    Stage.APPLY_TO_JOBS: "a.status = 'ready' AND j.closed_at IS NULL AND COALESCE("
+    Stage.AUTO_APPLY: "a.status = 'ready' AND j.closed_at IS NULL AND COALESCE("
     "(SELECT r.result FROM apply_runs r WHERE r.application_id = a.id ORDER BY r.id DESC LIMIT 1), '')"
     " != 'blocked'",
 }
 # What the person asks for by name: tried again even where jobbot could not fill the form last time.
-_ASKED_SQL: dict[Stage, str] = {Stage.APPLY_TO_JOBS: "a.status = 'ready' AND j.closed_at IS NULL"}
+_ASKED_SQL: dict[Stage, str] = {Stage.AUTO_APPLY: "a.status = 'ready' AND j.closed_at IS NULL"}
 
 
 # Jobs the person added by hand come first: they asked for them. Enriching and scoring then take the newest

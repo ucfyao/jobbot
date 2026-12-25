@@ -78,12 +78,12 @@ def test_runs_do_not_start_on_config_that_would_fail(client: TestClient, config_
     refused = client.post("/api/runs", json={"stages": ["score_jobs"]})
     assert refused.status_code == 422
     assert refused.json()["detail"]["message"].startswith("Fix the config first")
-    assert client.post("/api/runs", json={"stages": ["apply_to_jobs"]}).status_code == 422
+    assert client.post("/api/runs", json={"stages": ["auto_apply"]}).status_code == 422
     assert client.get("/api/task").json() is None
 
 
 def test_the_setup_says_what_each_step_needs(client: TestClient) -> None:
     needs = client.get("/api/setup").json()["stage_needs"]
     assert needs["find_jobs"] == ["searches", "country"]
-    assert "phone" in needs["apply_to_jobs"] and "phone" not in needs["score_jobs"]
+    assert "phone" in needs["auto_apply"] and "phone" not in needs["score_jobs"]
     assert "check_replies" not in needs

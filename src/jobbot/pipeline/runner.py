@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 DASHBOARD_ORDER = tuple(Stage)
-STAGE_ORDER = tuple(stage for stage in Stage if stage != Stage.APPLY_TO_JOBS)
+STAGE_ORDER = tuple(stage for stage in Stage if stage != Stage.AUTO_APPLY)
 DEFAULT_STAGES = (
     Stage.FIND_JOBS,
     Stage.READ_POSTINGS,
@@ -100,7 +100,7 @@ def complete(names: Sequence[str], settings: Settings, *, letters: bool = True) 
     wanted = set(names)
     if Stage.SCORE_JOBS in wanted:
         wanted.add(Stage.READ_POSTINGS)
-    if letters and settings.writes_letters and wanted & {Stage.TAILOR_CVS, Stage.APPLY_TO_JOBS}:
+    if letters and settings.writes_letters and wanted & {Stage.TAILOR_CVS, Stage.AUTO_APPLY}:
         wanted.add(Stage.WRITE_COVER_LETTERS)
     return [name for name in DASHBOARD_ORDER if name in wanted]
 

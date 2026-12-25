@@ -67,7 +67,7 @@ work and leaves the decisions to you:
 flowchart LR
     D[Find jobs] --> E[Read postings] --> S[Score jobs] --> T[Tailor CVs]
     T --> R{{you review}}
-    R -- ready --> C[Write cover letters] --> A[Apply to jobs<br/>dry run or<br/>send on your click]
+    R -- ready --> C[Write cover letters] --> A[Auto apply<br/>dry run or<br/>send on your click]
     R -- skip --> X[skipped]
     A --> K[Check replies]
     G[(Gmail)] -. replies .-> K
@@ -81,7 +81,7 @@ flowchart LR
 | `tailor_cvs` | A tailored CV, validated and checked for fabrication, as text and PDF | about 2-3 calls per CV |
 | your review | You mark each draft ready or skip. With *Skip review for high scores* on, a new CV with a high score and nothing to check is approved as it is written. `approve_cvs`, only when named, does that for the CVs already waiting | none |
 | `write_cover_letters` | A cover letter for each approved application that has none, after the CVs and before the forms | 1 call each |
-| `apply_to_jobs` | Checks the posting is open, fills the form, stops at submit | a few calls per form |
+| `auto_apply` | Checks the posting is open, fills the form, stops at submit | a few calls per form |
 | `check_replies` | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
 
 Everywhere on the page and in the history, a stage goes by its name in words: *Score jobs* is `score_jobs`.
@@ -252,15 +252,15 @@ The defaults work. In **Run**, each under the step it belongs to:
 - *Add missing skills* (Tailor CVs, off by default): lets a CV list tools the job asks for that you
   have not named. Each is marked for you to check.
 - What needs your yes. *Skip review for high scores* (Tailor CVs) approves a good new CV as it is written;
-  CVs already waiting, and ones you moved back, stay with you. *Auto-submit high scores* (Apply to jobs) sends good
+  CVs already waiting, and ones you moved back, stay with you. *Auto-submit high scores* (Auto apply) sends good
   applications. Both are off by default and use one score, and one with something to check always waits for you.
-- *Write cover letters* (Tailor CVs, on by default). With it on, a run of Apply to jobs writes a missing
+- *Write cover letters* (Tailor CVs, on by default). With it on, a run of Auto apply writes a missing
   letter first, and leaves the application in *Applying* when it cannot be written. With the limit of
   *Write cover letters* set to Off under **Settings → Models and limits**, Apply does not wait for one.
-- Sites you apply on yourself (Apply to jobs): their jobs are found and scored all the same, and the form is handed to you.
-- The password for job sites that need an account (Apply to jobs).
+- Sites you apply on yourself (Auto apply): their jobs are found and scored all the same, and the form is handed to you.
+- The password for job sites that need an account (Auto apply).
 
-Tailor CVs and Apply to jobs say so when the calls a day are fewer than what you ask of one run. A step whose calls are
+Tailor CVs and Auto apply say so when the calls a day are fewer than what you ask of one run. A step whose calls are
 off or used up says so beside its name.
 
 **Settings → Models and limits** has the program (`claude` or `codex`), the model and the calls a day of every task, the default model that the others follow, how much of
@@ -357,10 +357,10 @@ Check replies; the button at the bottom runs them in order. The settings of each
 are saved as you change them. **Check now**, in Check replies, checks for them at once, without the other steps.
 
 - **Hands off:** tick everything and turn on *Skip review for high scores* (Tailor CVs). Good new CVs are
-  approved, and *Apply to jobs* fills their forms. Each one still waits for your click before it is sent, unless you
+  approved, and *Auto apply* fills their forms. Each one still waits for your click before it is sent, unless you
   turn on *Auto-submit high scores*.
 - **One step, or a few:** tick only those. Each takes what waits for it, whenever that was found: Score jobs first
-  reads postings not read yet, and Apply to jobs first writes missing letters.
+  reads postings not read yet, and Auto apply first writes missing letters.
 - **Chosen applications:** tick them in the *Applying* or *All* list, then **Run step**.
 - **By hand:** the buttons on the open application do one thing to that one.
 
@@ -386,7 +386,7 @@ are saved as you change them. **Check now**, in Check replies, checks for them a
    - **Fill in the form**, then **Check and send**: the **Form** tab lists the answers, those that are not from
      your files first. Only **Send** there sends it.
    - The **⋯** menu has the rest: try the form without ever sending, record that you sent it yourself, go back.
-   - For several, tick them and use **Run step**, or use the Apply step in **Run**. Each still waits for you.
+   - For several, tick them and use **Run step**, or use *Auto apply* in **Run**. Each still waits for you.
    - A form jobbot could not fill stays here, marked **Could not fill**, with the reason and what you need to apply
      yourself: the CV, the letter to copy, the form. Then press **I applied**. jobbot does not try it again by itself;
      **Let jobbot try again** in the **⋯** menu does.
@@ -449,7 +449,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 - **Sending** happens only:
   - on your click on the dashboard;
   - after your yes in the terminal (`apply --live`);
-  - or, if you turn on *Auto-submit high scores* in **Run → Apply to jobs** (`submit.auto_submit`, off by default), for applications
+  - or, if you turn on *Auto-submit high scores* in **Run → Auto apply** (`submit.auto_submit`, off by default), for applications
     scoring at least `auto_min_score` (85 by default) with no risk flags.
 
   A dry run never sends.

@@ -408,7 +408,7 @@ def apply_cmd(
     from jobbot.pipeline import progress
 
     settings = _settings()
-    _stop_if_blocked([Stage.APPLY_TO_JOBS])
+    _stop_if_blocked([Stage.AUTO_APPLY])
     material = _material()
     conn = connect(settings.data.db)
     letters = settings.writes_letters
@@ -432,7 +432,7 @@ def apply_cmd(
                 dry_run=dry_run,
                 limit=limit,
                 need_letter=letters,
-                warn=lambda text: progress.item(Stage.APPLY_TO_JOBS, "warn", text),
+                warn=lambda text: progress.item(Stage.AUTO_APPLY, "warn", text),
             )
         )
         from jobbot.notify import report_run
@@ -450,7 +450,7 @@ def run(
     stages: Annotated[
         list[str] | None,
         typer.Argument(
-            help=f"Stages: {', '.join(stage for stage in Stage if stage != Stage.APPLY_TO_JOBS)}; or all. "
+            help=f"Stages: {', '.join(stage for stage in Stage if stage != Stage.AUTO_APPLY)}; or all. "
             "Default: all, with the letters "
             "draft.cover_on_ready asks for."
         ),

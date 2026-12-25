@@ -293,8 +293,8 @@ async def test_forms_without_an_applier_go_to_the_person(conn: sqlite3.Connectio
     last = repo.last_try(conn, app_id)
     assert last is not None and last.result == "blocked" and "no applier" in last.reason
     # It is not tried again by itself, only when the person asks for it.
-    assert repo.pending(conn, repo.Stage.APPLY_TO_JOBS) == []
-    assert [a.id for a in repo.pending(conn, repo.Stage.APPLY_TO_JOBS, only=[app_id])] == [app_id]
+    assert repo.pending(conn, repo.Stage.AUTO_APPLY) == []
+    assert [a.id for a in repo.pending(conn, repo.Stage.AUTO_APPLY, only=[app_id])] == [app_id]
 
 
 async def test_a_job_with_no_link_goes_to_the_person(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -421,7 +421,7 @@ async def test_only_a_send_or_a_skip_changes_the_status(conn: sqlite3.Connection
     assert [e.to_status for e in back] == [Status.SUBMITTED, Status.READY]
     assert back[-1].note.startswith("nothing was sent")
     # A failed try is taken again by the next run; a form jobbot could not fill waits for the person.
-    assert [a.id for a in repo.pending(conn, repo.Stage.APPLY_TO_JOBS)] == [7]
+    assert [a.id for a in repo.pending(conn, repo.Stage.AUTO_APPLY)] == [7]
 
 
 async def test_linkedin_external_link_is_kept_for_the_next_route(
@@ -494,7 +494,7 @@ async def test_apply_ends_its_stage_when_something_raises(conn: sqlite3.Connecti
     seen: list[progress.Event] = []
     with progress.reporting(seen.append), pytest.raises(RuntimeError):
         await apply(conn, lambda *_: None, no, check=broken, submit=SubmitSettings())
-    assert (seen[-1].stage, seen[-1].kind, seen[-1].result) == ("apply_to_jobs", "end", "error")
+    assert (seen[-1].stage, seen[-1].kind, seen[-1].result) == ("auto_apply", "end", "error")
     assert seen[-1].errors == ("RuntimeError: no network",)
 
 
@@ -586,7 +586,7 @@ async def test_ctrl_c_while_sending_leaves_it_to_the_person(conn: sqlite3.Connec
         await going
     app = repo.get_application(conn, app_id)  # it may have gone: never filled in a second time
     assert app is not None and app.status == Status.SUBMITTED and not app.confirmed
-    assert repo.pending(conn, repo.Stage.APPLY_TO_JOBS) == []
+    assert repo.pending(conn, repo.Stage.AUTO_APPLY) == []
 
 
 @pytest.mark.parametrize("error", ["usage limit", "crash"])
