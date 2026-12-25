@@ -13,7 +13,7 @@ export interface Step {
 export const STEPS: Step[] = [
   { id: 'find', title: 'Find jobs', stages: ['discover', 'enrich'] },
   { id: 'score', title: 'Score', stages: ['score'] },
-  { id: 'draft', title: 'Write CV', stages: ['draft'] },
+  { id: 'draft', title: 'Tailor CV', stages: ['draft'] },
   { id: 'approve', title: 'Approve CV', stages: ['approve'], about: 'Moves good CVs to Ready for you. One with something to check always waits for your review.' },
   { id: 'cover', title: 'Cover letter', stages: ['cover'] },
   { id: 'apply', title: 'Apply', stages: ['apply'] },
@@ -45,7 +45,7 @@ export function waiting(id: StepId, overview: Overview | null) {
 /** Steps that can run on chosen applications. Score reads the posting first when that is still to do. */
 export const CHOSEN_STEPS: { title: string; stages: string[] }[] = [
   { title: 'Score', stages: ['enrich', 'score'] },
-  { title: 'Write CV', stages: ['draft'] },
+  { title: 'Tailor CV', stages: ['draft'] },
   { title: 'Write cover letter', stages: ['cover'] },
   { title: 'Apply', stages: ['apply'] },
 ]

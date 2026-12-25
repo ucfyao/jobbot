@@ -114,7 +114,7 @@ NEEDS: dict[str, Need] = {
         "search.queries",
         "a search",
         FIND,
-        "discover needs something to search for",
+        "finding jobs needs something to search for",
         lambda f: bool(f.settings.search.active) and _all_keywords(f),
     ),
     "country": Need(
