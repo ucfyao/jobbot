@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { suggestSearches } from '@/api/client'
 import type { Board, EmployersValues, SearchQuery, SearchSuggestion, SettingsValues, Where } from '@/api/types'
 import { FromCv } from '@/components/run/from-cv'
-import { NumberRow, Pick, Row } from '@/components/run/run-fields'
+import { NumberRow, Pick, Row, TagsRow } from '@/components/run/run-fields'
 import { Help, Problems, Rows, TagInput, TextField } from '@/components/settings/form-kit'
 import { IconAction } from '@/components/settings/icon-action'
 import { Button } from '@/components/ui/button'
@@ -51,11 +51,6 @@ export function FindPane({ config, settings }: Props) {
   const save = (path: string, value: unknown) => config.save('settings.yaml', path, value)
   const cvs = (config.view?.files ?? []).filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name.slice(8, -3))
   const noIndeed = search.sites.includes('indeed') && config.view?.indeed_available === false
-  const leaveOut = (title: string, path: 'exclude_titles' | 'exclude_companies', placeholder: string) => (
-    <Row title={title} wide errors={config.problemsAt(`search.${path}`)}>
-      <TagInput aria-label={title} placeholder={placeholder} value={search[path]} onChange={(v) => void save(`search.${path}`, v)} />
-    </Row>
-  )
 
   return (
     <div>
@@ -89,8 +84,10 @@ export function FindPane({ config, settings }: Props) {
       </Row>
       {employers && <Companies config={config} employers={employers} />}
       <NumberRow config={config} path="search.max_age_days" value={search.max_age_days} title="Posted within" options={[1, 3, 7, 14, 30]} min={1} max={90} text={(n) => (n === 1 ? 'Last day' : `Last ${n} days`)} />
-      {leaveOut('Leave out titles with', 'exclude_titles', 'e.g. intern')}
-      {leaveOut('Leave out companies', 'exclude_companies', 'e.g. Acme Recruitment')}
+      <NumberRow config={config} path="search.max_per_query" value={search.max_per_query} title="Postings per search" explain options={[10, 25, 50, 100]} min={1} max={500} text={(n) => `Up to ${n}`} />
+      <TagsRow config={config} path="search.exclude_titles" value={search.exclude_titles} title="Leave out titles with" placeholder="e.g. intern" />
+      <TagsRow config={config} path="search.exclude_companies" value={search.exclude_companies} title="Leave out companies" placeholder="e.g. Acme Recruitment" />
+      <TagsRow config={config} path="search.exclude_description_terms" value={search.exclude_description_terms} title="Leave out descriptions with" placeholder="e.g. security clearance" />
     </div>
   )
 }

@@ -1,12 +1,12 @@
 import { ArrowLeftIcon, ChevronRightIcon, OctagonAlertIcon, PlayIcon } from 'lucide-react'
 import { useState } from 'react'
 import { getSchedule, startRun } from '@/api/client'
-import type { MissingItem, Overview } from '@/api/types'
+import type { MissingItem, Overview, SetupId, SetupItem } from '@/api/types'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
 import { FileText, TextToggle } from '@/components/settings/as-text'
 import { Help, TOUCH } from '@/components/settings/form-kit'
-import { ApplyPane, ApprovePane, CoverPane, DraftPane, ModelsPane, ScorePane, TrackPane } from '@/components/run/step-panes'
+import { ApplyPane, DraftPane, ModelsPane, ScorePane, TrackPane } from '@/components/run/step-panes'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -27,13 +27,13 @@ const NOTHING = { count: 0, text: '' }
 
 export type RunPane = StepId | 'daily' | 'models'
 
-const EVERY_RUN: { id: 'daily' | 'models'; title: string; about?: string }[] = [
+const EVERY_RUN: { id: 'daily' | 'models'; title: string }[] = [
   { id: 'daily', title: 'Daily run' },
-  { id: 'models', title: 'Models' },
+  { id: 'models', title: 'Models and limits' },
 ]
 
 // Where in settings.yaml the settings of a pane are. The daily run is not in a file.
-const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find: 'search', score: 'gate', draft: 'draft', approve: 'submit.auto_min_score', cover: 'draft.cover_on_ready', apply: 'submit', track: 'track', models: 'providers' }
+const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find: 'search', score: 'gate', draft: 'draft', apply: 'submit', track: 'track', models: 'providers' }
 
 /** Whether Apply sends by itself: the one setting to see without opening its step. */
 const howItSends = (autoSubmit: boolean, dryRun: boolean) => (dryRun ? 'Dry run' : autoSubmit ? 'Sends by itself' : 'Asks first')
@@ -74,7 +74,8 @@ interface Props {
   onFill: (item: MissingItem) => void // go where it is filled in
   onConfigSaved: () => void // a setting saved here may fill one in
   onFixConfig: () => void // to the file that does not load, in Settings
-  onReview: () => void // the CVs that wait, in Matched
+  setup: SetupItem[]
+  onSetup: (id: SetupId) => void // to where it is set up, outside this dialog
   onStarted: () => void
   onError: (message: string) => void
 }
@@ -95,7 +96,8 @@ export function RunDialog({
   onFill,
   onConfigSaved,
   onFixConfig,
-  onReview,
+  setup,
+  onSetup,
   onStarted,
   onError,
 }: Props) {
@@ -132,7 +134,7 @@ export function RunDialog({
       if (!(await config.saved())) return // the refused setting is marked in its pane
       const submit = settings?.submit
       if (submit?.auto_submit && !choice.dryRun && choice.steps.includes('apply')) {
-        const sends = `Up to ${submit.max_per_run} applications that score ${submit.auto_min_score} and up are sent without asking you. A sent application cannot be taken back.`
+        const sends = `Up to ${submit.max_per_run} applications that score ${submit.auto_min_score} and up are sent without asking you${settings?.draft.skip_review && choice.steps.includes('draft') ? ', CVs written in this run included' : ''}. A sent application cannot be taken back.`
         if (!(await confirmed({ title: 'Run and send applications?', text: sends, action: 'Run and send' }))) return
       }
       await startRun(ticked.flatMap((step) => step.stages), { dryRun: choice.dryRun })
@@ -165,6 +167,9 @@ export function RunDialog({
       if (field) goTo(field)
     })
   }
+
+  const onModels = () => show('models')
+  const toSetup = (id: SetupId) => leavePane(() => onSetup(id))
 
   const entry = (id: RunPane, title: string, tick?: React.ReactNode) => {
     const { count, text } = id === 'daily' || id === 'models' ? NOTHING : waiting(id, overview)
@@ -248,7 +253,6 @@ export function RunDialog({
             <div className="flex min-h-7 items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <h3 className="font-medium">{current.title}</h3>
-                <Help of={current.title} text={current.about} />
               </div>
               {pane !== 'daily' && settings && (
                 <TextToggle of={current.title} on={asText} onClick={() => (asText ? leavePane() : openText())} />
@@ -257,7 +261,7 @@ export function RunDialog({
             {asText && <p className="text-sm text-muted-foreground">settings.yaml</p>}
             <div className="mb-2" />
             {pane === 'daily' ? (
-              <DailyRun schedule={schedule.data} onChange={schedule.refresh} missing={missing.length} />
+              <DailyRun schedule={schedule.data} onChange={schedule.refresh} {...{ config, missing, stageNeeds }} />
             ) : config.view === null ? (
               <div className="space-y-3">
                 <Skeleton className="h-12" />
@@ -280,13 +284,11 @@ export function RunDialog({
             ) : (
               <>
                 {pane === 'find' && <FindPane {...{ config, settings }} />}
-                {pane === 'score' && <ScorePane {...{ config, settings }} />}
-                {pane === 'draft' && <DraftPane {...{ config, settings }} />}
-                {pane === 'approve' && <ApprovePane {...{ config, settings, overview, onReview }} />}
-                {pane === 'cover' && <CoverPane {...{ config, settings }} />}
-                {pane === 'apply' && <ApplyPane {...{ config, settings, choice, onChoice }} onScore={() => show('approve')} />}
-                {pane === 'track' && <TrackPane {...{ config, settings }} />}
-                {pane === 'models' && <ModelsPane {...{ config, settings }} />}
+                {pane === 'score' && <ScorePane {...{ config, settings, overview, onModels }} />}
+                {pane === 'draft' && <DraftPane {...{ config, settings, overview, onModels }} />}
+                {pane === 'apply' && <ApplyPane {...{ config, settings, overview, onModels, choice, onChoice, setup }} onSetup={toSetup} />}
+                {pane === 'track' && <TrackPane {...{ config, settings, setup }} onSetup={toSetup} />}
+                {pane === 'models' && <ModelsPane {...{ config, settings, overview }} />}
               </>
             )}
           </section>

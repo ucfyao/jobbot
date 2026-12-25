@@ -32,7 +32,7 @@ import { liveRows } from '@/lib/live'
 import { countOf, type Segment, segmentInfo } from '@/lib/segments'
 import { ConfirmDialog } from '@/lib/confirm'
 import { ROUNDS } from '@/lib/sent'
-import { DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
+import { choiceOf, DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 import { leave } from '@/lib/unsaved'
 import { viewAt } from '@/lib/view'
@@ -54,7 +54,7 @@ export default function App() {
   const [settingsAt, setSettingsAt] = useState<{ id: string } | null>(null) // the field or block of Settings to go to
   const [discards, setDiscards] = useState(0) // counted, as Settings starts again from the files after each
   const [storedChoice, setChoice] = useLocalStorageState<RunChoice>('jobbot-run', DEFAULT_CHOICE)
-  const choice = { ...DEFAULT_CHOICE, ...storedChoice }
+  const choice = choiceOf(storedChoice)
   const wide = useWide() // the list and the open application side by side, or one at a time
   const repick = useRef(false) // the filters changed: open the first application if the open one is not listed any more
 
@@ -713,7 +713,7 @@ export default function App() {
                       onApply: (dryRun) => {
                         if (!open) return
                         showPart('form')
-                        run(() => startRun(['apply'], { ids: [open.application_id], dryRun }), { id: open.application_id, stage: 'apply' })
+                        run(() => startRun(['apply'], { ids: [open.application_id], dryRun, letters: false }), { id: open.application_id, stage: 'apply' })
                       },
                       onWriteCover: () => open && run(() => startRun(['cover'], { ids: [open.application_id] }), { id: open.application_id, stage: 'cover' }),
                       onOutcome: (value) => open && outcome(open.application_id, value),
@@ -776,12 +776,17 @@ export default function App() {
         pane={runPane}
         onPane={setRunPane}
         choice={choice}
-        onChoice={(change) => setChoice((prev) => ({ ...DEFAULT_CHOICE, ...prev, ...change }))}
+        onChoice={(change) => setChoice((prev) => ({ ...choiceOf(prev), ...change }))}
         overview={overview.data}
         busy={running}
         configErrors={setup.data?.errors ?? []}
         missing={setup.data?.missing ?? []}
         stageNeeds={setup.data?.stage_needs ?? {}}
+        setup={setup.data?.items ?? []}
+        onSetup={(id) => {
+          setRunOpen(false)
+          goSetup(id)
+        }}
         onConfigSaved={() => setup.refresh()}
         onFill={(item) => {
           setRunOpen(false)
@@ -790,10 +795,6 @@ export default function App() {
         onFixConfig={() => {
           setRunOpen(false)
           openBrokenFile(setup.data?.errors ?? [])
-        }}
-        onReview={() => {
-          setRunOpen(false)
-          goSegment('review')
         }}
         onStarted={() => {
           setConsoleOpen(true)

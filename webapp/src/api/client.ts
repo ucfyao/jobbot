@@ -83,9 +83,10 @@ export const recordOutcome = (id: number, outcome: Outcome, note = '') =>
 export const getTask = () => request<TaskState | null>('/api/task')
 export const getRuns = (before?: number) => request<RunSummary[]>(before ? `/api/runs?before=${before}` : '/api/runs')
 export const getRun = (id: number) => request<RunDetail>(`/api/runs/${id}`)
-/** Run some stages, on everything that waits for them or only on chosen applications. A dry run sends nothing. */
-export const startRun = (stages: string[], { ids = null, dryRun = true }: { ids?: number[] | null; dryRun?: boolean } = {}) =>
-  post<TaskState>('/api/runs', { stages, application_ids: ids, dry_run: dryRun })
+/** Run some stages, on everything that waits for them or only on chosen applications. A dry run sends nothing.
+ * Without `letters`, forms are filled with what there is: no missing cover letter is written first. */
+export const startRun = (stages: string[], { ids = null, dryRun = true, letters = true }: { ids?: number[] | null; dryRun?: boolean; letters?: boolean } = {}) =>
+  post<TaskState>('/api/runs', { stages, application_ids: ids, dry_run: dryRun, letters })
 export const stopTask = () => post<TaskState>('/api/task/stop', {})
 export const answer = (id: number, value: Answer) => post<TaskState>(`/api/decisions/${id}`, { answer: value })
 export const screenshotUrl = (id: number) => `/api/decisions/${id}/screenshot`

@@ -54,7 +54,7 @@ flowchart TD
   scored -->|too low, or likely fake| gated_out
   gated_out -->|you: Apply anyway| scored
   scored -->|CV written| drafted
-  drafted -->|you: Apply, or the Approve CV step| ready
+  drafted -->|you: Apply, or draft.skip_review| ready
   ready -->|you: Back to Matched| drafted
   ready -->|Send pressed, or a receipt email| submitted
   ready -->|you: I applied| submitted
@@ -83,7 +83,7 @@ Not drawn: **Skip**, from `discovered`, `scored`, `drafted` and `ready` by you, 
 |---|---|---|
 | discovered → scored; scored → drafted or not a match | | ✓ |
 | not a match → scored (Apply anyway) | ✓ | |
-| drafted → ready | ✓ Apply | ✓ Approve CV step |
+| drafted → ready | ✓ Apply | ✓ a new CV, with `draft.skip_review`; `jobbot run approve` |
 | ready → drafted (Back to Matched) | ✓ | |
 | ready → submitted | ✓ I applied | ✓ Send pressed; a sure receipt email |
 | submitted → ready | ✓ It was not sent | ✓ the page showed nothing went |
@@ -143,7 +143,8 @@ Matched ─ Applying ─ Applied ─ Interview ─ Offer
 
 ### `drafted` · Matched
 - **Leaves:** to `ready` with **Apply** (key **R**, the selection bar, `jobbot review --ready`), which also
-  has its cover letter written when `draft.cover_on_ready` is on; to `ready` by the **Approve CV** step;
+  has its cover letter written when `draft.cover_on_ready` is on; to `ready` as its CV is written, when
+  `draft.skip_review` is on, the score is high enough and there is nothing to check;
   to `skipped` with **Skip** (key **S**).
 - **Undo:** Apply offers **Undo**, which takes it back to Matched.
 - **You see:** the CV beside the job, **Edit**, **Regenerate**, **Skip**, **Apply**.
