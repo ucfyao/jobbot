@@ -9,11 +9,11 @@ import { cn } from '@/lib/utils'
 import { IconAction } from './icon-action'
 
 const TOOLS = [
-  { label: 'Bold', icon: <BoldIcon />, on: 'bold', run: bold },
-  { label: 'Italic', icon: <ItalicIcon />, on: 'italic', run: italic },
-  { label: 'Bulleted list', icon: <ListIcon />, on: 'bullets', run: (view: EditorView) => startLines(view, BULLETS) },
-  { label: 'Numbered list', icon: <ListOrderedIcon />, on: 'numbers', run: (view: EditorView) => startLines(view, NUMBERS) },
-  { label: 'Link', icon: <LinkIcon />, on: null, run: link },
+  { label: 'Bold', icon: <BoldIcon />, on: 'bold', run: bold, extra: true },
+  { label: 'Italic', icon: <ItalicIcon />, on: 'italic', run: italic, extra: true },
+  { label: 'Bulleted list', icon: <ListIcon />, on: 'bullets', run: (view: EditorView) => startLines(view, BULLETS), extra: false },
+  { label: 'Numbered list', icon: <ListOrderedIcon />, on: 'numbers', run: (view: EditorView) => startLines(view, NUMBERS), extra: true },
+  { label: 'Link', icon: <LinkIcon />, on: null, run: link, extra: true },
 ] as const
 const LOOKS: Record<Style, string> = { '': '', '# ': 'text-lg font-semibold', '## ': 'text-base font-semibold', '### ': 'font-semibold' }
 const PLAIN = { style: '' as Style, bold: false, italic: false, bullets: false, numbers: false }
@@ -43,10 +43,12 @@ export interface MarkdownEditorProps {
   value: string
   placeholder?: string
   onChange: (text: string) => void
+  plain?: boolean // only headings and bullets, which are all a CV for a job has
+  tall?: boolean // for a whole CV
 }
 
 /** Markdown edited as it will look. The text is the file's own, so nothing but what is typed changes. */
-export function MarkdownEditor({ label, value, placeholder, onChange }: MarkdownEditorProps) {
+export function MarkdownEditor({ label, value, placeholder, onChange, plain = false, tall = false }: MarkdownEditorProps) {
   const view = useRef<EditorView | null>(null)
   const [now, setNow] = useState(PLAIN) // what the text at the cursor is
   const extensions = useMemo(
@@ -56,9 +58,9 @@ export function MarkdownEditor({ label, value, placeholder, onChange }: Markdown
       looks,
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'true' }),
-      Prec.high(keymap.of([{ key: 'Mod-b', run: bold }, { key: 'Mod-i', run: italic }, { key: 'Mod-k', run: link }, { key: 'Enter', run: nextLine }, { key: 'Backspace', run: deleteMarkupBackward }])),
+      Prec.high(keymap.of([...(plain ? [] : [{ key: 'Mod-b', run: bold }, { key: 'Mod-i', run: italic }, { key: 'Mod-k', run: link }]), { key: 'Enter', run: nextLine }, { key: 'Backspace', run: deleteMarkupBackward }])),
     ],
-    [label],
+    [label, plain],
   )
   return (
     <div className="overflow-hidden rounded-lg border border-input focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
@@ -85,7 +87,7 @@ export function MarkdownEditor({ label, value, placeholder, onChange }: Markdown
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        {TOOLS.map(({ label: name, icon, on, run }) => (
+        {TOOLS.filter((tool) => !plain || !tool.extra).map(({ label: name, icon, on, run }) => (
           // A press must not take the focus, and with it the selection, out of the text.
           <IconAction key={name} label={name} icon={icon} on={on === null ? undefined : now[on]} onMouseDown={(e) => e.preventDefault()} onClick={() => view.current && run(view.current)} />
         ))}
@@ -100,7 +102,7 @@ export function MarkdownEditor({ label, value, placeholder, onChange }: Markdown
         placeholder={placeholder}
         theme="none"
         minHeight="7rem"
-        maxHeight="60vh"
+        maxHeight={tall ? '70vh' : '60vh'}
         indentWithTab={false} // Tab goes on to the buttons, as in any form
         basicSetup={{ lineNumbers: false, foldGutter: false, highlightActiveLine: false, highlightActiveLineGutter: false, highlightSelectionMatches: false, syntaxHighlighting: false, autocompletion: false, bracketMatching: false, closeBrackets: false, drawSelection: false }}
         extensions={extensions}

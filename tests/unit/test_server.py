@@ -280,12 +280,18 @@ def test_a_cv_is_edited_only_while_it_waits_to_be_sent(
     (folder / "cv.txt").write_text("Alex Example\n\nSUMMARY\nOld words.")
     repo.update_application(db, app_id, cv_path=folder / "cv.pdf")
     detail = client.get(f"/api/jobs/{app_id}").json()
-    assert detail["cv_text"] == "Alex Example\n\nSUMMARY\nOld words." and detail["masters"] == ["fullstack"]
+    assert detail["cv_text"] == "# Alex Example\n\n## Summary\n\nOld words."
+    assert detail["masters"] == ["fullstack"]
 
-    saved = client.put(f"/api/applications/{app_id}/cv", json={"text": "Alex Example\n\nSUMMARY\nNew words."})
+    saved = client.put(
+        f"/api/applications/{app_id}/cv", json={"text": "# Alex Example\n\n## Summary\n\nNew words."}
+    )
     assert saved.status_code == 200
-    assert client.get(f"/api/jobs/{app_id}").json()["cv_text"] == "Alex Example\n\nSUMMARY\nNew words."
+    assert client.get(f"/api/jobs/{app_id}").json()["cv_text"] == "# Alex Example\n\n## Summary\n\nNew words."
     assert "New words." in (folder / "cv.pdf").read_text()
+    assert (folder / "cv.txt").read_text() == "Alex Example\n\nSUMMARY\nNew words."
+    unknown = client.put(f"/api/applications/{app_id}/cv", json={"text": "# Alex\n\n## Awards\n\nBest"})
+    assert unknown.status_code == 422 and "Awards" in unknown.json()["detail"]
     assert client.put(f"/api/applications/{app_id}/cv", json={"text": " "}).status_code == 422
     assert client.put("/api/applications/999/cv", json={"text": "x"}).status_code == 404
 

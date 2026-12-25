@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ConfigView, FormFile, MissingItem } from '@/api/types'
 import type { Config } from '@/hooks/useConfig'
 import { BLOCK_OF } from '@/lib/config-files'
+import { joinPhone } from '@/lib/phone'
 import { show, showIn } from '@/lib/show'
 import { useUnsaved } from '@/lib/unsaved'
 import { FileSection } from './as-text'
@@ -41,6 +42,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
   }, [at])
 
   const block = (file: FormFile) => ({ id: BLOCK_OF[file], file, broken: view[VALUES[file]] === null, onSaved: config.reload })
+  const who = profile ? [profile.email, joinPhone(profile), profile.city, profile.region, profile.country, profile.linkedin_url, profile.github_url, profile.website_url].join('|') : ''
   const needs = new Set(missing.map((item) => item.key))
 
   return (
@@ -51,7 +53,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
       {settings === null && <FileSection title="Search and run settings" {...block('settings.yaml')} />}
       {employers === null && <FileSection title="Companies you follow" {...block('employers.yaml')} />}
 
-      <YourCv files={cvs} queries={settings?.search.queries ?? []} onSaved={config.reload} onContact={(contact, replaced) => setRead({ contact, replaced })} />
+      <YourCv files={cvs} queries={settings?.search.queries ?? []} who={who} onSaved={config.reload} onContact={(contact, replaced) => setRead({ contact, replaced })} />
 
       <FileSection title="Your details" description="Who you are and how to reach you." inside={(name) => name === DETAILS || name === FROM_CV} {...block('profile.yaml')}>
         {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} noCv={cvs.length === 0} />}

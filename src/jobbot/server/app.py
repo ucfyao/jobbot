@@ -28,6 +28,7 @@ from jobbot.domain import state
 from jobbot.domain.models import Actor, ApplyRun, Note, Platform, Status
 from jobbot.domain.state import InvalidTransition
 from jobbot.pipeline import progress
+from jobbot.render.cv_markdown import NotACv, from_markdown, to_markdown
 from jobbot.server.config import ConfigDir, InUse, Invalid, Sensitive, explanations
 from jobbot.server.contracts import (
     Account,
@@ -219,7 +220,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             has_cv=bool(row["cv_path"] and Path(row["cv_path"]).is_file()),
             has_cover=bool(row["cover_path"] and Path(row["cover_path"]).is_file()),
             cover_text=cover.read_text(encoding="utf-8") if cover and cover.is_file() else None,
-            cv_text=cv.read_text(encoding="utf-8") if cv and cv.is_file() else None,
+            cv_text=to_markdown(cv.read_text(encoding="utf-8")) if cv and cv.is_file() else None,
             masters=sorted(p.stem for p in (config.folder / "masters").glob("*.md")),
             outcome=row["outcome"],
             undo=state.undo_target(state.latest_change(events)),
@@ -243,11 +244,15 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
     async def save_cv(application_id: int, body: CvSave) -> Moved:
         from jobbot.pipeline.draft import NotEditable, edit_cv
 
-        if not body.text.strip():
+        try:
+            text = from_markdown(body.text)
+        except NotACv as error:
+            raise HTTPException(422, str(error)) from error
+        if not text:
             raise HTTPException(422, "the CV is empty")
         with db() as conn:
             try:
-                await edit_cv(conn, application_id, body.text, paper=settings.paper)
+                await edit_cv(conn, application_id, text, paper=settings.paper)
             except KeyError as error:
                 raise HTTPException(404, f"no application {application_id}") from error
             except NotEditable as error:
@@ -862,6 +867,8 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         """A master CV as a PDF, printed from its text as it is saved now. Nothing is kept."""
         from tempfile import TemporaryDirectory
 
+        from jobbot.facts.readiness import load_facts
+        from jobbot.facts.resume import contact_line
         from jobbot.render.pdf import build_master_html, render_pdf
 
         if not name.startswith("masters/"):
@@ -873,8 +880,9 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         if not text.strip():
             raise HTTPException(404, "this CV has no text yet")
         slug = Path(name).stem
+        me = load_facts(config.folder).profile
         with TemporaryDirectory() as folder:
-            html = build_master_html(text, slug, settings.paper)
+            html = build_master_html(text, slug, settings.paper, me.location, contact_line(me))
             pdf = (await render_pdf(html, Path(folder) / "cv.pdf")).read_bytes()
         headers = {"Content-Disposition": f'inline; filename="{slug}.pdf"', "Cache-Control": "no-store"}
         return Response(pdf, media_type="application/pdf", headers=headers)

@@ -1,8 +1,9 @@
-import { ChevronRightIcon, EyeIcon, FileUpIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { ChevronRightIcon, FileUpIcon, Loader2Icon, Trash2Icon, UploadIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { deleteMaster, getConfigFile, importCv, masterUrl, saveConfigFile } from '@/api/client'
 import type { CvImported, SearchQuery } from '@/api/types'
+import { CvView } from '@/components/cv-view'
 import { Button } from '@/components/ui/button'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
@@ -12,25 +13,26 @@ import { IconAction } from './icon-action'
 import { MarkdownFile } from './markdown-file'
 import { notPdf, PasteCv } from './read-cv'
 
+/** A short number for a text, for an address that changes with it but does not hold it. */
+const stamp = (text: string) => [...text].reduce((n, c) => (n * 31 + (c.codePointAt(0) ?? 0)) >>> 0, 0)
 const titleOf = (file: string) => file.slice('masters/'.length, -'.md'.length)
 
 interface Props {
   files: string[] // "masters/main.md", …
   queries: SearchQuery[] // to say which searches use each
+  who: string // the contact details under the name on each
   onSaved: () => void
   onContact: (contact: CvImported['contact'], replaced: boolean) => void // the contact details a CV gives
 }
 
 /** The person's CVs. Upload always adds one and Replace always replaces one; both are saved at once. */
-export function YourCv({ files, queries, onSaved, onContact }: Props) {
+export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
   const [reading, setReading] = useState<string | null>(null) // the file being replaced, or 'new'
   const [error, setError] = useState('')
   const [pasting, setPasting] = useState(false)
-  const [open, setOpen] = useState<string | null>(null) // the one whose text shows
+  const [open, setOpen] = useState<string | null>(null) // the one that shows
   const [editing, setEditing] = useState(false) // the open one
-  const [version, setVersion] = useState(0) // a new one reads the open CV again
-  const typing = useRef(editing)
-  typing.current = editing
+  const [version, setVersion] = useState(0) // a new one lays the open CV out again
   const picker = useRef<HTMLInputElement>(null)
   const replacing = useRef<string | null>(null) // what the file being picked is for
   const busy = reading !== null
@@ -44,9 +46,9 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
     return searches.join(' · ') || 'Not used'
   }
 
-  /** A CV was replaced, or put back. What is being typed stays as it is. */
+  /** The text of a CV changed. */
   function changed() {
-    if (!typing.current) setVersion((v) => v + 1)
+    setVersion((v) => v + 1)
     onSaved()
   }
 
@@ -90,11 +92,6 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
     }
   }
 
-  function edit(file: string) {
-    setOpen(file)
-    setEditing(true)
-  }
-
   async function change(work: () => Promise<unknown>) {
     try {
       await work()
@@ -136,15 +133,17 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
                 </button>
                 {reading === file && <Loader2Icon className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />}
                 <div className="flex shrink-0 items-center">
-                  <IconAction label="Preview as a PDF" of={titleOf(file)} icon={<EyeIcon />} href={masterUrl(file)} />
-                  <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy || editing} onClick={() => edit(file)} />
                   <IconAction label="Replace with a PDF" of={titleOf(file)} icon={<FileUpIcon />} disabled={busy || (editing && open === file)} onClick={() => pick(file)} />
                   {files.length > 1 && <IconAction label="Delete" of={titleOf(file)} icon={<Trash2Icon />} danger disabled={busy || (editing && open === file)} onClick={() => void remove(file)} />}
                 </div>
               </div>
               {open === file && (
-                <div className="py-2 sm:pl-4.5">
-                  <MarkdownFile key={version} file={file} label={`your CV ${titleOf(file)}`} required placeholder="The text of your CV" editing={editing} onEditing={setEditing} onSaved={onSaved} />
+                <div className="space-y-2 py-2 sm:pl-4.5">
+                  {editing ? (
+                    <MarkdownFile tall file={file} label={`your CV ${titleOf(file)}`} required placeholder="The text of your CV" editing={editing} onEditing={setEditing} onSaved={changed} />
+                  ) : (
+                    <CvView title="Your CV" src={`${masterUrl(file)}&v=${version}-${stamp(who)}`} onEdit={() => setEditing(true)} editDisabled={busy} />
+                  )}
                 </div>
               )}
             </li>
