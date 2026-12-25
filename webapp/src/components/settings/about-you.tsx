@@ -229,7 +229,7 @@ export function AboutYou({ config, view, missing, at, onRun }: Props) {
   )
 }
 
-const PASSWORD = 'Password for accounts on job sites'
+const PASSWORD = 'Job site password'
 const DETAIL_NAMES = new Set([...CONTACT, RIGHTS, NOTICE, ...ADDRESS].map((of) => of.label).concat('Phone', 'the details from your CV'))
 
 // Where the config view holds the values of each file.

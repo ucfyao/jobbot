@@ -84,8 +84,10 @@ class InUse(Exception):
 class AnswersFile(ConfigModel):
     account_password: str = Field(
         default="",
-        description="The password for the accounts some job sites (Workday, iCIMS) need to apply. "
-        "Empty: those forms are handed to you.",
+        description="Some job sites (Workday, iCIMS) need an account before you can apply. jobbot makes "
+        "it, or signs in, with your email and this password. Empty: those forms are left for you. Use a "
+        "password you use nowhere else: it is kept as plain text on this computer and sent to the AI "
+        "model when it fills in a form.",
     )
     answers: list[AnswerRule] = Field(
         default_factory=list,
@@ -217,7 +219,7 @@ class ConfigDir:
                 "Clear the password for job sites?" if gone else "Change the password for job sites?",
                 "jobbot signs in with it to the accounts it made. "
                 + (
-                    "Without it, those forms are handed to you."
+                    "Without it, forms that need an account are left for you."
                     if gone
                     else "It does not change it on the sites."
                 ),

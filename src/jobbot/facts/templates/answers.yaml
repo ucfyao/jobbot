@@ -16,8 +16,10 @@
 #
 # Edit these in the dashboard or here. Add your own at the end, in the same shape.
 
-# The password for the accounts some job sites (Workday, iCIMS) need to apply. Empty: those forms
-# are handed to you.
+# Some job sites (Workday, iCIMS) need an account before you can apply. jobbot makes it, or signs
+# in, with your email and this password. Empty: those forms are left for you. Use a password you
+# use nowhere else: it is kept as plain text on this computer and sent to the AI model when it
+# fills in a form.
 account_password: ""
 
 answers:

@@ -96,8 +96,8 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
         </Button>
       )}
       <Problems errors={config.problemsAt('answers')} />
-      <Row title="Password" help={config.help('answers.account_password')} htmlFor="a-password" errors={config.problemsAt('account_password')} className="mt-2">
-        <TextField id="a-password" label="Password for accounts on job sites" type="password" autoComplete="new-password" placeholder="None: those forms are handed to you" value={answers.account_password} onSave={(v) => config.save('answers.yaml', 'account_password', v)} />
+      <Row title="Job site password" help={config.help('answers.account_password')} htmlFor="a-password" errors={config.problemsAt('account_password')} className="mt-2">
+        <TextField id="a-password" label="Job site password" type="password" autoComplete="new-password" placeholder="Not set: you fill in forms that need an account" value={answers.account_password} onSave={(v) => config.save('answers.yaml', 'account_password', v)} />
       </Row>
     </div>
   )
