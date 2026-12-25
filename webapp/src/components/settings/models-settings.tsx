@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { getUsage, refreshUsage } from '@/api/client'
 import type { ModelCall, ProgramUsage } from '@/api/types'
-import { DefaultProgram, ModelRows } from '@/components/models/model-rows'
+import { ModelRows } from '@/components/models/model-rows'
 import { BAR } from '@/components/stats/shared'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Config } from '@/hooks/useConfig'
@@ -13,7 +13,7 @@ import { callText, PROGRAMS, resetText } from '@/lib/models'
 import { MODEL_STAGES, STEPS } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 import { FileSection } from './as-text'
-import { Row, Section } from './form-kit'
+import { Section } from './form-kit'
 import { IconAction } from './icon-action'
 import { MeasurePick, UsageDays, useMeasure } from './usage-days'
 
@@ -120,9 +120,6 @@ export function ModelsSettings({ config, busy }: { config: Config; busy: boolean
       </Section>
 
       <FileSection id="models" title="Models" file="settings.yaml" at="providers" broken={config.view?.settings === null} onSaved={config.reload}>
-        <Row title="Default program" className="mb-3 max-w-sm" errors={config.problemsAt('providers.default')}>
-          <DefaultProgram config={config} usage={data} />
-        </Row>
         <ModelRows steps={STEPS.map((step) => step.id)} config={config} usage={data} />
       </FileSection>
 
