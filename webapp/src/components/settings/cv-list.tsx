@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { deleteMaster, getConfigFile, importCv, saveConfigFile } from '@/api/client'
 import type { CvImported, SearchQuery } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
 import { savedToast } from '@/hooks/useConfig'
 import { confirmed } from '@/lib/confirm'
@@ -120,14 +120,17 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
                       <EllipsisIcon />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
+                  <DropdownMenuContent align="end" className="w-44">
                     <DropdownMenuItem className="pointer-coarse:min-h-11" onSelect={() => pick(file)}>
                       Replace with a PDF…
                     </DropdownMenuItem>
                     {files.length > 1 && (
-                      <DropdownMenuItem className="pointer-coarse:min-h-11" variant="destructive" onSelect={() => void remove(file)}>
-                        Delete…
-                      </DropdownMenuItem>
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="pointer-coarse:min-h-11" variant="destructive" onSelect={() => void remove(file)}>
+                          Delete…
+                        </DropdownMenuItem>
+                      </>
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
