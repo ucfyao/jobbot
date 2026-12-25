@@ -1,4 +1,4 @@
-import { ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PencilIcon, PlusIcon, Trash2Icon, UploadIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { deleteMaster, getConfigFile, importCv, masterUrl, saveConfigFile } from '@/api/client'
@@ -151,13 +151,13 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
 
       <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => void picked(e.currentTarget)} />
       {files.length === 0 && <p className="max-w-prose text-sm">Start here: jobbot also fills in your name, email, phone, links and city below from it, for you to check.</p>}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button variant={files.length > 0 ? 'outline' : 'default'} disabled={busy} onClick={() => picker.current?.click()}>
-          {busy ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}
-          {files.length > 0 ? 'Upload another' : 'Upload a CV (PDF)'}
+      <div className={cn('flex flex-wrap items-center', files.length > 0 ? 'border-t pt-1' : 'mt-2 gap-2')}>
+        <Button variant={files.length > 0 ? 'ghost' : 'default'} className={cn(files.length > 0 && '-ml-2 text-muted-foreground')} disabled={busy} onClick={() => picker.current?.click()}>
+          {busy ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : files.length > 0 ? <PlusIcon /> : <UploadIcon />}
+          {files.length > 0 ? 'Add a CV (PDF)' : 'Upload a CV (PDF)'}
         </Button>
         {!pasting && (
-          <Button variant="ghost" disabled={busy} onClick={() => setPasting(true)}>
+          <Button variant="ghost" className="text-muted-foreground" disabled={busy} onClick={() => setPasting(true)}>
             Paste the text
           </Button>
         )}

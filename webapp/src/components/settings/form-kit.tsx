@@ -205,6 +205,7 @@ export function TagInput({
   placeholder,
   id,
   invalid,
+  autoFocus,
   'aria-label': label,
 }: {
   value: string[]
@@ -212,6 +213,7 @@ export function TagInput({
   placeholder?: string
   id?: string
   invalid?: boolean
+  autoFocus?: boolean
   'aria-label'?: string
 }) {
   const [text, setText] = useState('')
@@ -240,6 +242,7 @@ export function TagInput({
       ))}
       <input
         id={id}
+        autoFocus={autoFocus}
         aria-label={label}
         value={text}
         placeholder={value.length ? 'Add more' : (placeholder ?? 'Type and press Enter')}

@@ -1,4 +1,4 @@
-import { Loader2Icon, UploadIcon } from 'lucide-react'
+import { Loader2Icon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { importCv } from '@/api/client'
 import type { CvImported } from '@/api/types'
@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { Help } from './form-kit'
 
 /** Why a file cannot be read as a CV; null when it can. */
 export const notPdf = (file: File): string | null =>
@@ -58,8 +59,8 @@ export function FillFromCv({ onContact }: FillProps) {
   return (
     <div
       role="group"
-      aria-label="Fill this in from your CV"
-      className={cn('mb-3 rounded-lg border border-dashed border-foreground/30 bg-muted/40 p-4 text-sm transition-colors', over && 'border-ring bg-muted')}
+      aria-label="Fill the empty fields from a CV"
+      className={cn('mb-3 rounded-lg bg-muted/50 px-3 py-1.5 text-sm transition-colors', over && 'bg-muted ring-2 ring-ring')}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
@@ -73,10 +74,6 @@ export function FillFromCv({ onContact }: FillProps) {
         if (file && !busy) void read(file)
       }}
     >
-      <p className="text-base font-medium">Fill this in from your CV</p>
-      <p className="mt-1 max-w-prose text-muted-foreground">
-        Drop a PDF here or choose one. jobbot reads your name, email, phone, links and city from it, and you check them before they are saved. Your CVs above stay as they are.
-      </p>
       <input
         ref={picker}
         type="file"
@@ -89,9 +86,12 @@ export function FillFromCv({ onContact }: FillProps) {
           if (file) void read(file)
         }}
       />
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button id="fill-from-cv" disabled={busy} onClick={() => picker.current?.click()}>
-          {busy ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}
+      <div className="flex flex-wrap items-center">
+        <span role="status" className="mr-2 flex items-center gap-1.5 text-muted-foreground">
+          {busy && <Loader2Icon className="size-4 animate-spin motion-reduce:animate-none" />}
+          {busy ? 'Reading your CV…' : over ? 'Drop the PDF here' : 'Fill the empty fields from a CV'}
+        </span>
+        <Button id="fill-from-cv" variant="ghost" className="max-sm:-ml-2" disabled={busy} onClick={() => picker.current?.click()}>
           Choose a PDF
         </Button>
         {!pasting && (
@@ -99,9 +99,10 @@ export function FillFromCv({ onContact }: FillProps) {
             Paste the text
           </Button>
         )}
-        <span role="status" className="text-muted-foreground">
-          {busy ? 'Reading your CV…' : 'Sent to your model, in one call'}
-        </span>
+        <Help
+          of="filling in from a CV"
+          text="Choose a PDF or drop it here. It is sent to the model you use with jobbot, in one call. Your name, email, phone, links and city are filled in for you to check, and nothing is saved before you save it. Your CVs above stay as they are."
+        />
       </div>
       {pasting && <PasteCv busy={busy} onRead={(text) => void read(text)} onCancel={() => setPasting(false)} />}
       {error && (

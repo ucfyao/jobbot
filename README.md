@@ -172,7 +172,7 @@ run: here 173 postings to score.
 
 jobbot tailors only from what you give it. Open **Settings → About you** and upload your CV as a PDF:
 jobbot reads it into a master CV and fills in the contact details it found, for you to check and save. Your
-name, email and phone are required; add your work rights too, as scoring and forms use them. With CVs there already, **Fill this in from your CV** reads only the details and adds no CV. Nothing here is saved before you press
+name, email and phone are required; add your work rights too, as scoring and forms use them. With CVs there already, **Fill the empty fields from a CV** reads only the details and adds no CV. Nothing here is saved before you press
 **Save**, and a save has an **Undo**; in **Run** a change is saved at once, longer texts
 apart. Longer texts are Markdown, edited as they will look. Open a CV to see it as a PDF, in the look of the
 tailored CVs jobs get; the buttons beside its name edit it, open it full size or delete it. For a new
@@ -183,7 +183,7 @@ Reading a CV is one model call, and sends the CV to the model you use with jobbo
 paste the text instead. A Word file can be saved as a PDF first.
 
 One CV is enough when your roles differ only in emphasis, as each tailored CV picks what fits the job.
-Upload another when a kind of role rests on different jobs or projects, and choose it for that search in
+Add another when a kind of role rests on different jobs or projects, and choose it for that search in
 **Run → Find jobs**: its jobs are then scored with that CV.
 
 The page edits these files. The `</>` mark, here and in **Run**, shows a YAML file as text in the same
