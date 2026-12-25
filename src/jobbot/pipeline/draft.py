@@ -85,23 +85,29 @@ class DraftReport:
 
 
 def _skills(material: Material) -> str:
-    boundary = material.profile.skills_boundary
-    return "\n".join(
-        f"{cat.replace('_', ' ').title()}: {', '.join(items)}" for cat, items in boundary.items() if items
-    )
+    """The master's own skills, then the extra ones the profile lists, if any."""
+    boundary = material.profile.skills_boundary.items()
+    extra = [f"{cat.replace('_', ' ').title()}: {', '.join(items)}" for cat, items in boundary if items]
+    return "\n".join(["Every skill the base resume names", *extra])
+
+
+def _education(material: Material) -> str:
+    facts = material.profile.resume_facts
+    parts = [part for part in (facts.preserved_school, material.profile.education_level) if part]
+    return f'"{" | ".join(parts)}"' if parts else "the degree and the school, as the base resume writes them"
 
 
 def tailor_prompt(material: Material, avoid: list[str]) -> str:
     facts = material.profile.resume_facts
     notes = "\n## AVOID THESE ISSUES (from previous attempt):\n" + "\n".join(f"- {n}" for n in avoid[-5:])
     return prompts.load("tailor").render(
-        skills=_skills(material) or "(as in the resume)",
+        skills=_skills(material),
         banned=", ".join(BANNED_WORDS),
         metrics=", ".join(facts.real_metrics) or "N/A",
         companies=", ".join(facts.preserved_companies) or "N/A",
         projects=", ".join(facts.preserved_projects) or "N/A",
         school=facts.preserved_school or "N/A",
-        education_level=material.profile.education_level,
+        education=_education(material),
         avoid=notes if avoid else "",
     )
 
@@ -126,7 +132,8 @@ def parse_judgement(reply: str) -> Judgement:
 
 async def judge(llm: LLM, material: Material, original: str, tailored: str, title: str) -> Judgement:
     facts = material.profile.resume_facts
-    skills = ", ".join(s for items in material.profile.skills_boundary.values() for s in items)
+    extra = [s for items in material.profile.skills_boundary.values() for s in items]
+    skills = ", ".join(["those in the original resume", *extra])
     me = material.profile.personal
     contact = [
         me.full_name,
@@ -139,7 +146,7 @@ async def judge(llm: LLM, material: Material, original: str, tailored: str, titl
     ]
     prompt = prompts.load("judge").render(
         header=" | ".join(part for part in contact if part),
-        skills=skills or "N/A",
+        skills=skills,
         metrics=", ".join(facts.real_metrics) or "N/A",
         title=title,
         original=original,

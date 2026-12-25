@@ -118,13 +118,6 @@ NEEDS: dict[str, Need] = {
         "forms ask whether you need visa sponsorship",
         lambda f: _rights(f).get("sponsorship_needed", "").lower() in ("yes", "no"),
     ),
-    "skills": Need(
-        "profile.skills_boundary",
-        "skills",
-        PROFILE,
-        "a tailored CV lists only these skills",
-        lambda f: any(f.profile.skills_boundary.values()),
-    ),
     "masters": Need(
         "masters/",
         "a master CV",
@@ -162,7 +155,7 @@ NEEDS: dict[str, Need] = {
 STAGE_NEEDS: dict[str, tuple[str, ...]] = {
     "discover": ("searches", "country"),
     "score": ("name", "location", "work_rights", "masters", "preferences"),
-    "draft": ("name", "email", "location", "skills", "masters"),
+    "draft": ("name", "email", "location", "masters"),
     "cover": ("name", "masters"),
     "apply": ("name", "email", "phone", "location", "work_rights", "sponsorship", "masters"),
 }

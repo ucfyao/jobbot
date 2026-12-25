@@ -55,7 +55,7 @@ LLM_LEAK_PHRASES: list[str] = [
 ]  # fmt: skip
 
 # Tools far from a typical candidate's stack, and certifications, which cannot be stretched. A skill in
-# the profile's skills boundary is never flagged.
+# the master or in the profile's skills boundary is never flagged.
 FABRICATION_WATCHLIST: set[str] = {
     "c#", "c++", "golang", "rust", "ruby",
     "kotlin", "swift", "scala", "matlab",
@@ -85,6 +85,11 @@ def sanitize_text(text: str) -> str:
 
 def allowed_skills(profile: CandidateProfile) -> set[str]:
     return {skill.lower().strip() for items in profile.skills_boundary.values() for skill in items}
+
+
+def _names(master: str, skill: str) -> bool:
+    """Whether the master names `skill`, from the start of a word ("trust" does not name rust)."""
+    return re.search(rf"(?<![a-z0-9]){re.escape(skill)}", master.lower()) is not None
 
 
 def added_skills(data: TailoredResume, profile: CandidateProfile, master: str = "") -> list[str]:
@@ -133,7 +138,7 @@ def validate_resume(
     allowed = allowed_skills(profile)
     skills_text = " ".join(f"{row.category} {row.items}" for row in data.skills).lower()
     for fake in sorted(FABRICATION_WATCHLIST):
-        if len(fake) > 2 and fake not in allowed and fake in skills_text:
+        if len(fake) > 2 and fake not in allowed and fake in skills_text and not _names(master, fake):
             result.errors.append(f"Fabricated skill: '{fake}'")
     if added := added_skills(data, profile, master):
         result.warnings.append(f"Added for this job (not in your profile or master CVs): {', '.join(added)}")

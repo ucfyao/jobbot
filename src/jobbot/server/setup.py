@@ -18,7 +18,7 @@ from jobbot.server.config import ConfigDir
 from jobbot.server.contracts import MissingItem, SetupItem, SetupView
 from jobbot.settings import ConfigError, Settings
 
-PROFILE_FACTS = ("name", "email", "phone", "location", "work_rights", "sponsorship", "skills")
+PROFILE_FACTS = ("name", "email", "phone", "location", "work_rights", "sponsorship")
 
 
 def _labels(left: list[Missing], *keys: str) -> str:

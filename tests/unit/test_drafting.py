@@ -7,7 +7,16 @@ from pathlib import Path
 import pytest
 
 from jobbot.db import repo
-from jobbot.domain.models import Actor, CandidateProfile, Evaluation, GhostRisk, Platform, RawJob, Status
+from jobbot.domain.models import (
+    Actor,
+    CandidateProfile,
+    Evaluation,
+    GhostRisk,
+    Platform,
+    RawJob,
+    ResumeFacts,
+    Status,
+)
 from jobbot.facts.profile import Material, candidate_context, master_warnings
 from jobbot.facts.resume import Entry, SkillRow, TailoredResume, assemble_resume_text
 from jobbot.facts.validate import sanitize_text, validate_cover_letter, validate_resume
@@ -21,6 +30,7 @@ from jobbot.pipeline.draft import (
     NotEditable,
     draft,
     edit_cv,
+    judge,
     judge_notes,
     parse_judgement,
     redraft,
@@ -142,6 +152,37 @@ def test_skills_added_for_the_job_are_flagged_not_rejected() -> None:
         "Added for this job (not in your profile or master CVs): Kubernetes, EKS, AWS RDS"
     ]
     assert validate_resume(resume(), PROFILE, master=MASTER).warnings == []
+
+
+def test_a_skill_the_master_names_is_real_without_a_skills_boundary() -> None:
+    profile = PROFILE.model_copy(update={"skills_boundary": {}})
+    data = resume(skills=[SkillRow(category="Languages", items="Rust, Python")])
+    master = MASTER + "\n## Skills\nRust, Python"
+    assert validate_resume(data, profile, master=master).passed
+    # "trust" is no Rust
+    assert validate_resume(data, profile, master=MASTER + "\nBuilt trust. Python.").errors == [
+        "Fabricated skill: 'rust'"
+    ]
+
+
+def test_prompts_take_the_skills_and_the_degree_from_the_resume() -> None:
+    bare = PROFILE.model_copy(
+        update={"skills_boundary": {}, "education_level": "", "resume_facts": ResumeFacts()}
+    )
+    prompt = tailor_prompt(Material(bare, {"m": MASTER}), [])
+    assert "Every skill the base resume names" in prompt
+    assert "- education: the degree and the school, as the base resume writes them" in prompt
+    assert "N/A |" not in prompt
+    full = tailor_prompt(MATERIAL, [])
+    assert "Every skill the base resume names" in full and "Languages: Python, TypeScript" in full
+    assert '- education: "Example University | Master of IT"' in full
+
+
+async def test_the_judge_allows_every_skill_of_the_original(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    llm, claude = make_llm(conn, tmp_path, ["VERDICT: PASS\nISSUES: none"])
+    bare = Material(PROFILE.model_copy(update={"skills_boundary": {}}), {"m": MASTER})
+    await judge(llm, bare, MASTER, "tailored", "Engineer")
+    assert "The allowed skills are ONLY: those in the original resume" in claude.calls[0].prompt
 
 
 def test_preserved_projects_must_stay() -> None:

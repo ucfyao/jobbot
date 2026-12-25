@@ -30,14 +30,12 @@ availability:
 
 education_level: ""       # your highest degree, e.g. "Bachelor of Nursing"
 
-# The skills you really have, in groups you name yourself. A tailored CV lists only these (and flags a
-# tool a job asks for that you could pick up quickly). For example:
+# Optional. jobbot takes your skills from your CVs; add here the ones they leave out, in groups you name:
 #   skills_boundary:
-#     clinical: [Wound care, Triage]
 #     software: [Excel, SAP]
 skills_boundary: {}
 
-# What every tailored CV must keep as it is. jobbot warns when a master CV lacks one.
+# Optional. What every tailored CV must keep, whatever the job. jobbot warns when a CV of yours lacks one.
 resume_facts:
   preserved_companies: []   # employers every CV keeps in its experience
   preserved_projects: []    # projects every CV keeps
