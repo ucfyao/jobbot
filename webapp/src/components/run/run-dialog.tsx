@@ -1,10 +1,12 @@
 import { ArrowLeftIcon, ChevronRightIcon, OctagonAlertIcon, PlayIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { getSchedule, startRun } from '@/api/client'
 import type { MissingItem, Overview, SetupId, SetupItem } from '@/api/types'
 import { StepModels } from '@/components/models/step-models'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
+import { TICK } from '@/components/run/run-fields'
 import { FileText, TextToggle } from '@/components/settings/as-text'
 import { Help, TOUCH } from '@/components/settings/form-kit'
 import { ApplyPane, DraftPane, ScorePane, TrackPane } from '@/components/run/step-panes'
@@ -105,6 +107,8 @@ export function RunDialog({
   const [inPane, setInPane] = useState(false) // on a narrow screen: the settings, not the list of steps
   const [starting, setStarting] = useState(false)
   const [asText, setAsText] = useState(false) // the pane shown as the text of settings.yaml
+  const [flash, setFlash] = useState(false) // the boxes to tick, after Run with none ticked
+  const boxes = useRef<HTMLOListElement>(null)
   const settings = config.view?.settings ?? null
   const ticked = STEPS.filter((step) => choice.steps.includes(step.id))
   const stages = ticked.flatMap((step) => step.stages)
@@ -124,6 +128,15 @@ export function RunDialog({
     if (id === 'daily') return schedule.data?.installed ? (schedule.data.at ?? 'On') : 'Off'
     if (id === 'apply' && settings) return howItSends(settings.submit.auto_submit, choice.dryRun)
     return ''
+  }
+
+  /** Run with nothing ticked: shows where to tick, on a phone back in the list of steps. */
+  function pointToSteps() {
+    flushSync(() => {
+      setInPane(false)
+      setFlash(true)
+    })
+    boxes.current?.querySelector<HTMLElement>('[role=checkbox]')?.focus()
   }
 
   async function start() {
@@ -212,6 +225,7 @@ export function RunDialog({
         if (next) return onOpenChange(true)
         leavePane(() => {
           setInPane(false)
+          setFlash(false)
           onOpenChange(false)
         })
       }}
@@ -246,13 +260,13 @@ export function RunDialog({
 
         <div className="grid min-h-0 flex-1 md:grid-cols-[13rem_minmax(0,1fr)]">
           <nav aria-label="Steps" className={cn('min-h-0 overflow-y-auto p-2 md:border-r', inPane && 'max-md:hidden')}>
-            <ol>
+            <ol ref={boxes} className={cn(flash && 'tick-flash')} onAnimationEnd={(e) => e.animationName.startsWith('tick-flash') && setFlash(false)}>
               {STEPS.map((step) =>
                 entry(
                   step.id,
                   step.title,
                   <Checkbox
-                    className="ml-2.5"
+                    className={cn('ml-2.5', TICK)}
                     aria-label={`Run ${step.title}`}
                     checked={choice.steps.includes(step.id)}
                     onCheckedChange={() => onChoice({ steps: STEPS.map((s) => s.id).filter((id) => (id === step.id) !== choice.steps.includes(id)) })}
@@ -264,13 +278,11 @@ export function RunDialog({
           </nav>
 
           <section key={pane} aria-label={current.title} className={cn('min-h-0 overflow-y-auto px-5 py-4', !inPane && 'max-md:hidden')}>
-            <Button variant="outline" size="sm" className="mb-3 md:hidden" onClick={() => leavePane(() => setInPane(false))}>
-              <ArrowLeftIcon /> Steps
-            </Button>
-            <div className="flex min-h-7 items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <h3 className="font-medium">{current.title}</h3>
-              </div>
+            <div className="flex min-h-7 items-center gap-3">
+              <Button variant="outline" size="sm" className="md:hidden" onClick={() => leavePane(() => setInPane(false))}>
+                <ArrowLeftIcon /> Steps
+              </Button>
+              <h3 className="mr-auto font-medium">{current.title}</h3>
               {pane !== 'daily' && settings && (
                 <TextToggle of={current.title} on={asText} onClick={() => (asText ? leavePane() : openText())} />
               )}
@@ -329,8 +341,8 @@ export function RunDialog({
             </AlertDescription>
           </Alert>
         )}
-        <div className="flex items-center gap-x-4 gap-y-2 border-t px-5 py-3 max-sm:flex-col max-sm:items-stretch">
-          <div role="status" className={cn('min-w-0 text-xs text-muted-foreground sm:flex-1', nowhere && 'text-destructive')}>
+        <div className="flex items-center gap-x-4 gap-y-2 border-t px-5 py-3 max-sm:flex-col max-sm:items-stretch sm:justify-end">
+          <div role="status" className={cn('min-w-0 text-sm text-muted-foreground', nowhere && 'text-destructive')}>
             {nowhere ? (
               'Find jobs needs a site or a company to search.'
             ) : busy ? (
@@ -340,14 +352,14 @@ export function RunDialog({
             ) : asText ? (
               'Save or close the text to run.'
             ) : ticked.length === 0 ? (
-              'Tick a step to run.'
+              <span className="text-foreground">Tick a step to run.</span>
             ) : blocking.length > 0 ? (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="text-amber-700 dark:text-amber-400">To run:</span>
                 {toDo(blocking).map(({ text, about, item }) => {
                   const add = TO_ADD[item.key]
                   return (
-                    <Button key={item.key} variant="link" title={about} className="h-auto p-0 text-xs underline" onClick={() => (add ? show(add.pane, add.field) : leavePane(() => onFill(item)))}>
+                    <Button key={item.key} variant="link" title={about} className="h-auto p-0 underline" onClick={() => (add ? show(add.pane, add.field) : leavePane(() => onFill(item)))}>
                       {text}
                     </Button>
                   )
@@ -355,7 +367,7 @@ export function RunDialog({
               </div>
             ) : null}
           </div>
-          <Button disabled={busy || starting || nowhere || asText || ticked.length === 0 || configErrors.length > 0 || blocking.length > 0} onClick={() => leavePane(() => void start())}>
+          <Button disabled={busy || starting || nowhere || asText || configErrors.length > 0 || blocking.length > 0} onClick={ticked.length === 0 ? pointToSteps : () => leavePane(() => void start())}>
             <PlayIcon /> Run{ticked.length > 0 && ` ${ticked.length} step${ticked.length === 1 ? '' : 's'}`}
           </Button>
         </div>

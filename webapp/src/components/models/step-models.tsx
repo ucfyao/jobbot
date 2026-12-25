@@ -1,12 +1,11 @@
-import { ChevronRightIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getUsage } from '@/api/client'
 import type { ConfigView, SettingsValues } from '@/api/types'
+import { Button } from '@/components/ui/button'
 import type { Config } from '@/hooks/useConfig'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { callText, routing } from '@/lib/models'
 import { MODEL_STAGES, type StepId } from '@/lib/steps'
-import { cn } from '@/lib/utils'
 import { ModelRows } from './model-rows'
 
 interface Props {
@@ -22,12 +21,15 @@ export function StepModels({ step, config, settings }: Props) {
   const main = MODEL_STAGES.find((stage) => stage.step === step && stage.main)
   const { program, model } = routing(settings, recommended, main?.id ?? '')
   return (
-    <section aria-label="Models and limits" className="mt-3 border-t pt-1">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="-mx-2 flex min-h-9 w-[calc(100%+1rem)] items-center gap-1.5 rounded-lg px-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11">
-        <ChevronRightIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
-        Models and limits
-        {!open && <span className="ml-auto truncate text-xs text-muted-foreground">{callText(program, model)}</span>}
-      </button>
+    <section aria-label="Models and limits" className="py-1.5">
+      {/* One line on a phone too: the value is short. */}
+      <div className="flex items-center gap-3 text-sm">
+        <span className="shrink-0 sm:w-48">Models and limits</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground max-sm:text-right">{callText(program, model)}</span>
+        <Button variant="outline" aria-expanded={open} aria-label={open ? undefined : 'Change models and limits'} onClick={() => setOpen(!open)}>
+          {open ? 'Done' : 'Change'}
+        </Button>
+      </div>
       {open && <Rows step={step} config={config} />}
     </section>
   )
@@ -35,8 +37,12 @@ export function StepModels({ step, config, settings }: Props) {
 
 function Rows({ step, config }: { step: StepId; config: Config }) {
   const usage = useRefreshable(getUsage)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'nearest' }) // it opens at the bottom of the pane, often out of sight
+  }, [])
   return (
-    <div className="pt-2 pb-1">
+    <div ref={box} className="pt-3 pb-1">
       <ModelRows steps={[step]} config={config} usage={usage.data} />
     </div>
   )

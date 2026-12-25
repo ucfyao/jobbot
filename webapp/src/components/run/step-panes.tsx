@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { draftText } from '@/api/client'
 import type { SettingsValues, SetupId, SetupItem } from '@/api/types'
 import { FromCv } from '@/components/run/from-cv'
-import { NumberRow, Row, SwitchRow, TagsRow } from '@/components/run/run-fields'
+import { ButtonRow, NumberRow, Row, SwitchRow, TagsRow } from '@/components/run/run-fields'
 import { SitePassword } from '@/components/run/site-password'
 import { Help } from '@/components/settings/form-kit'
 import { IconAction } from '@/components/settings/icon-action'
@@ -43,13 +43,7 @@ function FromScore({ config, submit, alsoFor }: { config: Config; submit: Settin
 /** Something set up on the Settings page that this step uses. */
 function Elsewhere({ title, item, done, todo, onSetup }: { title: string; item: SetupItem | undefined; done: string; todo: string; onSetup: (id: SetupId) => void }) {
   if (!item) return null
-  return (
-    <Row title={title} hint={item.done ? done : sentence(item.detail)}>
-      <Button variant="outline" className="w-full" onClick={() => onSetup(item.id)}>
-        {item.done ? 'Open' : todo}
-      </Button>
-    </Row>
-  )
+  return <ButtonRow title={title} status={item.done ? done : sentence(item.detail)} action={item.done ? 'Open' : todo} onClick={() => onSetup(item.id)} />
 }
 
 interface WritingProps {
@@ -82,7 +76,7 @@ function Writing({ config, title, help, placeholder, ...text }: WritingProps) {
   }
 
   return (
-    <section aria-label={title} className="mb-3">
+    <section aria-label={title} className="py-1.5">
       <div className="flex min-h-8 items-center gap-1.5 text-sm">
         {title}
         <Help of={title} text={help} />
@@ -125,6 +119,9 @@ export function DraftPane({ config, settings }: Props) {
   return (
     <div>
       <NumberRow config={config} path="gate.max_drafts_per_run" value={gate.max_drafts_per_run} title="CVs per run" hint={capHint(settings, 'draft', gate.max_drafts_per_run)} options={[5, 10, 15, 20, 30]} min={0} max={200} text={upTo} />
+      <SwitchRow config={config} path="draft.add_skills" value={draft.add_skills} title="Add skills I could pick up" explain />
+      <SwitchRow config={config} path="draft.skip_review" value={draft.skip_review} title="Skip my review for high scores" explain />
+      {draft.skip_review && <FromScore config={config} submit={submit} alsoFor={submit.auto_submit && 'Apply'} />}
       <Writing
         id="run-cv-style"
         title="Instructions for your CVs"
@@ -133,9 +130,6 @@ export function DraftPane({ config, settings }: Props) {
         placeholder="For example: always keep the hospital project, leave out jobs before 2015, British spelling."
         config={config}
       />
-      <SwitchRow config={config} path="draft.add_skills" value={draft.add_skills} title="Add skills I could pick up" explain />
-      <SwitchRow config={config} path="draft.skip_review" value={draft.skip_review} title="Skip my review for high scores" explain />
-      {draft.skip_review && <FromScore config={config} submit={submit} alsoFor={submit.auto_submit && 'Apply'} />}
       <SwitchRow config={config} path="draft.cover_on_ready" value={draft.cover_on_ready} title="Write a cover letter once approved" explain />
       <Writing
         id="run-letter"
@@ -163,16 +157,16 @@ export function ApplyPane({ config, settings, choice, onChoice, setup, onSetup }
   const { submit, draft } = settings
   return (
     <div>
-      <Row title="Dry run" help="Fill in the forms and send nothing. This is for runs you start here; the daily run never applies.">
+      <Row title="Dry run" help="Fill in the forms and send nothing. This is for runs you start here; the daily run never applies." layout="switch">
         <Switch checked={choice.dryRun} onCheckedChange={(dryRun) => onChoice({ dryRun })} aria-label="Dry run" />
       </Row>
       <SwitchRow config={config} path="submit.auto_submit" value={submit.auto_submit} title="Send without asking" explain hint={submit.auto_submit && choice.dryRun && 'Not in a dry run'} />
       {submit.auto_submit && <FromScore config={config} submit={submit} alsoFor={draft.skip_review && 'Tailor CV'} />}
       <NumberRow config={config} path="submit.max_per_run" value={submit.max_per_run} title="Applications per run" hint={capHint(settings, 'apply', submit.max_per_run)} options={[1, 3, 5, 10, 20]} min={1} max={50} text={upTo} />
       <TagsRow config={config} path="submit.by_hand_sites" value={submit.by_hand_sites} title="Sites I apply on myself" explain placeholder="e.g. example-recruiter.com" />
-      <Elsewhere title="Answers for forms" item={setup.find((i) => i.id === 'answers')} done="Used before a question is asked of you" todo="Add" onSetup={onSetup} />
-      <SitePassword config={config} />
       <Elsewhere title="LinkedIn" item={setup.find((i) => i.id === 'linkedin')} done="Signed in" todo="Sign in" onSetup={onSetup} />
+      <SitePassword config={config} />
+      <Elsewhere title="Answers for forms" item={setup.find((i) => i.id === 'answers')} done="Used before a question is asked of you" todo="Add" onSetup={onSetup} />
     </div>
   )
 }
@@ -184,7 +178,7 @@ interface TrackProps extends Props, SetupProps {
 export function TrackPane({ config, settings: { track }, setup, onSetup, onCheck }: TrackProps) {
   return (
     <div>
-      <Button className="mb-3 w-full" disabled={!onCheck} onClick={onCheck}>
+      <Button className="mb-1.5 w-full" disabled={!onCheck} onClick={onCheck}>
         <MailSearchIcon /> Check now
       </Button>
       <Elsewhere title="Gmail" item={setup.find((i) => i.id === 'gmail')} done="Connected: replies are read" todo="Connect" onSetup={onSetup} />

@@ -23,7 +23,7 @@ export function SitePassword({ config }: { config: Config }) {
     setSaving(false)
   }
   return (
-    <Row title={TITLE} wide help={config.help('answers.account_password')} errors={config.problemsAt('account_password')}>
+    <Row title={TITLE} help={config.help('answers.account_password')} errors={config.problemsAt('account_password')}>
       <div className="flex items-center gap-2">
         <Field id="run-password" quiet={false} label={TITLE} type="password" autoComplete="new-password" placeholder="Not set" value={typed ?? saved} onChange={setTyped} onEnter={() => void save()} onEscape={typed !== null ? () => setTyped(null) : undefined} />
         {changed && (

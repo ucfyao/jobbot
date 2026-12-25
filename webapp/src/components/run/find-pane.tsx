@@ -1,15 +1,15 @@
-import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { PencilIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { suggestSearches } from '@/api/client'
 import type { Board, EmployersValues, SearchQuery, SearchSuggestion, SettingsValues, Where } from '@/api/types'
 import { FromCv } from '@/components/run/from-cv'
-import { NumberRow, Pick, Row, TagsRow } from '@/components/run/run-fields'
-import { Help, Problems, Rows, TagInput, TextField } from '@/components/settings/form-kit'
+import { ButtonRow, NumberRow, Pick, Row, TagsRow, TICK, Ticks } from '@/components/run/run-fields'
+import { Rows, TagInput, TextField } from '@/components/settings/form-kit'
 import { IconAction } from '@/components/settings/icon-action'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
+import { FieldDescription } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Config } from '@/hooks/useConfig'
@@ -35,9 +35,9 @@ const placeText = (w: Where) =>
     .join(', ')
 
 const BOARDS: { id: 'greenhouse' | 'lever' | 'ashby'; title: string; hint: string }[] = [
-  { id: 'greenhouse', title: 'Greenhouse', hint: 'board token, as in boards.greenhouse.io/<token>' },
-  { id: 'lever', title: 'Lever', hint: 'company, as in jobs.lever.co/<company>' },
-  { id: 'ashby', title: 'Ashby', hint: 'board name, as in jobs.ashbyhq.com/<name>' },
+  { id: 'greenhouse', title: 'Greenhouse', hint: 'as in boards.greenhouse.io/<token>' },
+  { id: 'lever', title: 'Lever', hint: 'as in jobs.lever.co/<company>' },
+  { id: 'ashby', title: 'Ashby', hint: 'as in jobs.ashbyhq.com/<name>' },
 ]
 
 interface Props {
@@ -54,49 +54,29 @@ export function FindPane({ config, settings }: Props) {
 
   return (
     <div>
-      <div className="py-2">
-        <div className="grid gap-2 sm:grid-cols-3">
-          {PLACE.map(({ part, label, placeholder }) => (
-            <div key={part}>
-              <div className="mb-1.5 flex items-center gap-1.5 text-sm">
-                <label htmlFor={`run-${part}`}>{label}</label>
-                {part === 'country' && <Help of={label} text={config.help('settings.search.country')} />}
-              </div>
-              <TextField id={`run-${part}`} label={label} placeholder={placeholder} quiet={false} list={part === 'country' ? COUNTRY_LIST : undefined} value={search[part]} onSave={(v) => save(`search.${part}`, v)} />
-              <Problems errors={config.problemsAt(`search.${part}`)} />
-            </div>
-          ))}
-        </div>
-        <CountryList />
-      </div>
       <Searches config={config} queries={search.queries} where={search} cvs={cvs} />
-      <Row title="Sites" hint={noIndeed && `Indeed has no site in ${search.country}: a run skips it.`} wide errors={config.problemsAt('search.sites')}>
-        <div className="flex flex-wrap gap-2">
-          {SITES.map(({ id, title }) => {
-            const on = search.sites.includes(id)
-            return (
-              <Button key={id} size="sm" variant={on ? 'secondary' : 'outline'} aria-pressed={on} className={cn('rounded-full', !on && 'text-muted-foreground')} onClick={() => void save('search.sites', SITES.map((s) => s.id).filter((site) => (site === id) !== search.sites.includes(site)))}>
-                {on && <CheckIcon />} {title}
-              </Button>
-            )
-          })}
+      <Row title="Country" htmlFor="run-country" help={config.help('settings.search.country')} errors={config.problemsAt('search.country')}>
+        <TextField id="run-country" label="Country" placeholder="e.g. Australia" quiet={false} list={COUNTRY_LIST} value={search.country} onSave={(v) => save('search.country', v)} />
+        <CountryList />
+      </Row>
+      <Row title="Region and city" htmlFor="run-region" errors={[...config.problemsAt('search.region'), ...config.problemsAt('search.city')]}>
+        <div className="grid grid-cols-2 gap-2">
+          <TextField id="run-region" label="State or region" placeholder="Region (optional)" quiet={false} value={search.region} onSave={(v) => save('search.region', v)} />
+          <TextField id="run-city" label="City" placeholder="City (optional)" quiet={false} value={search.city} onSave={(v) => save('search.city', v)} />
         </div>
       </Row>
-      {employers && <Companies config={config} employers={employers} />}
       <NumberRow config={config} path="search.max_age_days" value={search.max_age_days} title="Posted within" options={[1, 3, 7, 14, 30]} min={1} max={90} text={(n) => (n === 1 ? 'Last day' : `Last ${n} days`)} />
       <NumberRow config={config} path="search.max_per_query" value={search.max_per_query} title="Postings per search" explain options={[10, 25, 50, 100]} min={1} max={500} text={(n) => `Up to ${n}`} />
+      <Row title="Sites" hint={noIndeed && `Indeed has no site in ${search.country}: a run skips it.`} errors={config.problemsAt('search.sites')}>
+        <Ticks label="Sites" options={SITES} ticked={search.sites} onChange={(sites) => void save('search.sites', sites)} />
+      </Row>
+      {employers && <Companies config={config} employers={employers} />}
       <TagsRow config={config} path="search.exclude_titles" value={search.exclude_titles} title="Leave out titles with" placeholder="e.g. intern" />
       <TagsRow config={config} path="search.exclude_companies" value={search.exclude_companies} title="Leave out companies" placeholder="e.g. Acme Recruitment" />
       <TagsRow config={config} path="search.exclude_description_terms" value={search.exclude_description_terms} title="Leave out descriptions with" placeholder="e.g. security clearance" />
     </div>
   )
 }
-
-const PLACE = [
-  { part: 'country', label: 'Country', placeholder: 'e.g. Australia' },
-  { part: 'region', label: 'State or region', placeholder: 'Optional' },
-  { part: 'city', label: 'City', placeholder: 'Optional' },
-] as const
 
 const BLANK: SearchQuery = { keywords: '', country: '', region: '', city: '', remote_ok: true, enabled: true, master: '' }
 /** Only what was filled in is written to the file: the rest are defaults. */
@@ -132,56 +112,54 @@ function Searches({ config, queries, where, cvs }: { config: Config; queries: Se
     void save(queries.filter((_, j) => j !== i)) // it comes back with Undo
   }
 
+  const fromCv = !suggested && <FromCv config={config} label="Suggest from your CV" of="Searches" busy={suggesting} onClick={() => void suggest()} />
   return (
-    <div className="py-2">
-      <div className="mb-1 flex items-center justify-between">
-        <span className="text-sm">Searches</span>
-        <div className="-mr-2 flex items-center">
-          {!suggested && <FromCv config={config} label="Suggest from your CV" of="Searches" busy={suggesting} onClick={() => void suggest()} />}
-          {!first && (
-            <Button id="run-searches" variant="ghost" size="sm" onClick={() => setOpen('new')}>
-              <PlusIcon /> Add
-            </Button>
-          )}
+    <Row title="Searches" errors={config.problemsAt('search.queries')}>
+      {queries.length > 0 && (
+        <ul>
+          {queries.map((query, i) => (
+            <li key={i}>
+              {open === i ? (
+                <SearchFields
+                  query={query}
+                  cvs={cvs}
+                  onSave={(next) => {
+                    setOpen(null)
+                    if (JSON.stringify(next) !== JSON.stringify(query)) save(queries.map((q, j) => (j === i ? next : q)))
+                  }}
+                  onCancel={() => setOpen(null)}
+                  onDelete={() => remove(i)}
+                />
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <Checkbox className={TICK} checked={query.enabled} onCheckedChange={(on) => change(i, { enabled: on === true })} aria-label={`Search for ${query.keywords}`} />
+                  <button
+                    type="button"
+                    aria-label={`Edit the search ${query.keywords}`}
+                    onClick={() => setOpen(i)}
+                    className={cn('flex min-h-8 min-w-0 flex-1 cursor-pointer pointer-coarse:min-h-11 items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring', !query.enabled && 'text-muted-foreground')}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{query.keywords}</span>
+                    <span className="max-w-1/2 truncate text-xs text-muted-foreground" title={placeText(placeOf(where, query))}>
+                      {[placeOf(where, query).city || placeOf(where, query).region || placeOf(where, query).country, query.remote_ok && 'remote'].filter(Boolean).join(' or ')}
+                    </span>
+                    <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {first && (
+        <div className="flex items-start gap-1">
+          <SearchFields id="run-searches" query={BLANK} cvs={cvs} onSave={(next) => void add([next])} />
+          {fromCv}
         </div>
-      </div>
-      <ul>
-        {queries.map((query, i) => (
-          <li key={i}>
-            {open === i ? (
-              <SearchFields
-                query={query}
-                cvs={cvs}
-                onSave={(next) => {
-                  setOpen(null)
-                  if (JSON.stringify(next) !== JSON.stringify(query)) save(queries.map((q, j) => (j === i ? next : q)))
-                }}
-                onCancel={() => setOpen(null)}
-                onDelete={() => remove(i)}
-              />
-            ) : (
-              <div className="flex items-center gap-3">
-                <Checkbox checked={query.enabled} onCheckedChange={(on) => change(i, { enabled: on === true })} aria-label={`Search for ${query.keywords}`} />
-                <button
-                  type="button"
-                  aria-label={`Edit the search ${query.keywords}`}
-                  onClick={() => setOpen(i)}
-                  className={cn('flex min-h-9 min-w-0 flex-1 cursor-pointer pointer-coarse:min-h-11 items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring', !query.enabled && 'text-muted-foreground')}
-                >
-                  <span className="min-w-0 flex-1 truncate">{query.keywords}</span>
-                  <span className="max-w-1/2 truncate text-xs text-muted-foreground" title={placeText(placeOf(where, query))}>
-                    {[placeOf(where, query).city || placeOf(where, query).region || placeOf(where, query).country, query.remote_ok && 'remote'].filter(Boolean).join(' or ')}
-                  </span>
-                  <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                </button>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-      {first && <SearchFields id="run-searches" query={BLANK} cvs={cvs} onSave={(next) => void add([next])} />}
+      )}
       {open === 'new' && (
         <SearchFields
+          id="run-searches"
           query={BLANK}
           cvs={cvs}
           onSave={(next) => {
@@ -204,8 +182,17 @@ function Searches({ config, queries, where, cvs }: { config: Config; queries: Se
           onCancel={() => setSuggested(null)}
         />
       )}
-      <Problems errors={config.problemsAt('search.queries')} />
-    </div>
+      {!first && (
+        <div className="flex items-center justify-end gap-1">
+          {open !== 'new' && !suggested && (
+            <Button id="run-searches" variant="outline" onClick={() => setOpen('new')}>
+              Add
+            </Button>
+          )}
+          {fromCv}
+        </div>
+      )}
+    </Row>
   )
 }
 
@@ -217,8 +204,8 @@ function Suggested({ searches, showCv, onAdd, onCancel }: { searches: SearchSugg
       <p className="mb-1 text-xs text-muted-foreground">Suggested from your CV. Each search adds jobs to score, so tick only the ones you want.</p>
       {searches.map(({ title, cv }, i) => (
         <Label key={title} className="min-h-9 cursor-pointer gap-3 font-normal pointer-coarse:min-h-11">
-          <Checkbox autoFocus={i === 0} checked={ticked.includes(title)} onCheckedChange={(on) => setTicked(on === true ? [...ticked, title] : ticked.filter((t) => t !== title))} />
-          <span className="min-w-0 flex-1 truncate">{title}</span>
+          <Checkbox className={TICK} autoFocus={i === 0} checked={ticked.includes(title)} onCheckedChange={(on) => setTicked(on === true ? [...ticked, title] : ticked.filter((t) => t !== title))} />
+          <span className="min-w-0 flex-1 py-1 leading-snug">{title}</span>
           {showCv && cv && <span className="max-w-1/2 truncate text-xs text-muted-foreground">Score with {cv}</span>}
         </Label>
       ))}
@@ -242,21 +229,21 @@ function SearchFields({ id, query, cvs, onSave, onCancel, onDelete }: { id?: str
   const keywords = draft.keywords.trim()
   const brief = !onCancel && !typed
   const submit = (
-    <Button type="submit" size="sm" disabled={!keywords}>
+    <Button type="submit" size={brief ? 'default' : 'sm'} variant={brief ? 'outline' : 'default'} disabled={!keywords}>
       {onDelete ? 'Save' : 'Add'}
     </Button>
   )
   return (
     <form
       data-escape={onCancel && 'own'}
-      className={cn('my-1 space-y-3', onCancel && 'rounded-lg border p-3')}
+      className={cn('flex min-w-0 flex-1 flex-col gap-3', onCancel && 'my-1 rounded-lg border p-3')}
       onSubmit={(e) => {
         e.preventDefault()
         if (keywords) onSave({ ...draft, keywords })
       }}
       onKeyDown={(e) => e.key === 'Escape' && onCancel?.()}
     >
-      <div className={cn('grid items-center gap-2', brief ? 'grid-cols-[minmax(0,1fr)_auto]' : 'sm:grid-cols-2')}>
+      <div className={cn('grid items-center gap-2', brief && 'grid-cols-[minmax(0,1fr)_auto]')}>
         <Input id={id} autoFocus={onCancel !== undefined} aria-label="Job title" placeholder="Job title" value={draft.keywords} onChange={(e) => setDraft({ ...draft, keywords: e.target.value })} />
         {brief ? submit : <Input aria-label="City for this search" placeholder="City (optional)" value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} />}
       </div>
@@ -274,7 +261,7 @@ function SearchFields({ id, query, cvs, onSave, onCancel, onDelete }: { id?: str
       )}
       <div className={cn('flex items-center gap-2', brief && 'hidden')}>
         <Label className="mr-auto cursor-pointer gap-2 font-normal">
-          <Checkbox checked={draft.remote_ok} onCheckedChange={(on) => setDraft({ ...draft, remote_ok: on === true })} /> Remote too
+          <Checkbox className={TICK} checked={draft.remote_ok} onCheckedChange={(on) => setDraft({ ...draft, remote_ok: on === true })} /> Remote too
         </Label>
         {onDelete && (
           <IconAction label="Delete" of={`the search ${query.keywords}`} icon={<Trash2Icon />} danger onClick={onDelete} />
@@ -301,23 +288,24 @@ function Companies({ config, employers }: { config: Config; employers: Employers
   }
   return (
     <>
-      <Row title="Companies you follow" help="Their own job boards are searched directly, whatever sites are on.">
-        <Button variant="outline" className="w-full" aria-expanded={shown} aria-label={shown || count > 0 ? undefined : 'Add companies you follow'} onClick={() => setShown(!shown)}>
-          {shown ? 'Done' : count > 0 ? `Edit ${count}` : 'Add'}
-        </Button>
-      </Row>
+      <ButtonRow
+        title="Companies you follow"
+        help="Their own job boards are searched directly, whatever sites are on."
+        status={count === 0 ? 'None yet' : count === 1 ? '1 company' : `${count} companies`}
+        action={shown ? 'Done' : count > 0 ? 'Edit' : 'Add'}
+        aria-expanded={shown}
+        aria-label={shown ? undefined : count > 0 ? 'Edit companies you follow' : 'Add companies you follow'}
+        onClick={() => setShown(!shown)}
+      />
       {shown && (
-        <div className="space-y-5 py-4">
+        <>
           {BOARDS.map((b) => (
-            <Field key={b.id}>
-              <FieldLabel htmlFor={`board-${b.id}`}>{b.title}</FieldLabel>
+            <Row key={b.id} title={b.title} htmlFor={`board-${b.id}`} errors={config.problemsAt(b.id)}>
               <TagInput id={`board-${b.id}`} placeholder={b.hint} value={employers[b.id].map((board) => board.slug)} onChange={(slugs) => saveBoards(b.id, slugs)} />
-              <Problems errors={config.problemsAt(b.id)} />
-            </Field>
+            </Row>
           ))}
-          <Field>
-            <FieldLabel>Workday</FieldLabel>
-            <FieldDescription>
+          <Row title="Workday" errors={config.problemsAt('workday')}>
+            <FieldDescription className="sm:pt-2.5 [&_code]:[overflow-wrap:anywhere]">
               From a URL like <code>https://reagroup.wd3.myworkdayjobs.com/reacareers</code>: tenant <code>reagroup</code>, host <code>wd3</code>, site <code>reacareers</code>.
             </FieldDescription>
             <SavedRows
@@ -331,10 +319,8 @@ function Companies({ config, employers }: { config: Config; employers: Employers
               blank={{ name: '', tenant: '', site: '', host: 'wd3' }}
               onSave={(rows) => config.save('employers.yaml', 'workday', rows)}
             />
-            <Problems errors={config.problemsAt('workday')} />
-          </Field>
-          <Field>
-            <FieldLabel>Career pages</FieldLabel>
+          </Row>
+          <Row title="Career pages" errors={config.problemsAt('career_pages')}>
             <SavedRows
               rows={employers.career_pages}
               columns={[
@@ -344,9 +330,8 @@ function Companies({ config, employers }: { config: Config; employers: Employers
               blank={{ name: '', url: '' }}
               onSave={(rows) => config.save('employers.yaml', 'career_pages', rows)}
             />
-            <Problems errors={config.problemsAt('career_pages')} />
-          </Field>
-        </div>
+          </Row>
+        </>
       )}
     </>
   )
