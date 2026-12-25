@@ -6,16 +6,16 @@ import { Button } from '@/components/ui/button'
 import { brokenFile } from '@/lib/config-files'
 import { cn } from '@/lib/utils'
 
-const ITEMS: Record<SetupId, { title: string; action: string }> = {
-  profile: { title: 'Fill in your details', action: 'Fill in' },
-  masters: { title: 'Add your CV', action: 'Upload a CV' },
-  preferences: { title: 'Write what jobs you want', action: 'Write it' },
-  searches: { title: 'Choose what to search for', action: 'Set searches' },
-  first_run: { title: 'Run the pipeline once', action: 'Run' },
-  linkedin: { title: 'Sign in to LinkedIn', action: 'Sign in' },
-  gmail: { title: 'Connect Gmail to track replies', action: 'Connect' },
-  schedule: { title: 'Turn on the daily run', action: 'Set up' },
-  answers: { title: 'Set fixed answers for forms', action: 'Set answers' },
+const TITLES: Record<SetupId, string> = {
+  profile: 'Fill in your details',
+  masters: 'Add your CV',
+  preferences: 'Write what jobs you want',
+  searches: 'Choose what to search for',
+  first_run: 'Run the pipeline once',
+  linkedin: 'Sign in to LinkedIn',
+  gmail: 'Connect Gmail to track replies',
+  schedule: 'Turn on the daily run',
+  answers: 'Set fixed answers for forms',
 }
 
 /** Config that would make the next run fail: shown on every page until fixed. */
@@ -56,39 +56,31 @@ export function SetupChecklist({ setup, onGo, className }: { setup: SetupView | 
 
   return (
     <div className={cn('rounded-lg border bg-card text-sm', className)}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-        <div className="flex items-center gap-2" title={`${doneRequired} of ${required.length} required steps done`}>
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+        className={cn(
+          'flex w-full cursor-pointer items-center gap-4 rounded-lg px-4 py-2.5 text-left transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:min-h-11',
+          expanded && 'rounded-b-none',
+        )}
+      >
+        <span className="flex shrink-0 items-center gap-2" title={`${doneRequired} of ${required.length} required steps done`}>
           <span className="font-medium">Setup</span>
-          <div
-            className="h-1.5 w-20 overflow-hidden rounded-full bg-muted"
-            role="progressbar"
-            aria-label="Setup progress"
-            aria-valuemin={0}
-            aria-valuemax={required.length}
-            aria-valuenow={doneRequired}
-          >
-            <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${(doneRequired / required.length) * 100}%` }} />
-          </div>
+          <span className="h-1.5 w-20 overflow-hidden rounded-full bg-muted max-sm:hidden" aria-hidden>
+            <span className="block h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${(doneRequired / required.length) * 100}%` }} />
+          </span>
           <span className="text-xs text-muted-foreground tabular-nums">
             {doneRequired}/{required.length}
           </span>
-        </div>
-        <div className="min-w-0 flex-1 truncate">
+        </span>
+        <span className="min-w-0 flex-1 truncate">
           <span className="text-muted-foreground">Next: </span>
-          <span className="font-medium">{ITEMS[next.id].title}</span>
+          <span className="font-medium">{TITLES[next.id]}</span>
           {next.detail && <span className="text-muted-foreground"> · {next.detail}</span>}
-        </div>
-        <div className="flex items-center gap-1">
-          <Button size="sm" onClick={() => onGo(next.id)}>
-            {ITEMS[next.id].action}
-            <ArrowRightIcon data-icon="inline-end" />
-          </Button>
-          <Button variant="ghost" size="sm" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-            All steps
-            <ChevronDownIcon data-icon="inline-end" className={cn('transition-transform duration-200', expanded && 'rotate-180')} />
-          </Button>
-        </div>
-      </div>
+        </span>
+        <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', expanded && 'rotate-180')} />
+      </button>
       {expanded && (
         <div className="grid gap-x-6 gap-y-3 border-t px-4 py-3 md:grid-cols-2">
           <StepGroup label="Required" items={required} onGo={onGo} />
@@ -118,7 +110,7 @@ function StepGroup({ label, items, onGo }: { label: string; items: SetupItem[]; 
                 <CircleIcon className="size-4 shrink-0 text-muted-foreground" />
               )}
               <span className={cn('min-w-0 flex-1 truncate', item.done && 'text-muted-foreground')}>
-                {ITEMS[item.id].title}
+                {TITLES[item.id]}
                 {!item.done && item.detail && <span className="text-muted-foreground"> · {item.detail}</span>}
               </span>
               {!item.done && <ArrowRightIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />}
