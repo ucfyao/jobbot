@@ -65,7 +65,7 @@ exact field, line or detail still at fault.
 - Start a run (`jobbot run`, **Run…**) without asking: it uses the person's model subscription, and a run
   with a few searches often finds 100 to 200 postings. Suggest the low first-look caps in the README first.
 - Apply or send anything. `jobbot apply` asks before each send; leave those answers to the person.
-- Read, print or commit `config/` (except the `*.example.*` files), `data/` or `data/profiles/`: they
+- Read, print or commit `config/`, `data/` or `data/profiles/`: they
   hold the person's details, sessions and tokens. Git already ignores them.
 - Open an old database: one from before the current statuses is refused. Move `data/jobbot.db` aside
   and run `jobbot init` again; old data is not converted.

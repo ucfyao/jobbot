@@ -19,8 +19,8 @@ CONFIG="${JOBBOT_CONFIG_DIR:-$JOBBOT_HOME/config}"
 
 A new setup starts from empty files (`jobbot init`): every value is the person's to give. To start from a
 CV they hand you, draft profile.yaml, one master CV and preferences.md from it only — leave a field empty
-rather than guess — show the result, and save on their yes. `config/*.example.*` show the format for a
-fictional person; never copy their values.
+rather than guess — show the result, and save on their yes. The comments in each file explain its
+fields; their examples are formats, never values to copy.
 
 Rules:
 - Only the person supplies facts. Write what they say; never add a metric, date, employer, title or

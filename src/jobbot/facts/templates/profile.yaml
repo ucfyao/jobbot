@@ -7,7 +7,7 @@ personal:
   first_name: ""      # given name(s), as on your ID
   last_name: ""       # family name(s), as on your ID
   email: ""
-  phone_country_code: ""   # with the +, e.g. "+44", "+1", "+61"
+  phone_country_code: ""   # with the +, e.g. "+44", "+1", "+81"
   phone: ""                # the number without the country code and its leading 0, e.g. "7700 900123"
   location: ""        # where you live, e.g. "Manchester, UK"
   linkedin_url: ""

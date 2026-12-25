@@ -181,8 +181,23 @@ CV you give it (see [Claude Code skills](#claude-code-skills)):
 | `config/answers.yaml` | Fixed answers for application forms (Settings → Profile → Fixed answers). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
 | `config/cover_template.md` | A cover letter template. Without one the model picks the structure | optional |
 
-Every generated file explains its fields. To see what a filled-in setup looks like, read the examples
-for a fictional person: `config/*.example.*` and `config/masters.example/main.md`.
+`jobbot init` writes each file with comments that explain every field, with short examples. A master CV
+is plain Markdown in any layout; it must hold your name as in the profile, and every company and school
+listed in the profile under what every CV keeps. A common shape:
+
+```markdown
+# Your Name
+
+email | phone | city
+
+## Summary
+## Skills
+## Work Experience
+### Job title, Company (2021-06 to present, City)
+- What you did, with real numbers
+## Projects
+## Education
+```
 
 ### 2. What to search for
 
@@ -397,7 +412,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
   checks for invented work, numbers or employers. Problems, skills added for the job and the judge's
   notes show as risk flags in review: remove any you could not discuss in an interview.
 - **Everything is local.** Config, sessions, CVs and the database live in `config/` and `data/`, and
-  both are git-ignored apart from the examples. Model calls go to your own Claude or Codex CLI; Gmail
+  both are git-ignored. Model calls go to your own Claude or Codex CLI; Gmail
   uses your own OAuth client.
 - **Be a good citizen.** jobbot reads public job pages at a human pace and uses your own sessions.
   Respect each site's terms, and apply only where you would really take the job.
@@ -406,7 +421,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 
 | Path | What |
 |---|---|
-| `config/settings.yaml` | Searches, platforms, threshold, models and caps per stage, apply rules, tracking, Gmail, the brief and the dashboard port. Every key has a default, shown in `settings.example.yaml` |
+| `config/settings.yaml` | Searches, platforms, threshold, models and caps per stage, apply rules, tracking, Gmail, the brief and the dashboard port. Every key has a default, shown in the file `jobbot init` writes |
 | `config/employers.yaml` · `sites.yaml` | Companies to watch, and sites jobbot must not automate, or must hand to you (blocked, manual only, sign-in providers to avoid) |
 | `config/profile.yaml` · `masters/` · `answers.yaml` · `preferences.md` | Your facts (see [Your facts](#1-your-facts)) |
 | `data/jobbot.db` | SQLite database: jobs, applications and their full history, emails read, model calls |
@@ -513,7 +528,6 @@ src/jobbot/
   server/    dashboard API, config editing, setup checklist
 webapp/      dashboard (React, Vite, shadcn/ui, Tailwind)
 skills/      Claude Code skills
-config/      example config (*.example.*)
 ```
 
 </details>
