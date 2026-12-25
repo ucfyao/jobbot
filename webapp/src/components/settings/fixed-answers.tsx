@@ -1,5 +1,6 @@
 import { ChevronDownIcon, ChevronUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { AnswerRule, AnswersValues } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,6 +21,12 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
   const [open, setOpen] = useState<number | 'new' | null>(null)
   /** Opens another; the one open now is asked about first when it has changes. */
   const turnTo = (next: number | 'new') => leave(() => setOpen(next), (name) => name === 'an answer')
+  const addButton = useRef<HTMLButtonElement>(null)
+  /** Closes a new answer; the button that opened it is back, and has the focus again. */
+  function closeNew() {
+    flushSync(() => setOpen(null))
+    addButton.current?.focus()
+  }
   const [all, setAll] = useState(false)
   const [find, setFind] = useState('')
   const rules = answers.answers
@@ -94,12 +101,12 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
           note=""
           config={config}
           onSave={add}
-          onClose={() => setOpen(null)}
+          onClose={closeNew}
         />
       )}
       <div className={cn('flex justify-between', rules.length > 0 && open !== 'new' && 'border-t pt-1')}>
         {open !== 'new' && (
-          <Button variant="ghost" className="-ml-2 text-muted-foreground" onClick={() => turnTo('new')}>
+          <Button ref={addButton} variant="ghost" className="-ml-2 text-muted-foreground" onClick={() => turnTo('new')}>
             <PlusIcon /> Add an answer
           </Button>
         )}

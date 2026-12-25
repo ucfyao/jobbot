@@ -34,7 +34,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
   const [read, setRead] = useState<Contact | null>(null) // a CV just read, until the form below has taken its details
   useUnsaved(FROM_CV, read !== null)
   const empty = useRef<string | undefined>(undefined) // where to start in the details
-  empty.current = profile ? firstEmpty(profile, cvs.length === 0) : undefined
+  empty.current = profile ? firstEmpty(profile) : undefined
 
   useEffect(() => {
     if (at?.id === BLOCK_OF['profile.yaml']) showIn(at.id, empty.current)
@@ -56,7 +56,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
       <YourCv files={cvs} queries={settings?.search.queries ?? []} who={who} onSaved={config.reload} onContact={setRead} />
 
       <FileSection title="Your details" description="Who you are and how to reach you." inside={(name) => name === DETAILS || name === FROM_CV} {...block('profile.yaml')}>
-        {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} noCv={cvs.length === 0} />}
+        {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} />}
       </FileSection>
 
       <FileSection title="Answers for forms" description="A question with no answer here is asked of you." inside={(name) => name === 'an answer' || name === PASSWORD} {...block('answers.yaml')}>

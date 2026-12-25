@@ -8,7 +8,6 @@ import { joinPhone, splitPhone } from '@/lib/phone'
 import { showIn } from '@/lib/show'
 import { useUnsaved } from '@/lib/unsaved'
 import { Field, oneLine, Row, SaveBar } from './form-kit'
-import { FillFromCv } from './read-cv'
 
 // What "Discard your changes?" calls the edits here.
 export const DETAILS = 'your details'
@@ -77,11 +76,8 @@ const REQUIRED: { key: Key; need: string; label: string; id: string }[] = [
 const valueOf = (profile: ProfileValues, key: Key) => (key === 'phone' ? joinPhone(profile) : profile[key])
 const emptyIn = (profile: ProfileValues) => REQUIRED.filter(({ key }) => !valueOf(profile, key).trim())
 
-/** Where to start: at the CV when there is one to read, else at the first empty field. */
-export function firstEmpty(profile: ProfileValues, noCv: boolean): string | undefined {
-  const first = emptyIn(profile)[0]?.id
-  return first && !noCv ? 'fill-from-cv' : first
-}
+/** Where to start: the first empty field a run needs. */
+export const firstEmpty = (profile: ProfileValues): string | undefined => emptyIn(profile)[0]?.id
 
 type Key = TextKey | 'phone' | 'needs_sponsorship' // the phone is one field here, two in the file
 
@@ -91,11 +87,10 @@ interface Props {
   needs: Set<string> // the facts a run still misses
   read: Contact | null // from the CVs above, to be filled in here
   onRead: () => void // it is
-  noCv: boolean // the first one is added above, which fills this in as well
 }
 
 /** The person's details. They go on every CV and form, so nothing is saved before Save, all changes in one. */
-export function YourDetails({ config, profile, needs, read, onRead, noCv }: Props) {
+export function YourDetails({ config, profile, needs, read, onRead }: Props) {
   const [typed, setTyped] = useState<Partial<Record<Key, string>>>({})
   const [saving, setSaving] = useState(false)
   const [at, setAt] = useState('') // the field being typed in: a half-written address is not odd yet
@@ -184,7 +179,6 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
   const noCode = phone.phone !== '' && !phone.phone_country_code && at !== 'p-phone'
   return (
     <>
-      {unread && !noCv && <FillFromCv onContact={take} />}
       {typeof cv === 'number' && (cv === 0 || changes.length > 0) && (
         <div role="status" className="mb-3 rounded-lg bg-muted/60 p-3 text-sm">
           <p className="font-medium">{cv === 0 ? 'Your CV gives no contact details' : `Filled in ${cv === 1 ? '1 detail' : `${cv} details`} from your CV. Check ${cv === 1 ? 'it' : 'them'}, then save.`}</p>
