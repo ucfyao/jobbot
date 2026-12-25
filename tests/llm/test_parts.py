@@ -56,14 +56,14 @@ def test_quota_caps_each_stage(conn: sqlite3.Connection) -> None:
     assert guard.remaining("score_jobs") == 0
     with pytest.raises(QuotaExceeded, match="daily cap of 2"):
         guard.check("score_jobs", "claude")
-    guard.check("write_cvs", "claude")  # no cap configured
-    assert guard.remaining("write_cvs") is None
+    guard.check("tailor_cvs", "claude")  # no cap configured
+    assert guard.remaining("tailor_cvs") is None
 
 
 @pytest.mark.parametrize(("full", "other"), [("claude", "codex"), ("codex", "claude")])
 def test_a_limit_stops_its_program_until_it_resets(conn: sqlite3.Connection, full: str, other: str) -> None:
     back = NOON + timedelta(hours=4, minutes=20)
-    guard_at(conn, NOON).record("write_cvs", full, Attempt("limit", resets_at=back))
+    guard_at(conn, NOON).record("tailor_cvs", full, Attempt("limit", resets_at=back))
     guard = guard_at(conn, NOON + timedelta(hours=1))
     with pytest.raises(QuotaExceeded, match=f"{full.capitalize()} limit reached, back at 16:20$"):
         guard.check("score_jobs", full)  # any stage that uses it
@@ -72,7 +72,7 @@ def test_a_limit_stops_its_program_until_it_resets(conn: sqlite3.Connection, ful
 
 
 def test_a_limit_with_no_time_ends_the_next_day(conn: sqlite3.Connection) -> None:
-    guard_at(conn, NOON).record("write_cvs", "claude", Attempt("limit"))
+    guard_at(conn, NOON).record("tailor_cvs", "claude", Attempt("limit"))
     with pytest.raises(QuotaExceeded):
         guard_at(conn, NOON.replace(hour=23, minute=59)).check("score_jobs", "claude")
     guard_at(conn, NOON.replace(day=20, hour=0)).check("score_jobs", "claude")
@@ -81,7 +81,7 @@ def test_a_limit_with_no_time_ends_the_next_day(conn: sqlite3.Connection) -> Non
 def test_a_limit_with_no_time_ends_when_the_full_window_does(conn: sqlite3.Connection) -> None:
     soon, late = NOON + timedelta(hours=2), NOON + timedelta(days=3)
     guard_at(conn, NOON).record(
-        "write_cvs",
+        "tailor_cvs",
         "claude",
         Attempt("limit", windows=[LimitWindow(300, 40, soon), LimitWindow(10080, 100, late)]),
     )
@@ -92,15 +92,15 @@ def test_a_limit_with_no_time_ends_when_the_full_window_does(conn: sqlite3.Conne
 
 def test_a_program_asked_for_its_limits_may_go_on(conn: sqlite3.Connection) -> None:
     guard = guard_at(conn, NOON)
-    guard.record("write_cvs", "codex", Attempt("limit"))
+    guard.record("tailor_cvs", "codex", Attempt("limit"))
     guard.learn("codex", [])  # it did not say
     with pytest.raises(QuotaExceeded, match="Sun 20 Dec 00:00"):
-        guard.check("write_cvs", "codex")
+        guard.check("tailor_cvs", "codex")
     guard.learn("codex", [LimitWindow(300, 100, NOON + timedelta(hours=1))])
     with pytest.raises(QuotaExceeded, match="back at 13:00"):
-        guard.check("write_cvs", "codex")
+        guard.check("tailor_cvs", "codex")
     guard.learn("codex", [LimitWindow(300, 3, NOON + timedelta(hours=5))])
-    guard.check("write_cvs", "codex")
+    guard.check("tailor_cvs", "codex")
 
 
 def test_old_calls_are_let_go_and_an_older_database_opens(tmp_path: Path) -> None:

@@ -145,7 +145,7 @@ def test_current_is_cleared_by_its_own_stage_only(conn: sqlite3.Connection) -> N
     with progress.reporting(log):
         progress.stage_start("score_jobs")
         progress.item("score_jobs", "busy", "scoring", application_id=1)
-        progress.item("write_cvs", "ok", "drafted", application_id=1)
+        progress.item("tailor_cvs", "ok", "drafted", application_id=1)
         assert log.current is not None
         progress.stage_end("score_jobs", "done")
     assert log.current is None

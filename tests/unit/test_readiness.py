@@ -37,7 +37,7 @@ def test_an_empty_folder_misses_each_fact_once_under_the_first_stage_that_needs_
         ("name", "score_jobs"),
         ("masters", "score_jobs"),
         ("preferences", "score_jobs"),
-        ("email", "write_cvs"),
+        ("email", "tailor_cvs"),
         ("phone", "apply_to_jobs"),
     ]
 
@@ -50,7 +50,7 @@ def test_stages_that_use_no_personal_facts_need_nothing(empty_config_dir: Path) 
     ("change", "expected"),
     [
         (lambda d: d.update(last_name=""), [("name", "score_jobs")]),
-        (lambda d: d.update(email=" "), [("email", "write_cvs")]),
+        (lambda d: d.update(email=" "), [("email", "tailor_cvs")]),
         (lambda d: d.update(phone=""), [("phone", "apply_to_jobs")]),
         (lambda d: d.update(phone_country_code=""), [("phone", "apply_to_jobs")]),
         (lambda d: d.update(city="", region="", country=""), []),
@@ -122,7 +122,10 @@ def test_files_that_do_not_load_come_before_missing_facts(config_dir: Path) -> N
 def test_what_to_fill_is_named_with_where_to_fill_it(empty_config_dir: Path) -> None:
     found_now = blockers(["find_jobs"], empty_config_dir)
     assert found_now.errors == []
-    assert found_now.message() == "Fill these in first: a search; the country you look for work in"
+    assert (
+        found_now.message()
+        == "Fill these in first: a job title to search for; the country you look for work in"
+    )
     assert found_now.lines() == [
         "search.queries: finding jobs needs something to search for — fill it in under Run → Find jobs",
         "search.country: every search is made in a country — fill it in under Run → Find jobs",

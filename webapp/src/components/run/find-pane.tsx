@@ -2,8 +2,7 @@ import { PencilIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { suggestSearches } from '@/api/client'
-import type { Board, EmployersValues, SearchQuery, SearchSuggestion, SettingsValues, UsageView, Where } from '@/api/types'
-import { CallRows } from '@/components/models/model-rows'
+import type { Board, EmployersValues, SearchQuery, SearchSuggestion, SettingsValues, Where } from '@/api/types'
 import { FromCv } from '@/components/run/from-cv'
 import { ButtonRow, NumberRow, Pick, Row, TagsRow, TICK, Ticks } from '@/components/run/run-fields'
 import { Rows, TagInput, TextField } from '@/components/settings/form-kit'
@@ -44,10 +43,9 @@ const BOARDS: { id: 'greenhouse' | 'lever' | 'ashby'; title: string; hint: strin
 interface Props {
   config: Config
   settings: SettingsValues
-  usage: UsageView | null
 }
 
-export function FindPane({ config, settings, usage }: Props) {
+export function FindPane({ config, settings }: Props) {
   const { search } = settings
   const employers = config.view?.employers ?? null
   const save = (path: string, value: unknown) => config.save('settings.yaml', path, value)
@@ -67,16 +65,15 @@ export function FindPane({ config, settings, usage }: Props) {
           <TextField id="run-city" label="City" placeholder="City (optional)" quiet={false} value={search.city} onSave={(v) => save('search.city', v)} />
         </div>
       </Row>
-      <NumberRow config={config} path="search.max_age_days" value={search.max_age_days} title="Posted within" options={[1, 3, 7, 14, 30]} min={1} max={90} text={(n) => (n === 1 ? 'Last day' : `Last ${n} days`)} />
-      <NumberRow config={config} path="search.max_per_query" value={search.max_per_query} title="Postings per search" explain options={[10, 25, 50, 100]} min={1} max={500} text={(n) => `Up to ${n}`} />
-      <Row title="Sites" hint={noIndeed && `Indeed has no site in ${search.country}: a run skips it.`} errors={config.problemsAt('search.sites')}>
-        <Ticks label="Sites" options={SITES} ticked={search.sites} onChange={(sites) => void save('search.sites', sites)} />
+      <NumberRow config={config} path="search.max_age_days" value={search.max_age_days} title="Date posted" options={[1, 3, 7, 14, 30]} min={1} max={90} text={(n) => (n === 1 ? 'Past day' : `Past ${n} days`)} />
+      <Row title="Job sites" hint={noIndeed && `Indeed has no site in ${search.country}: a run skips it.`} errors={config.problemsAt('search.sites')}>
+        <Ticks label="Job sites" options={SITES} ticked={search.sites} onChange={(sites) => void save('search.sites', sites)} />
       </Row>
       {employers && <Companies config={config} employers={employers} />}
-      <TagsRow config={config} path="search.exclude_titles" value={search.exclude_titles} title="Leave out titles with" placeholder="e.g. intern" />
-      <TagsRow config={config} path="search.exclude_companies" value={search.exclude_companies} title="Leave out companies" placeholder="e.g. Acme Recruitment" />
-      <TagsRow config={config} path="search.exclude_description_terms" value={search.exclude_description_terms} title="Leave out descriptions with" placeholder="e.g. security clearance" />
-      <CallRows calls={['read_career_pages', 'read_postings']} config={config} usage={usage} />
+      <TagsRow config={config} path="search.exclude_titles" value={search.exclude_titles} title="Excluded titles" explain placeholder="e.g. intern" />
+      <TagsRow config={config} path="search.exclude_companies" value={search.exclude_companies} title="Excluded companies" explain placeholder="e.g. Acme Recruitment" />
+      <TagsRow config={config} path="search.exclude_description_terms" value={search.exclude_description_terms} title="Excluded description terms" explain placeholder="e.g. security clearance" />
+      <NumberRow config={config} path="search.max_per_query" value={search.max_per_query} title="Jobs per search" explain options={[10, 25, 50, 100]} min={1} max={500} text={(n) => `Up to ${n} per site`} />
     </div>
   )
 }
@@ -115,9 +112,9 @@ function Searches({ config, queries, where, cvs }: { config: Config; queries: Se
     void save(queries.filter((_, j) => j !== i)) // it comes back with Undo
   }
 
-  const fromCv = !suggested && <FromCv config={config} label="Suggest from your CV" of="Searches" busy={suggesting} onClick={() => void suggest()} />
+  const fromCv = !suggested && <FromCv config={config} label="Suggest from your CV" of="Job titles" busy={suggesting} onClick={() => void suggest()} />
   return (
-    <Row title="Searches" errors={config.problemsAt('search.queries')}>
+    <Row title="Job titles" errors={config.problemsAt('search.queries')}>
       {queries.length > 0 && (
         <ul>
           {queries.map((query, i) => (
@@ -292,12 +289,12 @@ function Companies({ config, employers }: { config: Config; employers: Employers
   return (
     <>
       <ButtonRow
-        title="Companies you follow"
+        title="Followed companies"
         help="Their own job boards are searched directly, whatever sites are on."
         status={count === 0 ? 'None yet' : count === 1 ? '1 company' : `${count} companies`}
         action={shown ? 'Done' : count > 0 ? 'Edit' : 'Add'}
         aria-expanded={shown}
-        aria-label={shown ? undefined : count > 0 ? 'Edit companies you follow' : 'Add companies you follow'}
+        aria-label={shown ? undefined : count > 0 ? 'Edit followed companies' : 'Add followed companies'}
         onClick={() => setShown(!shown)}
       />
       {shown && (

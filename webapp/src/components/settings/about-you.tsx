@@ -53,7 +53,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
 
       {/* Run has the forms of these two; a file that does not load is put right here. */}
       {settings === null && <FileSection title="Search and run settings" {...block('settings.yaml')} />}
-      {employers === null && <FileSection title="Companies you follow" {...block('employers.yaml')} />}
+      {employers === null && <FileSection title="Followed companies" {...block('employers.yaml')} />}
 
       <YourCv files={cvs} queries={settings?.search.queries ?? []} noPdf={settings !== null && routing(settings, 'read_your_cv').program === 'codex'} who={who} onSaved={config.reload} onContact={setRead} />
 
@@ -61,7 +61,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
         {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} />}
       </FileSection>
 
-      <FileSection title="Answers for forms" help="What jobbot answers when a form asks. The first answer that fits the question is used, top to bottom; a question with no answer here is asked of you." inside={(name) => name === 'an answer' || name.startsWith(ANSWER_TO)} action={<AddAnswer onClick={() => setAnswer('new')} />} {...block('answers.yaml')}>
+      <FileSection title="Saved answers" help="What jobbot answers when a form asks. The first answer that fits the question is used, top to bottom; a question with no answer here is asked of you." inside={(name) => name === 'an answer' || name.startsWith(ANSWER_TO)} action={<AddAnswer onClick={() => setAnswer('new')} />} {...block('answers.yaml')}>
         {answers && <FixedAnswers config={config} answers={answers} open={answer} onOpen={setAnswer} />}
       </FileSection>
     </div>

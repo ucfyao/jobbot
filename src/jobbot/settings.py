@@ -198,7 +198,7 @@ CallName = Literal[
     "read_career_pages",
     "read_postings",
     "score_jobs",
-    "write_cvs",
+    "tailor_cvs",
     "check_cvs",
     "write_cover_letters",
     "fill_in_forms",

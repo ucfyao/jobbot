@@ -106,14 +106,14 @@ NEEDS: dict[str, Need] = {
     ),
     "preferences": Need(
         "preferences.md",
-        "the work you want",
+        "job preferences",
         SCORE,
         "scoring reads what you want and avoid",
         lambda f: has_text(f.preferences),
     ),
     "searches": Need(
         "search.queries",
-        "a search",
+        "a job title to search for",
         FIND,
         "finding jobs needs something to search for",
         lambda f: bool(f.settings.search.active) and _all_keywords(f),
@@ -134,7 +134,7 @@ NEEDS: dict[str, Need] = {
 STAGE_NEEDS: dict[str, tuple[str, ...]] = {
     Stage.FIND_JOBS: ("searches", "country"),
     Stage.SCORE_JOBS: ("name", "masters", "preferences"),
-    Stage.WRITE_CVS: ("name", "email", "masters"),
+    Stage.TAILOR_CVS: ("name", "email", "masters"),
     Stage.WRITE_COVER_LETTERS: ("name", "masters"),
     Stage.APPLY_TO_JOBS: ("name", "email", "phone", "masters"),
 }

@@ -90,7 +90,7 @@ models:
   read_career_pages: {calls_a_day: 20}
   read_postings: {calls_a_day: 200}
   score_jobs: {calls_a_day: 200}
-  write_cvs: {model: opus, calls_a_day: 50}
+  tailor_cvs: {model: opus, calls_a_day: 50}
   check_cvs: {calls_a_day: 50}
   write_cover_letters: {calls_a_day: 50}
   fill_in_forms: {calls_a_day: 30}

@@ -143,10 +143,10 @@ def test_a_value_is_set_alone_and_leaves_edits_made_since(client: TestClient, co
     assert save({"models.answer_questions.model": "opus", "models.score_jobs.model": None}) == 200
     models = load_settings(config_dir).models
     assert models["answer_questions"].model == "opus" and models["score_jobs"].model is None
-    assert models["write_cvs"].model == "opus"
+    assert models["tailor_cvs"].model == "opus"
     assert save({"models.score_jobs.calls_a_day": 9}) == 200
     caps = load_settings(config_dir).daily_calls
-    assert caps["score_jobs"] == 9 and caps["write_cvs"] == 20
+    assert caps["score_jobs"] == 9 and caps["tailor_cvs"] == 20
     assert save({"gate.match_threshold": 60, "submit.max_per_run": 0}) == 422  # one bad value: none is saved
     assert load_settings(config_dir).gate.match_threshold == 73
 
@@ -165,14 +165,14 @@ def test_saving_unchanged_forms_leaves_the_files_as_they_are(client: TestClient,
 
 
 def test_a_call_can_go_back_to_the_default_model(client: TestClient, config_dir: Path) -> None:
-    """Also Write CVs, which is shipped with a model of its own, in a file that does not name it."""
+    """Also Tailor CVs, which is shipped with a model of its own, in a file that does not name it."""
     path = config_dir / "settings.yaml"
     path.write_text("gate:\n  match_threshold: 70\n")
-    assert load_settings(config_dir).models["write_cvs"].model == "opus"
-    values = {"models.write_cvs.provider": None, "models.write_cvs.model": None}
+    assert load_settings(config_dir).models["tailor_cvs"].model == "opus"
+    values = {"models.tailor_cvs.provider": None, "models.tailor_cvs.model": None}
     body = {"name": "settings.yaml", "values": values}
     assert client.patch("/api/config/values", json=body).status_code == 200
-    kept = load_settings(config_dir).models["write_cvs"]
+    kept = load_settings(config_dir).models["tailor_cvs"]
     assert (kept.provider, kept.model, kept.calls_a_day) == (None, None, 50)
 
 
@@ -182,8 +182,8 @@ def test_one_step_can_be_set_in_a_file_that_names_none(client: TestClient, confi
     body = {"name": "settings.yaml", "values": {"models.score_jobs.calls_a_day": 40}}
     assert client.patch("/api/config/values", json=body).status_code == 200
     caps = load_settings(config_dir).daily_calls
-    assert caps["score_jobs"] == 40 and caps["write_cvs"] == 50
-    assert "write_cvs" not in path.read_text()  # what stays at its default is not written
+    assert caps["score_jobs"] == 40 and caps["tailor_cvs"] == 50
+    assert "tailor_cvs" not in path.read_text()  # what stays at its default is not written
 
 
 def test_an_unknown_name_is_reported_with_where_it_is(client: TestClient, config_dir: Path) -> None:
@@ -331,7 +331,7 @@ def test_sending_without_asking_is_confirmed_in_a_form_and_in_the_text(
         got = client.patch("/api/config/values", json=body)
         return got.status_code, got.json().get("detail", {}).get("confirm", {}).get("action", "")
 
-    ask = (409, "Send without asking")
+    ask = (409, "Auto-submit")
     assert save({"submit.auto_submit": True}) == ask
     assert not load_settings(config_dir).submit.auto_submit  # nothing was written
     text = path.read_text().replace("auto_submit: false", "auto_submit: true")

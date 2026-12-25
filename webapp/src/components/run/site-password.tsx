@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import type { Config } from '@/hooks/useConfig'
 import { useUnsaved } from '@/lib/unsaved'
 
-const TITLE = 'Password for job sites'
+const TITLE = 'Job site password'
 
 /** What jobbot signs in with where a site needs an account. Unlike the settings around it, it has a Save button. */
 export function SitePassword({ config }: { config: Config }) {

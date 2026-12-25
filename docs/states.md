@@ -153,7 +153,7 @@ Matched ─ Applying ─ Applied ─ Interview ─ Offer
 ### `ready` · Applying
 You chose to apply and nothing has gone yet. The button at the top right is the next thing to do: write
 the letter, finish an edit, fix the CV, fill the gap in the letter, then **Fill in the form** (or **Fill
-in and send** under *Send without asking*).
+in and send** under *Auto-submit high scores*).
 
 - **Tries at the form** do not change the status. Each is kept in `apply_runs`:
   - a dry run, or **Don't send**: still Applying.
@@ -163,7 +163,7 @@ in and send** under *Send without asking*).
     the reason. The daily run does not try it again; **Let jobbot try again** in the **⋯** menu does. The
     bar offers what you need to apply yourself: the CV, the letter to copy, **Open the form**, **I applied**.
 - **Leaves:**
-  - to `submitted` the moment Send is pressed (by you on the **Form** tab, or by *Send without asking*),
+  - to `submitted` the moment Send is pressed (by you on the **Form** tab, or by *Auto-submit high scores*),
     recorded before the click, so that nothing can fill it in a second time;
   - to `submitted` with **I applied**, or when a receipt email jobbot is sure about comes;
   - to `skipped` when the posting is found closed right before the form, with **Skip this job** at the

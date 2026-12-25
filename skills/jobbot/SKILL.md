@@ -21,7 +21,7 @@ jb() { uv run --project "$JOBBOT_HOME" jobbot "$@"; }
 | Request | Command |
 |---|---|
 | status, what waits for me | `jb status`, then read the brief (`notify.brief_path`, default `$JOBBOT_HOME/data/brief.md`) |
-| run the pipeline / today's jobs | `jb run` (find_jobs read_postings score_jobs write_cvs check_replies); one stage: `jb run score_jobs`; `jb run approve_cvs` marks every waiting high score with no risk flags ready (only when asked) |
+| run the pipeline / today's jobs | `jb run` (find_jobs read_postings score_jobs tailor_cvs check_replies); one stage: `jb run score_jobs`; `jb run approve_cvs` marks every waiting high score with no risk flags ready (only when asked) |
 | new postings only | `jb discover` (`-s linkedin` for one source) |
 | show drafts to review | `jb review` |
 | mark ready / skip | `jb review --ready 12 --ready 14 --skip 15` (ready ones get a cover letter) |

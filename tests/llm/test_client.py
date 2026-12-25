@@ -35,7 +35,7 @@ def make(
     settings = Settings(
         models={
             "score_jobs": ModelSettings(model="sonnet", calls_a_day=cap),
-            "write_cvs": ModelSettings(provider="codex", model="gpt-x", calls_a_day=cap),
+            "tailor_cvs": ModelSettings(provider="codex", model="gpt-x", calls_a_day=cap),
             "fill_in_forms": ModelSettings(calls_a_day=cap),
         },
     )
@@ -51,10 +51,10 @@ async def test_routes_stage_to_provider_and_model(conn: sqlite3.Connection, tmp_
     claude, codex = FakeProvider([{"score": 80}]), FakeProvider(["draft text"])
     llm = make(conn, tmp_path, claude, codex)
     assert (await llm.complete("score_jobs", "rate", Score)).score == 80
-    assert await llm.complete_text("write_cvs", "write") == "draft text"
+    assert await llm.complete_text("tailor_cvs", "write") == "draft text"
     assert claude.calls[0].model == "sonnet"
     assert codex.calls[0].model == "gpt-x"
-    assert calls_today(llm, "score_jobs") == 1 and calls_today(llm, "write_cvs") == 1
+    assert calls_today(llm, "score_jobs") == 1 and calls_today(llm, "tailor_cvs") == 1
 
 
 @pytest.mark.parametrize(
@@ -103,10 +103,10 @@ def test_the_model_of_a_call(
     usual = ModelSettings.model_validate(
         {"provider": default, "model": "sonnet" if default == "claude" else "gpt-x"}
     )
-    settings = Settings(models={"default": usual, "write_cvs": call})
+    settings = Settings(models={"default": usual, "tailor_cvs": call})
     providers = {"claude": FakeProvider(), "codex": FakeProvider()}
     llm = LLM(settings, conn, providers=providers, cache=Cache(tmp_path))  # type: ignore[arg-type]
-    provider, model = llm.route("write_cvs")
+    provider, model = llm.route("tailor_cvs")
     assert (provider, model) == (providers[used[0]], used[1])
 
 
@@ -197,7 +197,7 @@ async def test_a_limit_of_one_program_leaves_the_other(conn: sqlite3.Connection,
         await llm.complete_text("score_jobs", "rate")
     with pytest.raises(QuotaExceeded, match="Claude limit reached"):
         llm.check("fill_in_forms")
-    assert await llm.complete_text("write_cvs", "write") == "a cv"
+    assert await llm.complete_text("tailor_cvs", "write") == "a cv"
 
 
 async def test_a_program_at_its_limit_is_asked_when_it_is_back(
@@ -208,7 +208,7 @@ async def test_a_program_at_its_limit_is_asked_when_it_is_back(
     codex.windows = [LimitWindow(43200, 100, back)]
     llm = limited(conn, tmp_path, FakeProvider(), codex)
     with pytest.raises(UsageLimitError):
-        await llm.complete_text("write_cvs", "write")
+        await llm.complete_text("tailor_cvs", "write")
     assert usage.stopped_until(conn, "codex", datetime.now(UTC)) == back
 
 

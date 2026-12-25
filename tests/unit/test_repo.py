@@ -181,7 +181,7 @@ def test_pending_follows_the_pipeline(conn: sqlite3.Connection, raw_job: RawJob,
     assert enriched is not None and enriched.ats == Ats.GREENHOUSE and enriched.description == "Build things."
 
     repo.transition(conn, app.id, Status.SCORED, actor=Actor.SYSTEM)
-    assert [a.id for a in repo.pending(conn, repo.Stage.WRITE_CVS)] == [app.id]
+    assert [a.id for a in repo.pending(conn, repo.Stage.TAILOR_CVS)] == [app.id]
 
     repo.update_application(conn, app.id, cv_path=tmp_path / "cv.pdf", risk_flags=["no Kafka"])
     repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM)
@@ -245,7 +245,7 @@ def test_drafting_takes_hand_added_jobs_then_the_highest_score(
         )
         repo.transition(conn, app_id, Status.SCORED, actor=Actor.SYSTEM)
         ids[n] = app_id
-    assert [a.id for a in repo.pending(conn, repo.Stage.WRITE_CVS)] == [ids[3], ids[2], ids[4], ids[1]]
+    assert [a.id for a in repo.pending(conn, repo.Stage.TAILOR_CVS)] == [ids[3], ids[2], ids[4], ids[1]]
 
 
 def test_closed_jobs_are_not_scored(conn: sqlite3.Connection, raw_job: RawJob) -> None:
@@ -319,7 +319,7 @@ def test_apply_runs_and_answers(conn: sqlite3.Connection, raw_job: RawJob) -> No
 def test_quota_accumulates_per_day_and_stage(conn: sqlite3.Connection) -> None:
     repo.quota_add(conn, "2026-12-19", "score_jobs", "claude")
     repo.quota_add(conn, "2026-12-19", "score_jobs", "claude", turns=3)
-    repo.quota_add(conn, "2026-12-19", "write_cvs", "claude", limit_hit=True)
+    repo.quota_add(conn, "2026-12-19", "tailor_cvs", "claude", limit_hit=True)
     assert repo.quota_used(conn, "2026-12-19", "score_jobs") == {"calls": 2, "turns": 3, "limit_hit": 0}
     assert repo.quota_used(conn, "2026-12-19") == {"calls": 3, "turns": 3, "limit_hit": 1}
     assert repo.quota_used(conn, "2026-12-20") == {"calls": 0, "turns": 0, "limit_hit": 0}

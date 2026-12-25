@@ -38,7 +38,7 @@ from jobbot.settings import DraftSettings, SubmitSettings
 
 log = logging.getLogger(__name__)
 
-CALL = "write_cvs"
+CALL = "tailor_cvs"
 CHECK_CALL = "check_cvs"
 
 PdfRenderer = Callable[[str, Path], Awaitable[Path]]
@@ -228,8 +228,8 @@ async def draft(
     and move the application to drafted. `submit` holds the score `cfg.skip_review` approves from."""
     to_pdf = render or render_pdf
     report = DraftReport()
-    apps = repo.pending(conn, Stage.WRITE_CVS, limit, only=only)
-    progress.expect(Stage.WRITE_CVS, len(apps))
+    apps = repo.pending(conn, Stage.TAILOR_CVS, limit, only=only)
+    progress.expect(Stage.TAILOR_CVS, len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)
         evaluation = repo.latest_evaluation(conn, app.job_id)
@@ -241,7 +241,9 @@ async def draft(
             else next(iter(material.masters))
         )
         label = progress.job_label(job.company, job.title)
-        progress.item(Stage.WRITE_CVS, "busy", f"tailoring from {master}", application_id=app.id, label=label)
+        progress.item(
+            Stage.TAILOR_CVS, "busy", f"tailoring from {master}", application_id=app.id, label=label
+        )
         try:
             with calls_for(app.id):
                 tailored = await tailor_resume(llm, material, master, job, cfg)
@@ -250,30 +252,30 @@ async def draft(
             break
         except ProviderError as error:
             report.errors.append(f"{job.company} — {job.title}: {error}")
-            progress.item(Stage.WRITE_CVS, "error", str(error), application_id=app.id, label=label)
+            progress.item(Stage.TAILOR_CVS, "error", str(error), application_id=app.id, label=label)
             continue
         if not tailored.text:
             why = f"no usable CV after {tailored.attempts} attempts"
             report.errors.append(f"{job.company} — {job.title}: {why}")
-            progress.item(Stage.WRITE_CVS, "error", why, application_id=app.id, label=label)
+            progress.item(Stage.TAILOR_CVS, "error", why, application_id=app.id, label=label)
             continue
         await _save(conn, app.id, output / str(job.id), master, tailored, to_pdf, paper)
         try:
             note = f"{master}: {tailored.status}"
             repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM, note=note)
         except InvalidTransition:  # skipped by the person while the CV was written
-            progress.item(Stage.WRITE_CVS, "skip", progress.MOVED_ON, application_id=app.id, label=label)
+            progress.item(Stage.TAILOR_CVS, "skip", progress.MOVED_ON, application_id=app.id, label=label)
             continue
         report.drafted += 1
         report.flagged += bool(tailored.risk_flags)
         flags = len(tailored.risk_flags)
         if flags:
             progress.item(
-                Stage.WRITE_CVS, "warn", f"{master}: {flags} to check", application_id=app.id, label=label
+                Stage.TAILOR_CVS, "warn", f"{master}: {flags} to check", application_id=app.id, label=label
             )
         else:
             progress.item(
-                Stage.WRITE_CVS, "ok", f"{master}: {tailored.status}", application_id=app.id, label=label
+                Stage.TAILOR_CVS, "ok", f"{master}: {tailored.status}", application_id=app.id, label=label
             )
         if cfg.skip_review and submit is not None:
             score = evaluation.score if evaluation else None
@@ -282,7 +284,7 @@ async def draft(
             ):
                 report.approved += 1
                 progress.item(
-                    Stage.WRITE_CVS, "info", "approved without you", application_id=app.id, label=label
+                    Stage.TAILOR_CVS, "info", "approved without you", application_id=app.id, label=label
                 )
     return report
 
