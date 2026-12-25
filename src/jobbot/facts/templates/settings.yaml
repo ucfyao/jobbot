@@ -47,6 +47,7 @@ draft:
   validation_mode: normal   # strict | normal | lenient (lenient skips the judge)
   max_retries: 3
   cover_on_ready: true      # marking a CV ready writes its cover letter at once
+  paper: auto               # auto (Letter in the United States and Canada, A4 elsewhere) | A4 | Letter
 
 providers:
   default: claude       # claude | codex (both use your subscription)
