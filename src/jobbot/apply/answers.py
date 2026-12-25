@@ -118,11 +118,23 @@ def from_profile(
     """An answer the profile settles by rule, if any."""
     lowered = question.lower()
     personal = profile.personal
+    if not options:
+        if any(word in lowered for word in ("first name", "given name")) and personal.first_name:
+            return Answer(personal.first_name, "rule", "profile.first_name")
+        if any(word in lowered for word in ("last name", "surname", "family name")) and personal.last_name:
+            return Answer(personal.last_name, "rule", "profile.last_name")
+        asks_name = "full name" in lowered or lowered.strip(" *:?") in ("name", "your name")
+        if asks_name and personal.full_name:
+            return Answer(personal.full_name, "rule", "profile.full_name")
+    code = personal.phone_country_code
+    if "country code" in lowered and code and options:
+        pattern = re.compile(re.escape(code) + r"(?!\d)")
+        if picked := next((option for option in options if pattern.search(option.replace(" ", ""))), None):
+            return Answer(picked, "rule", "profile.phone_country_code")
     if ("phone" in lowered or "mobile" in lowered) and personal.phone and not options:
-        digits = re.sub(r"\D", "", personal.phone)
-        if personal.phone.strip().startswith("+61") and digits.startswith("61"):
-            digits = digits[2:]  # LinkedIn asks for the country code separately
-        return Answer(digits, "rule", "profile.phone")
+        # The number without its code: forms that take one phone field are filled by the agent, which
+        # gets the international form too (facts/profile.py contact_facts).
+        return Answer(personal.phone_digits, "rule", "profile.phone")
     if "email" in lowered and personal.email and not options:
         return Answer(personal.email, "rule", "profile.email")
     notice = profile.availability.get("notice_period")

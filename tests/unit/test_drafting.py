@@ -33,7 +33,12 @@ from tests.fakes import FakeProvider
 
 PROFILE = CandidateProfile.model_validate(
     {
-        "personal": {"full_name": "Alex Example", "email": "alex@example.com", "location": "Sydney, NSW"},
+        "personal": {
+            "first_name": "Alex",
+            "last_name": "Example",
+            "email": "alex@example.com",
+            "location": "Sydney, NSW",
+        },
         "work_authorization": {"status": "permanent resident"},
         "education_level": "Master of IT",
         "skills_boundary": {"languages": ["Python", "TypeScript"], "frameworks": ["React", "Django"]},
@@ -569,3 +574,9 @@ async def test_one_skipped_while_it_is_scored_does_not_end_the_run(
     report = await score(conn, llm, MATERIAL, GateSettings(match_threshold=70))
     assert report.scored == 1
     assert repo.count_by_status(conn) == {Status.SKIPPED: 1, Status.SCORED: 1}
+
+
+def test_the_cv_title_falls_back_to_the_job_title_not_a_profession() -> None:
+    untitled = resume().model_copy(update={"title": ""})
+    text = assemble_resume_text(untitled, PROFILE, "Registered Nurse")
+    assert text.splitlines()[1] == "Registered Nurse"

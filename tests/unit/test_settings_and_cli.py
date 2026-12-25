@@ -61,7 +61,11 @@ def test_init_writes_empty_files_for_the_person_to_fill(empty_config_dir: Path) 
     assert not (empty_config_dir / "masters").exists()
     assert not (empty_config_dir / "cover_template.md").exists()
     profile = CandidateProfile.model_validate(yaml.safe_load((empty_config_dir / "profile.yaml").read_text()))
-    assert profile.personal.model_dump() == {key: "" for key in profile.personal.model_dump()}
+    personal = profile.personal.model_dump()
+    assert personal.pop("address") == {
+        key: "" for key in ("street", "city", "region", "postal_code", "country")
+    }
+    assert personal == {key: "" for key in personal}
     assert not any(profile.work_authorization.values()) and not any(profile.skills_boundary.values())
     assert AnswerBook.load(empty_config_dir / "answers.yaml").rules == []
     settings = load_settings(empty_config_dir)
@@ -90,5 +94,5 @@ def test_a_negative_daily_cap_is_refused_and_an_empty_name_loads() -> None:
         QuotaSettings(daily_calls={"score": -1})
     assert QuotaSettings(daily_calls={"score": 0}).daily_calls["score"] == 0  # 0 turns a stage off
     # An empty name loads: the file is filled in step by step, and readiness says what is still missing.
-    assert CandidateProfile.model_validate({"personal": {"full_name": "  "}}).personal.full_name == ""
+    assert CandidateProfile.model_validate({"personal": {"first_name": "  "}}).personal.full_name == ""
     assert CandidateProfile().personal.full_name == ""

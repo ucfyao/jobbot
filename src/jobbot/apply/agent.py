@@ -32,7 +32,7 @@ from jobbot.apply.router import Sites
 from jobbot.apply.submit import screenshot
 from jobbot.browser.chrome import open_agent_browser
 from jobbot.domain.models import BlockReason, CandidateProfile, Job
-from jobbot.facts.profile import candidate_context
+from jobbot.facts.profile import candidate_context, contact_facts
 from jobbot.llm import prompts
 from jobbot.mcp.guard import allowed_hosts
 from jobbot.mcp.plugins.loader import Plugin, guidance, plugin_for
@@ -135,7 +135,21 @@ class AgentApplier:
         if value in {normalized(rule.answer) for rule in self.book.rules}:
             return "rule"
         personal = self.profile.personal
-        known = [*personal.model_dump().values(), *personal.full_name.split(), self.profile.education_level]
+        known = [
+            personal.first_name,
+            personal.last_name,
+            personal.full_name,
+            personal.email,
+            personal.phone,
+            personal.phone_digits,
+            personal.phone_international,
+            personal.location,
+            personal.linkedin_url,
+            personal.github_url,
+            personal.website_url,
+            *personal.address.model_dump().values(),
+            self.profile.education_level,
+        ]
         known += [*self.profile.work_authorization.values(), *self.profile.availability.values()]
         return "config" if value and value in {normalized(v) for v in known if str(v).strip()} else "agent"
 
@@ -165,7 +179,10 @@ class AgentApplier:
             account=account,
             round=f"\n{round_note}\n" if round_note else "",
             cv=cv_text.read_text(encoding="utf-8") if cv_text.is_file() else "(see the CV file)",
-            facts=candidate_context(self.profile) or "(none)",
+            facts="\n".join(
+                part for part in (contact_facts(self.profile), candidate_context(self.profile)) if part
+            )
+            or "(none)",
             answers=self.book.as_text(),
             cover=self.cover_text or "(none)",
         )

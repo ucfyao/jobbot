@@ -4,13 +4,22 @@
 # `jobbot config check` lists what is still missing, and which step needs it.
 
 personal:
-  full_name: ""       # as it should head your CV
+  first_name: ""      # given name(s), as on your ID
+  last_name: ""       # family name(s), as on your ID
   email: ""
-  phone: ""           # with your country code, e.g. "+44 7700 900123"
+  phone_country_code: ""   # with the +, e.g. "+44", "+1", "+61"
+  phone: ""                # the number without the country code and its leading 0, e.g. "7700 900123"
   location: ""        # where you live, e.g. "Manchester, UK"
   linkedin_url: ""
   github_url: ""
   website_url: ""
+  # Optional. Some application forms ask for it (Workday, Breezy); left empty, those fields are handed to you.
+  address:
+    street: ""
+    city: ""
+    region: ""        # state / province / county
+    postal_code: ""
+    country: ""       # English name, e.g. "United Kingdom"
 
 # Facts a posting's requirements may hinge on. Scoring reads them; forms are answered from them.
 work_authorization:

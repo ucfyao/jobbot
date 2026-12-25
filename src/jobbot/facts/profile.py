@@ -84,3 +84,22 @@ def candidate_context(profile: CandidateProfile) -> str:
     if profile.education_level:
         lines.append(f"education level: {profile.education_level}")
     return "\n".join(lines)
+
+
+def contact_facts(profile: CandidateProfile) -> str:
+    """Name, phone and address as forms ask for them, for the form agent."""
+    me = profile.personal
+    lines = [
+        f"first name: {me.first_name}",
+        f"last name: {me.last_name}",
+        f"full name: {me.full_name}",
+        f"email: {me.email}",
+        f"phone, international (one field): {me.phone_international}",
+        f"phone country code (when asked apart): {me.phone_country_code}",
+        f"phone without the country code: {me.phone_digits}",
+    ]
+    address = me.address
+    lines += [
+        f"address {key.replace('_', ' ')}: {value}" for key, value in address.model_dump().items() if value
+    ]
+    return "\n".join(line for line in lines if not line.endswith(": "))

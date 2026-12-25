@@ -51,9 +51,10 @@ def test_stages_that_use_no_personal_facts_need_nothing(empty_config_dir: Path) 
 @pytest.mark.parametrize(
     ("change", "expected"),
     [
-        (lambda d: d["personal"].update(full_name=""), [("name", "score")]),
+        (lambda d: d["personal"].update(last_name=""), [("name", "score")]),
         (lambda d: d["personal"].update(email=" "), [("email", "draft")]),
         (lambda d: d["personal"].update(phone=""), [("phone", "apply")]),
+        (lambda d: d["personal"].update(phone_country_code=""), [("phone", "apply")]),
         (lambda d: d["personal"].update(location=""), [("location", "score")]),
         (lambda d: d.update(work_authorization={}), [("work_rights", "score"), ("sponsorship", "apply")]),
         (lambda d: d["work_authorization"].update(sponsorship_needed="maybe"), [("sponsorship", "apply")]),

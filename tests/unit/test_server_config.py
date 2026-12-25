@@ -66,8 +66,9 @@ def test_sections_saved_together_are_one_write(client: TestClient, config_dir: P
 
 def test_the_profile_is_a_form_too(client: TestClient, config_dir: Path) -> None:
     profile = client.get("/api/config").json()["profile"]
-    assert profile["personal"]["full_name"] == "Alex Example"
-    profile["personal"]["full_name"] = "Sam Lee"
+    assert profile["personal"]["first_name"] == "Alex"
+    profile["personal"]["first_name"] = "Sam"
+    profile["personal"]["last_name"] = "Lee"
     saved = client.patch(
         "/api/config/values", json={"name": "profile.yaml", "values": {"personal": profile["personal"]}}
     )
@@ -75,9 +76,9 @@ def test_the_profile_is_a_form_too(client: TestClient, config_dir: Path) -> None
     level = {"name": "profile.yaml", "values": {"education_level": "Bachelor of Science"}}
     assert client.patch("/api/config/values", json=level).status_code == 200
     text = (config_dir / "profile.yaml").read_text()
-    assert 'full_name: "Sam Lee"' in text and "Bachelor of Science" in text
+    assert 'first_name: "Sam"' in text and 'last_name: "Lee"' in text and "Bachelor of Science" in text
     assert "# Who you are and what a tailored CV must keep." in text  # comments stay
-    assert client.get("/api/config").json()["profile"]["personal"]["full_name"] == "Sam Lee"
+    assert client.get("/api/config").json()["profile"]["personal"]["first_name"] == "Sam"
 
 
 def test_editing_one_item_of_a_list_changes_only_its_field(client: TestClient, config_dir: Path) -> None:

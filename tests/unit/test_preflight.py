@@ -14,7 +14,7 @@ def test_a_fresh_init_fails_the_check_and_lists_what_to_fill(empty_config_dir: P
     assert runner.invoke(app, ["init"]).exit_code == 0
     result = runner.invoke(app, ["config", "check"])
     assert result.exit_code == 1
-    assert "○ profile.personal.full_name" in result.output
+    assert "○ profile.personal.first_name / last_name" in result.output
     assert "○ search.queries" in result.output
     assert "config ok" not in result.output
 
@@ -40,7 +40,7 @@ def test_a_run_that_cannot_start_says_why_in_the_brief(empty_config_dir: Path, t
     assert runner.invoke(app, ["run"]).exit_code == 1
     brief = (tmp_path / "data" / "brief.md").read_text()
     assert "run not started" in brief
-    assert "Fill these in first" in brief and "profile.personal.full_name" in brief
+    assert "Fill these in first" in brief and "profile.personal.first_name / last_name" in brief
 
 
 def test_stages_that_need_no_facts_still_run_on_a_fresh_init(empty_config_dir: Path) -> None:

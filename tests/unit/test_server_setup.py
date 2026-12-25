@@ -38,7 +38,10 @@ def test_a_fresh_install_lists_what_is_left(fresh: TestClient) -> None:
         "id": "profile",
         "done": False,
         "optional": False,
-        "detail": "missing: name, email, phone, location, work rights, sponsorship (yes or no), skills",
+        "detail": (
+            "missing: first and last name, email, phone (country code and number), location, work rights,"
+            " sponsorship (yes or no), skills"
+        ),
     }
     assert left["masters"]["done"] is False and left["masters"]["detail"] == "no master CV yet"
     assert left["preferences"]["done"] is False and left["preferences"]["detail"] == "nothing written yet"
@@ -63,7 +66,7 @@ def test_runs_do_not_start_before_the_facts_are_in(fresh: TestClient) -> None:
     assert refused.status_code == 422
     detail = refused.json()["detail"]
     assert detail["message"].startswith("Fill these in first")
-    assert any("profile.personal.full_name" in error["message"] for error in detail["errors"])
+    assert any("profile.personal.first_name" in error["message"] for error in detail["errors"])
     assert fresh.get("/api/task").json() is None
 
 

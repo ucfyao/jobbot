@@ -77,11 +77,11 @@ def _all_keywords(facts: Facts) -> bool:
 
 NEEDS: dict[str, Need] = {
     "name": Need(
-        "profile.personal.full_name",
-        "name",
+        "profile.personal.first_name / last_name",
+        "first and last name",
         PROFILE,
-        "it heads every CV and cover letter",
-        lambda f: bool(f.profile.personal.full_name.strip()),
+        "your name heads every CV and cover letter, and forms ask for both parts",
+        lambda f: bool(f.profile.personal.first_name and f.profile.personal.last_name),
     ),
     "email": Need(
         "profile.personal.email",
@@ -91,11 +91,11 @@ NEEDS: dict[str, Need] = {
         lambda f: bool(f.profile.personal.email.strip()),
     ),
     "phone": Need(
-        "profile.personal.phone",
-        "phone",
+        "profile.personal.phone_country_code / phone",
+        "phone (country code and number)",
         PROFILE,
         "most application forms require it",
-        lambda f: bool(f.profile.personal.phone.strip()),
+        lambda f: bool(f.profile.personal.phone_country_code and f.profile.personal.phone),
     ),
     "location": Need(
         "profile.personal.location",

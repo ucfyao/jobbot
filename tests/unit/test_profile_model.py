@@ -33,7 +33,7 @@ def test_the_phone_comes_in_three_shapes() -> None:
 )
 def test_a_phone_in_the_wrong_shape_is_refused(fields: dict[str, str], message: str) -> None:
     with pytest.raises(ValidationError, match=message):
-        Personal(**fields)
+        Personal.model_validate(fields)
 
 
 def test_the_address_is_optional_and_empty_by_default() -> None:
@@ -44,3 +44,25 @@ def test_the_address_is_optional_and_empty_by_default() -> None:
         "postal_code": "",
         "country": "",
     }
+
+
+def test_the_form_agent_gets_each_name_part_and_only_the_address_given() -> None:
+    from jobbot.domain.models import CandidateProfile
+    from jobbot.facts.profile import contact_facts
+
+    me = CandidateProfile.model_validate(
+        {
+            "personal": {
+                "first_name": "Mei",
+                "last_name": "Chen",
+                "phone_country_code": "+44",
+                "phone": "7700 900123",
+            }
+        }
+    )
+    facts = contact_facts(me)
+    assert "first name: Mei" in facts and "last name: Chen" in facts and "full name: Mei Chen" in facts
+    assert "phone, international (one field): +447700900123" in facts
+    assert "address" not in facts  # empty: those fields go to the person, never the search country
+    me.personal.address.city = "Leeds"
+    assert "address city: Leeds" in contact_facts(me)

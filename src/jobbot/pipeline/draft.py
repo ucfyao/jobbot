@@ -128,7 +128,15 @@ async def judge(llm: LLM, material: Material, original: str, tailored: str, titl
     facts = material.profile.resume_facts
     skills = ", ".join(s for items in material.profile.skills_boundary.values() for s in items)
     me = material.profile.personal
-    contact = [me.full_name, me.location, me.email, me.phone, me.linkedin_url, me.github_url, me.website_url]
+    contact = [
+        me.full_name,
+        me.location,
+        me.email,
+        me.phone_display,
+        me.linkedin_url,
+        me.github_url,
+        me.website_url,
+    ]
     prompt = prompts.load("judge").render(
         header=" | ".join(part for part in contact if part),
         skills=skills or "N/A",
@@ -164,7 +172,7 @@ async def tailor_resume(
             result.errors = [f"invalid output: {error}"]
             continue
         validation = validate_resume(data, material.profile, cfg.validation_mode, resume)
-        result.text = assemble_resume_text(data, material.profile)
+        result.text = assemble_resume_text(data, material.profile, job.title)
         result.warnings, result.errors = validation.warnings, validation.errors
         if not validation.passed:
             avoid.extend(validation.errors)
