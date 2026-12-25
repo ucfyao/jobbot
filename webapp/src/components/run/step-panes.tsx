@@ -25,6 +25,7 @@ const days = (n: number) => `${n} days`
 export function ScorePane({ config, settings, overview }: Props) {
   const { gate } = settings
   const masters = config.view?.files.filter((f) => f.name.startsWith('masters/')).map((f) => f.name.slice(8, -3)) ?? []
+  const usual = masters.includes('main') ? 'main' : (masters[0] ?? 'none') // the same rule as the server's baseline
   return (
     <div>
       <NumberRow config={config} path="gate.match_threshold" value={gate.match_threshold} title="Passing score" options={SCORES} min={0} max={100} text={andUp} />
@@ -32,9 +33,9 @@ export function ScorePane({ config, settings, overview }: Props) {
       <Row title="CV to compare with" hint={masters.length > 1 && 'For searches that name no CV of their own (Find jobs → a search)'} errors={config.problemsAt('gate.baseline_master')}>
         <Pick
           label="CV to compare with"
-          value={gate.baseline_master || '-first'}
-          options={[['-first', `The first (${masters[0] ?? 'none'})`], ...masters.map((m): [string, string] => [m, m])]}
-          onChange={(v) => config.save('settings.yaml', 'gate.baseline_master', v === '-first' ? '' : v)}
+          value={gate.baseline_master || '-default'}
+          options={[['-default', `Default (${usual})`], ...masters.map((m): [string, string] => [m, m])]}
+          onChange={(v) => config.save('settings.yaml', 'gate.baseline_master', v === '-default' ? '' : v)}
         />
       </Row>
       <More>

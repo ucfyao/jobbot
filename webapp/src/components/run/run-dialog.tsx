@@ -1,9 +1,10 @@
 import { ArrowLeftIcon, ChevronRightIcon, OctagonAlertIcon, PlayIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { getSchedule, startRun } from '@/api/client'
-import type { MissingItem, Overview } from '@/api/types'
+import type { FormFile, MissingItem, Overview } from '@/api/types'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
+import { FileText, TextToggle } from '@/components/settings/as-text'
 import { ApplyPane, ApprovePane, CoverPane, DraftPane, ModelsPane, ScorePane, TrackPane } from '@/components/run/step-panes'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -12,8 +13,10 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { useRunConfig } from '@/hooks/useRunConfig'
+import { brokenFile } from '@/lib/config-files'
 import { errorText } from '@/lib/format'
 import { type RunChoice, STEPS, type StepId, waiting } from '@/lib/steps'
+import { mayLeave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 
 export type RunPane = StepId | 'daily' | 'models'
@@ -22,6 +25,9 @@ const EVERY_RUN: { id: 'daily' | 'models'; title: string; about?: string }[] = [
   { id: 'daily', title: 'Daily run', about: 'It never applies.' },
   { id: 'models', title: 'Models' },
 ]
+
+// Where in settings.yaml the settings of a pane are. The daily run is not in a file.
+const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find: 'search', score: 'gate', draft: 'draft', approve: 'gate.approve_min_score', cover: 'draft.cover_on_ready', apply: 'submit', track: 'track', models: 'providers' }
 
 interface Props {
   open: boolean
@@ -67,11 +73,22 @@ export function RunDialog({
   const schedule = useRefreshable(getSchedule, [open])
   const [inPane, setInPane] = useState(false) // on a narrow screen: the settings, not the list of steps
   const [starting, setStarting] = useState(false)
+  const [asText, setAsText] = useState<{ file: FormFile; at: string } | null>(null) // the pane shown as the text of its file
+  const toFix = brokenFile(configErrors)
+  const fixHere = toFix?.page === 'run'
+  useEffect(() => {
+    if (open && fixHere) setInPane(true) // on a narrow screen too, the file to fix is what shows
+  }, [open, fixHere])
 
   const settings = config.view?.settings ?? null
   const ticked = STEPS.filter((step) => choice.steps.includes(step.id))
   const stages = ticked.flatMap((step) => step.stages)
   const blocking = missing.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key)))
+  // A file that does not load has no form: its text stands in for the pane.
+  const view = config.view
+  const broken: FormFile | null =
+    view === null || pane === 'daily' ? null : !view.settings ? 'settings.yaml' : pane !== 'find' ? null : !view.employers ? 'employers.yaml' : !view.sites ? 'sites.yaml' : null
+  const text = broken ? { file: broken, at: '' } : asText
   const searches = settings?.search.queries ?? []
   const searching = searches.filter((q) => q.enabled).length
   const nowhere = settings !== null && choice.steps.includes('find') && (searching === 0 || !Object.values(settings.platforms).some(Boolean))
@@ -99,7 +116,21 @@ export function RunDialog({
     }
   }
 
+  /** Back from the text to the form; false when the person stays with unsaved edits. */
+  function leaveText(): boolean {
+    if (!mayLeave()) return false
+    setAsText(null)
+    return true
+  }
+
+  /** Shows a file in the place of the pane, once what was just changed in the form is in it. */
+  async function openText(file: FormFile, at: string) {
+    await config.saved()
+    setAsText({ file, at })
+  }
+
   function show(id: RunPane) {
+    if (!leaveText()) return
     onPane(id)
     setInPane(true)
   }
@@ -119,6 +150,7 @@ export function RunDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (!next && !leaveText()) return
         if (!next) setInPane(false)
         onOpenChange(next)
       }}
@@ -161,6 +193,7 @@ export function RunDialog({
                     aria-label={`Run ${step.title}`}
                     checked={choice.steps.includes(step.id)}
                     onCheckedChange={() => {
+                      if (!leaveText()) return
                       onChoice({ steps: STEPS.map((s) => s.id).filter((id) => (id === step.id) !== choice.steps.includes(id)) })
                       onPane(step.id)
                     }}
@@ -172,11 +205,16 @@ export function RunDialog({
           </nav>
 
           <section key={pane} aria-label={current.title} className={cn('min-h-0 overflow-y-auto px-5 py-4', !inPane && 'max-md:hidden')}>
-            <Button variant="outline" size="sm" className="mb-3 md:hidden" onClick={() => setInPane(false)}>
+            <Button variant="outline" size="sm" className="mb-3 md:hidden" onClick={() => leaveText() && setInPane(false)}>
               <ArrowLeftIcon /> Steps
             </Button>
-            <h3 className="font-medium">{current.title}</h3>
-            {current.about && <p className="text-sm text-muted-foreground">{current.about}</p>}
+            <div className="flex min-h-7 items-center justify-between gap-2">
+              <h3 className="font-medium">{current.title}</h3>
+              {pane !== 'daily' && settings && !broken && (
+                <TextToggle of={current.title} on={asText !== null} onClick={() => (asText ? leaveText() : void openText('settings.yaml', SECTION[pane]))} />
+              )}
+            </div>
+            {text ? <p className="text-sm text-muted-foreground">{text.file}</p> : current.about && <p className="text-sm text-muted-foreground">{current.about}</p>}
             <div className="mb-2" />
             {pane === 'daily' ? (
               <DailyRun schedule={schedule.data} onChange={schedule.refresh} missing={missing.length} />
@@ -186,11 +224,21 @@ export function RunDialog({
                 <Skeleton className="h-12" />
                 <Skeleton className="h-12" />
               </div>
-            ) : settings === null ? (
-              <p className="text-sm text-muted-foreground">These settings show once settings.yaml loads again.</p>
+            ) : text || settings === null ? (
+              text && (
+                <FileText
+                  {...text}
+                  height="min(32vh, 16rem)"
+                  onSaved={() => {
+                    void config.reload()
+                    onConfigSaved()
+                  }}
+                  onClose={broken ? undefined : () => setAsText(null)}
+                />
+              )
             ) : (
               <>
-                {pane === 'find' && <FindPane {...{ config, settings, overview }} />}
+                {pane === 'find' && <FindPane {...{ config, settings, overview }} onText={(file, at) => void openText(file, at)} />}
                 {pane === 'score' && <ScorePane {...{ config, settings, overview }} />}
                 {pane === 'draft' && <DraftPane {...{ config, settings, overview }} />}
                 {pane === 'approve' && <ApprovePane {...{ config, settings, overview, onReview }} ticked={choice.steps.includes('approve')} />}
@@ -203,7 +251,8 @@ export function RunDialog({
           </section>
         </div>
 
-        {configErrors.length > 0 && (
+        {/* The one error of the file open above is said there. */}
+        {configErrors.length > 0 && !(broken && configErrors.length === 1) && (
           <Alert variant="destructive" className="rounded-none border-x-0 border-b-0">
             <OctagonAlertIcon />
             <AlertTitle>The config has errors: runs will not start until they are fixed</AlertTitle>
@@ -213,9 +262,11 @@ export function RunDialog({
                   <li key={e}>{e}</li>
                 ))}
               </ul>
-              <Button size="sm" variant="outline" className="mt-2" onClick={onFixConfig}>
-                Open the files
-              </Button>
+              {toFix && !(fixHere && broken) && (
+                <Button size="sm" variant="outline" className="mt-2" onClick={() => (fixHere ? show('find') : onFixConfig())}>
+                  Fix it
+                </Button>
+              )}
             </AlertDescription>
           </Alert>
         )}
@@ -244,11 +295,15 @@ export function RunDialog({
               ? 'Find jobs needs at least one search and one site.'
               : busy
                 ? 'Something is running: wait for it, or stop it.'
-                : blocking.length > 0
-                  ? `${blocking.length} to fill in first.`
-                  : ''}
+                : configErrors.length > 0
+                  ? 'Fix the config to run.'
+                  : asText
+                    ? 'Save or close the text to run.'
+                    : blocking.length > 0
+                      ? `${blocking.length} to fill in first.`
+                      : ''}
           </p>
-          <Button disabled={busy || starting || nowhere || ticked.length === 0 || configErrors.length > 0 || blocking.length > 0} onClick={start}>
+          <Button disabled={busy || starting || nowhere || text !== null || ticked.length === 0 || configErrors.length > 0 || blocking.length > 0} onClick={start}>
             <PlayIcon /> Run {ticked.length} step{ticked.length === 1 ? '' : 's'}
           </Button>
         </div>

@@ -63,6 +63,7 @@ export function useRunConfig(open: boolean, onSaved?: () => void) {
 
   return {
     view,
+    reload: load,
     save,
     /** Resolves once every change so far is saved; false when the last one was refused. */
     saved: () => queue.current,

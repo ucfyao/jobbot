@@ -6,8 +6,8 @@ import { errorText } from '@/lib/format'
 import { saysSomething } from '@/lib/markdown'
 import { useUnsaved } from '@/lib/unsaved'
 
-/** A Markdown file edited as one text box; a file with only its template's notes shows as empty. */
-export function useTextFile(file: string, label: string, onSaved: () => void) {
+/** A Markdown file edited as one text box. With `notes`, a file that holds only its template's notes shows as empty. */
+export function useTextFile(file: string, label: string, onSaved: () => void, { notes = false } = {}) {
   const [saved, setSaved] = useState<string | null>(null) // null until it is read
   const [text, setText] = useState('')
   const [saving, setSaving] = useState(false)
@@ -19,7 +19,7 @@ export function useTextFile(file: string, label: string, onSaved: () => void) {
     getConfigFile(file)
       .then((read) => {
         if (!live) return
-        const shown = saysSomething(read.text) ? read.text : ''
+        const shown = notes && !saysSomething(read.text) ? '' : read.text
         setSaved(shown)
         setText(shown)
       })
@@ -27,7 +27,7 @@ export function useTextFile(file: string, label: string, onSaved: () => void) {
     return () => {
       live = false
     }
-  }, [file])
+  }, [file, notes])
 
   async function save() {
     setSaving(true)

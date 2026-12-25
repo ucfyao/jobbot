@@ -1,64 +1,32 @@
-import { FileCogIcon, PlugIcon, RefreshCwIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
-import { lazy, Suspense } from 'react'
+import { PlugIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
 import { getConfig } from '@/api/client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
+import { brokenFile } from '@/lib/config-files'
 import { cn } from '@/lib/utils'
 import { hashOf, type SettingsTab, type View } from '@/lib/view'
 import { PageLink } from '@/components/page-link'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { FILES } from './file-groups'
 import { IntegrationsSettings } from './integrations-settings'
 import { ProfileSettings } from './profile-settings'
-
-// The editor (CodeMirror) loads only when a page with files opens. A tab opened before an update asks for a
-// file the update removed: say so, as a failed load would otherwise take the whole page down.
-const FilesSettings = lazy(() =>
-  import('./files-settings').then(
-    (m) => ({ default: m.FilesSettings }),
-    () => ({ default: Outdated }),
-  ),
-)
-
-function Outdated() {
-  return (
-    <Alert>
-      <RefreshCwIcon />
-      <AlertTitle>The editor did not load</AlertTitle>
-      <AlertDescription>
-        <p>jobbot was probably updated after you opened this page. Reload to get the new version.</p>
-        <Button size="sm" className="mt-2" onClick={() => window.location.reload()}>
-          Reload
-        </Button>
-      </AlertDescription>
-    </Alert>
-  )
-}
 
 const TABS: { id: SettingsTab; title: string; description: string; icon: React.ReactNode }[] = [
   { id: 'profile', title: 'About you', description: 'Every CV, cover letter and application form is written from this.', icon: <UserIcon /> },
   { id: 'integrations', title: 'Integrations', description: 'Sign-ins jobbot applies with, and Gmail for replies.', icon: <PlugIcon /> },
-  {
-    id: 'files',
-    title: 'Config files',
-    description: 'The files behind the forms, the cover letter template and fixed answers to form questions. Every save is checked first.',
-    icon: <FileCogIcon />,
-  },
 ]
 
 interface Props {
   busy: boolean
   view: View
   onGo: (change: Partial<View>) => void
-  file: string // the file open in Config files
-  onFile: (name: string) => void
-  onOpenFile: (name: string) => void // opens a file in Config files
   onSaved: () => void // a saved file may finish a setup step
+  onFix: () => void // to the files the Run dialog edits, when one does not load
+  onNext: (() => void) | null // the setup step after About you, when it is not done
 }
 
-export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile, onSaved }: Props) {
+export function SettingsPage({ busy, view, onGo, onSaved, onFix, onNext }: Props) {
   const config = useRefreshable(getConfig)
   const saved = () => {
     config.refresh()
@@ -67,7 +35,8 @@ export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile, onSav
   const data = config.data
   const tab = view.settings
   const current = TABS.find((t) => t.id === tab) ?? TABS[0]
-  const groups = tab === 'files' ? FILES : null
+  // The page shows the files of its own that do not load in their place.
+  const problems = (data?.problems ?? []).filter((p) => brokenFile([p])?.page !== 'about')
 
   return (
     <div className="flex w-full flex-col gap-6 lg:flex-row lg:gap-10">
@@ -93,39 +62,41 @@ export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile, onSav
         <ThemeToggle className="order-last border-t pt-4 lg:mt-6" />
       </div>
 
-      <div className={cn('min-w-0 flex-1 space-y-6', !groups && 'lg:max-w-4xl')}>
+      <div className="min-w-0 flex-1 space-y-6 lg:max-w-4xl">
         <div>
           <h1 className="text-lg font-semibold">{current.title}</h1>
           <p className="text-sm text-muted-foreground">{current.description}</p>
         </div>
 
-        {data && tab !== 'integrations' && data.problems.length > 0 && (
+        {tab === 'profile' && problems.length > 0 && (
           <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
             <TriangleAlertIcon />
             <AlertTitle>Config to look at</AlertTitle>
             <AlertDescription className="text-amber-900/80 dark:text-amber-200/80">
               <ul className="list-disc pl-4">
-                {data.problems.map((p) => (
+                {problems.map((p) => (
                   <li key={p}>{p}</li>
                 ))}
               </ul>
+              {brokenFile(problems) && (
+                <Button size="sm" variant="outline" className="mt-2" onClick={onFix}>
+                  Fix it
+                </Button>
+              )}
             </AlertDescription>
           </Alert>
         )}
 
-        {!data && tab !== 'integrations' && (
+        {!data && tab === 'profile' && (
           <div className="space-y-4">
             <Skeleton className="h-40" />
             <Skeleton className="h-32" />
           </div>
         )}
-        {data && tab === 'profile' && <ProfileSettings values={data.profile} answers={data.answers} cvs={data.files.filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name)} onSaved={saved} onOpenFile={() => onOpenFile('profile.yaml')} />}
-        {tab === 'integrations' && <IntegrationsSettings busy={busy} />}
-        {data && groups && (
-          <Suspense fallback={<Skeleton className="h-96" />}>
-            <FilesSettings key={tab} files={data.files} groups={groups} onSaved={saved} name={file} onName={onFile} />
-          </Suspense>
+        {data && tab === 'profile' && (
+          <ProfileSettings values={data.profile} answers={data.answers} cvs={data.files.filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name)} onSaved={saved} onNext={onNext} />
         )}
+        {tab === 'integrations' && <IntegrationsSettings busy={busy} />}
       </div>
     </div>
   )

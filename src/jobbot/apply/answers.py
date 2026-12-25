@@ -42,7 +42,6 @@ NOTICE_QUESTIONS = ("notice period", "when can you start", "earliest start")
 class AnswerRule(BaseModel):
     match: list[str]
     answer: str = ""  # empty: the rule is off, the question goes to the person
-    sensitive: bool = False
 
     @field_validator("match")
     @classmethod

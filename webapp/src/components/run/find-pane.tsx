@@ -1,8 +1,9 @@
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import type { Board, EmployersValues, Overview, SearchQuery, SettingsValues, Where } from '@/api/types'
+import type { Board, EmployersValues, FormFile, Overview, SearchQuery, SettingsValues, Where } from '@/api/types'
 import { CallsRow, More, NumberRow, Pick, Row } from '@/components/run/run-fields'
+import { TextToggle } from '@/components/settings/as-text'
 import { Problems, Rows, TagInput } from '@/components/settings/form-kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -46,9 +47,10 @@ interface Props {
   config: RunConfig
   settings: SettingsValues
   overview: Overview | null
+  onText: (file: FormFile, at: string) => void // shows a file as text in the place of the pane
 }
 
-export function FindPane({ config, settings, overview }: Props) {
+export function FindPane({ config, settings, overview, onText }: Props) {
   const { search, platforms } = settings
   const employers = config.view?.employers ?? null
   const sites = config.view?.sites ?? null
@@ -114,15 +116,18 @@ export function FindPane({ config, settings, overview }: Props) {
       <NumberRow config={config} path="search.max_age_days" value={search.max_age_days} title="Posted within" options={[1, 3, 7, 14, 30]} min={1} max={90} text={(n) => (n === 1 ? 'Last day' : `Last ${n} days`)} />
       <More>
         <NumberRow config={config} path="search.max_per_query" value={search.max_per_query} title="Postings per search" options={[25, 50, 100]} min={1} max={500} text={(n) => `Up to ${n}`} />
-        {employers && <Companies config={config} employers={employers} platforms={platforms} />}
+        {employers && <Companies config={config} employers={employers} platforms={platforms} onText={() => onText('employers.yaml', '')} />}
         {lists('Leave out titles with', 'search.exclude_titles', search.exclude_titles, 'e.g. intern')}
         {lists('Leave out companies', 'search.exclude_companies', search.exclude_companies, 'e.g. Acme Recruitment')}
         {lists('Leave out descriptions with', 'search.exclude_description_terms', search.exclude_description_terms, 'e.g. security clearance')}
         {lists('Places to keep', 'search.location.accept_patterns', search.location.accept_patterns, places.length ? `From your searches: ${places.join(', ')}` : 'e.g. a nearby town')}
         {lists('Places to drop', 'search.location.reject_patterns', search.location.reject_patterns, 'e.g. a place too far to travel')}
         {sites && (
-          <Row title="Blocked sites" wide errors={config.problemsAt('blocked')}>
-            <TagInput aria-label="Blocked sites" placeholder="e.g. example-recruiter.com" value={sites.blocked.domains} onChange={(v) => config.save('sites.yaml', 'blocked.domains', v)} />
+          <Row title="Sites you apply to yourself" wide errors={config.problemsAt('blocked')}>
+            <div className="flex items-start gap-1">
+              <TagInput aria-label="Sites you apply to yourself" placeholder="e.g. example-recruiter.com" value={sites.blocked.domains} onChange={(v) => config.save('sites.yaml', 'blocked.domains', v)} />
+              <TextToggle of="sites" onClick={() => onText('sites.yaml', '')} />
+            </div>
           </Row>
         )}
         <CallsRow config={config} settings={settings} overview={overview} stage="discover" title="Model calls to find" />
@@ -257,7 +262,7 @@ function SearchFields({ query, cvs, onSave, onCancel, onDelete }: { query: Searc
 }
 
 /** The companies searched directly, for the sites that are on. */
-function Companies({ config, employers, platforms }: { config: RunConfig; employers: EmployersValues; platforms: Record<string, boolean> }) {
+function Companies({ config, employers, platforms, onText }: { config: RunConfig; employers: EmployersValues; platforms: Record<string, boolean>; onText: () => void }) {
   const [shown, setShown] = useState(false)
   const count = BOARDS.reduce((n, b) => n + employers[b.id].length, 0) + employers.workday.length + employers.career_pages.length
   const saveBoards = (id: 'greenhouse' | 'lever' | 'ashby', slugs: string[]) => {
@@ -272,6 +277,7 @@ function Companies({ config, employers, platforms }: { config: RunConfig; employ
         <Button variant="outline" className="w-full" aria-expanded={shown} onClick={() => setShown(!shown)}>
           {shown ? 'Done' : `Edit ${count}`}
         </Button>
+        <TextToggle of="companies" onClick={onText} />
       </Row>
       {shown && (
         <div className="space-y-5 py-4">

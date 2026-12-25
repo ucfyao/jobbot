@@ -1,7 +1,7 @@
 import { type Segment, segmentOf } from '@/lib/segments'
 
 export type Tab = 'applications' | 'stats' | 'settings'
-export type SettingsTab = 'profile' | 'integrations' | 'files'
+export type SettingsTab = 'profile' | 'integrations'
 
 /** What the main area shows. All three are kept, so each tab opens where it was left. */
 export interface View {
@@ -12,7 +12,7 @@ export interface View {
 }
 
 const TABS: Tab[] = ['applications', 'stats', 'settings']
-const SETTINGS: SettingsTab[] = ['profile', 'integrations', 'files']
+const SETTINGS: SettingsTab[] = ['profile', 'integrations']
 
 /** A valid view from what a browser remembers, or from a typed address. Neither says which application is open. */
 export const viewOf = (v: { tab?: string; segment?: string; settings?: string } | null): View => ({

@@ -15,7 +15,7 @@ CONFIG="${JOBBOT_CONFIG_DIR:-$JOBBOT_HOME/config}"
 | `$CONFIG/profile.yaml` | first and last name, email, phone (country code and number apart), location, optional address, work authorization and sponsorship, availability (the notice period: only here, not in answers.yaml). Optional: education level, `skills_boundary` (real skills the masters leave out), `resume_facts` (companies, projects, school and numbers every CV must keep) |
 | `$CONFIG/masters/*.md` | one master CV per direction; every experience, skill, metric and date in a tailored CV comes from one of them |
 | `$CONFIG/settings.yaml` | only `search.queries[].master` matters here: the master CV (file name without .md) that the jobs of a search are scored with |
-| `$CONFIG/answers.yaml` | fixed answers to form questions (`match` keywords → `answer`; `sensitive: true` ones are never inferred), optional `account_password` for ATS accounts |
+| `$CONFIG/answers.yaml` | fixed answers to form questions (`match` keywords → `answer`), optional `account_password` for ATS accounts |
 | `$CONFIG/preferences.md` | what the person wants and avoids, used when scoring |
 
 A new setup starts from empty files (`jobbot init`): every value is the person's to give. To start from a

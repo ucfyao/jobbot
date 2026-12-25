@@ -5,12 +5,13 @@ import { ApiError, saveConfigValues } from '@/api/client'
 import type { FieldProblem, FormFile } from '@/api/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { errorText } from '@/lib/format'
 import { useUnsaved } from '@/lib/unsaved'
+import { cn } from '@/lib/utils'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const copy = <T,>(value: T): T => structuredClone(value)
@@ -101,12 +102,14 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
 
 export type ConfigForm = ReturnType<typeof useConfigForm>
 
-export function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+/** `locked`: shown, but not to be changed now, as another block of the page is open as text. */
+export function Section({ title, description, action, locked = false, children }: { title: string; description?: string; action?: React.ReactNode; locked?: boolean; children: React.ReactNode }) {
   return (
-    <Card className="gap-4">
+    <Card className={cn('gap-4', locked && 'opacity-50')} inert={locked}>
       <CardHeader>
         <CardTitle>{title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
+        {action && <CardAction>{action}</CardAction>}
       </CardHeader>
       <CardContent className="space-y-5">{children}</CardContent>
     </Card>

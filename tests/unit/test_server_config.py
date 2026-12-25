@@ -248,10 +248,10 @@ def test_a_search_with_its_own_city_is_added_without_rewriting_the_file(
 def test_fixed_answers_are_a_form_and_keep_the_file_comments(client: TestClient, config_dir: Path) -> None:
     view = client.get("/api/config").json()
     rules = view["answers"]["answers"]
-    assert rules and {"match", "answer", "sensitive"} <= set(rules[0])
+    assert rules and set(rules[0]) == {"match", "answer"}  # `sensitive`, in older files, is ignored
     path = config_dir / "answers.yaml"
     path.write_text("# my own note\n" + path.read_text())
-    new = [{"match": ["notice period"], "answer": "1 month", "sensitive": False}]
+    new = [{"match": ["notice period"], "answer": "1 month"}]
     saved = client.patch("/api/config/values", json={"name": "answers.yaml", "values": {"answers": new}})
     assert saved.status_code == 200, saved.text
     text = path.read_text()
@@ -267,7 +267,7 @@ def test_the_config_says_whether_indeed_works_in_the_country(client: TestClient,
 
 
 def test_a_fixed_answer_without_keywords_is_refused(client: TestClient) -> None:
-    bad = [{"match": [" "], "answer": "Yes", "sensitive": False}]
+    bad = [{"match": [" "], "answer": "Yes"}]
     refused = client.patch("/api/config/values", json={"name": "answers.yaml", "values": {"answers": bad}})
     assert refused.status_code == 422
     assert "at least one keyword" in refused.text
@@ -288,3 +288,16 @@ def test_a_refused_value_is_explained_in_plain_words(client: TestClient) -> None
     body = {"name": "profile.yaml", "values": {"personal.phone": "call me"}}
     errors = client.patch("/api/config/values", json=body).json()["detail"]["errors"]
     assert errors[0]["message"] == "a phone number holds digits, spaces, dashes and brackets only"
+
+
+def test_a_file_that_does_not_load_is_read_with_what_is_wrong(client: TestClient, config_dir: Path) -> None:
+    def problems(name: str) -> list[dict]:
+        return client.get("/api/config/file", params={"name": name}).json()["problems"]
+
+    assert problems("profile.yaml") == [] and problems("preferences.md") == []
+    path = config_dir / "employers.yaml"
+    path.write_text("# mine\nlever: [palantir\n")
+    assert problems("employers.yaml")[0]["line"] is not None
+    path = config_dir / "settings.yaml"
+    path.write_text(path.read_text().replace("match_threshold: 70", "match_threshold: 700"))
+    assert [p["loc"] for p in problems("settings.yaml")] == ["gate.match_threshold"]
