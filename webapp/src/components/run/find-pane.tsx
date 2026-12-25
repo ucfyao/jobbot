@@ -10,12 +10,13 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { RunConfig } from '@/hooks/useRunConfig'
+import { COUNTRY_LIST, CountryList } from '@/lib/countries'
 import { cn } from '@/lib/utils'
 
 // SEEK stays out: it is blocked for automated browsers and finds nothing (settings.yaml can still turn it on).
 export const SITES: { id: string; title: string; description: string }[] = [
   { id: 'linkedin', title: 'LinkedIn', description: 'Public search, no sign-in' },
-  { id: 'jobspy', title: 'Indeed', description: 'Indeed, in the country you search' },
+  { id: 'jobspy', title: 'Indeed', description: 'Indeed, in the country you search' }, // its title is worked out from the country
   { id: 'ats_boards', title: 'Company boards', description: 'Greenhouse, Lever, Ashby' },
   { id: 'workday', title: 'Workday', description: 'Workday career sites' },
   { id: 'smartextract', title: 'Career pages', description: 'Any other, read by the model' },
@@ -26,6 +27,9 @@ export function placeOf(where: Where, query: SearchQuery): Where {
   const own = Object.fromEntries(Object.entries(query.where ?? {}).filter(([, v]) => typeof v === 'string' && v.trim()))
   return { ...where, ...own }
 }
+const indeedText = (country: string, available: boolean | null) =>
+  available === null ? 'Indeed: set the country first' : available ? `Indeed ${country}` : `Indeed: not available in ${country}`
+
 const placeText = (w: Where) =>
   [w.city, w.region, w.country]
     .map((p) => p.trim())
@@ -48,6 +52,7 @@ export function FindPane({ config, settings, overview }: Props) {
   const { search, platforms } = settings
   const employers = config.view?.employers ?? null
   const sites = config.view?.sites ?? null
+  const indeedAvailable = config.view?.indeed_available ?? null
   const save = (path: string, value: unknown) => config.save('settings.yaml', path, value)
   const places = [
     ...new Set(
@@ -67,26 +72,38 @@ export function FindPane({ config, settings, overview }: Props) {
 
   return (
     <div>
-      <Row title="Where you look for work" wide errors={config.problemsAt('search.where')}>
+      <Row
+        title="Where you look for work"
+        wide
+        hint="Every search is made here unless it names its own city. Indeed has no site in some countries: a run then says so and skips it."
+        errors={config.problemsAt('search.where')}
+      >
         <div className="grid gap-2 sm:grid-cols-3">
           {(['country', 'region', 'city'] as const).map((part) => (
             <Input
               key={part}
               aria-label={part === 'region' ? 'State or region' : part === 'country' ? 'Country' : 'City'}
               placeholder={part === 'country' ? 'Country, e.g. United Kingdom' : part === 'region' ? 'State / region (optional)' : 'City (optional)'}
+              list={part === 'country' ? COUNTRY_LIST : undefined}
               defaultValue={search.where[part]}
               onBlur={(e) => e.target.value.trim() !== search.where[part] && save(`search.where.${part}`, e.target.value.trim())}
             />
           ))}
         </div>
+        <CountryList />
       </Row>
       <Searches config={config} queries={search.queries} where={search.where} />
-      <Row title="Sites" wide errors={config.problemsAt('platforms')}>
+      <Row
+        title="Sites"
+        wide
+        hint={platforms.jobspy && indeedAvailable === false && indeedText(search.where.country, false)}
+        errors={config.problemsAt('platforms')}
+      >
         <div className="flex flex-wrap gap-2">
           {SITES.map((site) => {
             const on = Boolean(platforms[site.id])
             return (
-              <Button key={site.id} size="sm" variant={on ? 'secondary' : 'outline'} aria-pressed={on} title={site.description} className={cn('rounded-full', !on && 'text-muted-foreground')} onClick={() => save(`platforms.${site.id}`, !on)}>
+              <Button key={site.id} size="sm" variant={on ? 'secondary' : 'outline'} aria-pressed={on} title={site.id === 'jobspy' ? indeedText(search.where.country, indeedAvailable) : site.description} className={cn('rounded-full', !on && 'text-muted-foreground')} onClick={() => save(`platforms.${site.id}`, !on)}>
                 {on && <CheckIcon />} {site.title}
               </Button>
             )

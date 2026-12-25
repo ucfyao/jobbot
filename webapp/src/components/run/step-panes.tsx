@@ -6,6 +6,10 @@ import { Switch } from '@/components/ui/switch'
 import type { RunConfig } from '@/hooks/useRunConfig'
 import { type RunChoice, waiting } from '@/lib/steps'
 
+// The same rule as the server's Settings.paper.
+const LETTER = new Set(['united states', 'united states of america', 'usa', 'us', 'canada'])
+const autoPaper = (country: string) => (LETTER.has(country.trim().toLowerCase()) ? 'Letter' : 'A4')
+
 interface Props {
   config: RunConfig
   settings: SettingsValues
@@ -59,6 +63,18 @@ export function DraftPane({ config, settings, overview }: Props) {
       </Row>
       <More>
         <NumberRow config={config} path="draft.max_retries" value={draft.max_retries} title="Try again, at most" options={[0, 1, 2, 3, 4, 5]} min={0} max={5} text={(n) => (n === 1 ? '1 time' : `${n} times`)} />
+        <Row title="Paper" hint={draft.paper === 'auto' && `${autoPaper(settings.search.where.country)} for ${settings.search.where.country || 'an unset country'}`} errors={config.problemsAt('draft.paper')}>
+          <Pick
+            label="Paper"
+            value={draft.paper}
+            options={[
+              ['auto', 'By country'],
+              ['A4', 'A4'],
+              ['Letter', 'Letter'],
+            ]}
+            onChange={(v) => config.save('settings.yaml', 'draft.paper', v)}
+          />
+        </Row>
         <ModelRow {...{ config, settings, overview }} stage="draft" title="Writing model" />
         <ModelRow {...{ config, settings, overview }} stage="judge" title="Checking model" />
       </More>

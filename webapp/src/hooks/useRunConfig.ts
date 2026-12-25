@@ -45,6 +45,11 @@ export function useRunConfig(open: boolean, onSaved?: () => void) {
         await saveConfigValues(file, { [path]: toFile })
         toast.success('Saved', { id: 'run-config', duration: 1500 })
         onSaved?.()
+        if (path === 'search.where.country' || path === 'search.where') {
+          // Whether Indeed has a site there is the server's answer: only that is read again, so changes still queued stay shown.
+          const fresh = await getConfig().catch(() => null)
+          if (fresh) setView((v) => (v ? { ...v, indeed_available: fresh.indeed_available } : v))
+        }
         return true
       } catch (error) {
         if (error instanceof ApiError && error.problems.length > 0) setProblems(error.problems)
