@@ -740,7 +740,7 @@ export default function App() {
           )}
           {tab === 'stats' && <StatsPage />}
           {tab === 'settings' && (
-            <SettingsPage busy={running} view={view} onGo={go} file={settingsFile} onFile={setSettingsFile} onOpenFile={(name) => openSettings('files', name)} />
+            <SettingsPage busy={running} view={view} onGo={go} file={settingsFile} onFile={setSettingsFile} onOpenFile={(name) => openSettings('files', name)} onSaved={setup.refresh} />
           )}
         </main>
         <RunConsole
