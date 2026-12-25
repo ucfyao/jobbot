@@ -29,7 +29,7 @@ export function ScorePane({ config, settings, overview }: Props) {
     <div>
       <NumberRow config={config} path="gate.match_threshold" value={gate.match_threshold} title="Passing score" options={SCORES} min={0} max={100} text={andUp} />
       <SwitchRow config={config} path="gate.drop_high_ghost_risk" value={gate.drop_high_ghost_risk} title="Leave out likely ghost jobs" />
-      <Row title="CV to compare with" errors={config.problemsAt('gate.baseline_master')}>
+      <Row title="CV to compare with" hint={masters.length > 1 && 'For searches that name no CV of their own (Find jobs → a search)'} errors={config.problemsAt('gate.baseline_master')}>
         <Pick
           label="CV to compare with"
           value={gate.baseline_master || '-first'}

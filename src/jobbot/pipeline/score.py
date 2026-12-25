@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 
 from jobbot.db import repo
@@ -21,7 +21,7 @@ from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
 from jobbot.pipeline import progress
-from jobbot.settings import GateSettings
+from jobbot.settings import GateSettings, SearchQuery
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +79,15 @@ def baseline(material: Material, preferred: str) -> str:
     return material.masters.get(preferred) or next(iter(material.masters.values()))
 
 
+def master_for(
+    conn: sqlite3.Connection, job_id: int, queries: Sequence[SearchQuery], masters: Collection[str]
+) -> str:
+    """The master named by the searches that found this job; "" when none is, or they name different ones."""
+    found_by = {(row["query"] or "").strip() for row in repo.job_sources(conn, job_id)}
+    named = {q.master for q in queries if q.master in masters and q.keywords.strip() in found_by}
+    return named.pop() if len(named) == 1 else ""
+
+
 def prompt_for(job: Job, material: Material, preferred: str) -> str:
     summaries = "\n\n".join(
         f"### {slug}\n{text[:400] + '...' if len(text) > 400 else text}"
@@ -111,6 +120,7 @@ async def score(
     *,
     limit: int | None = None,
     only: Collection[int] | None = None,
+    queries: Sequence[SearchQuery] = (),
 ) -> ScoreReport:
     report = ScoreReport()
     version = prompts.load("score").version
@@ -123,8 +133,9 @@ async def score(
             continue
         label = progress.job_label(job.company, job.title)
         progress.item(STAGE, "busy", "scoring", application_id=app.id, label=label)
+        preferred = master_for(conn, job.id, queries, material.masters) or gate.baseline_master
         try:
-            reply = await llm.complete_text(STAGE, prompt_for(job, material, gate.baseline_master))
+            reply = await llm.complete_text(STAGE, prompt_for(job, material, preferred))
         except (UsageLimitError, QuotaExceeded) as error:
             report.stopped = str(error)
             break

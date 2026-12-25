@@ -311,6 +311,7 @@ export interface SearchQuery {
   where: Partial<Where> | null // this search only: its non-empty parts replace search.where's
   remote_ok: boolean
   enabled: boolean
+  master: string // the master CV its jobs are scored with; '' is the default one
 }
 
 export interface SettingsValues {

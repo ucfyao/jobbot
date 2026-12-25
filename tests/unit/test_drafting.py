@@ -36,9 +36,9 @@ from jobbot.pipeline.draft import (
     redraft,
     tailor_prompt,
 )
-from jobbot.pipeline.score import parse_assessment, score
+from jobbot.pipeline.score import master_for, parse_assessment, score
 from jobbot.render.pdf import build_resume_html, parse_entries, parse_resume
-from jobbot.settings import DraftSettings, GateSettings, Settings
+from jobbot.settings import DraftSettings, GateSettings, SearchQuery, Settings
 from tests.fakes import FakeProvider
 
 PROFILE = CandidateProfile.model_validate(
@@ -261,6 +261,67 @@ async def test_score_reports_how_many_jobs_still_wait(conn: sqlite3.Connection, 
     llm, _ = make_llm(conn, tmp_path, ["MATCH: 80|fit\nMASTER: fullstack\nLEGIT: likely-real|ok"])
     report = await score(conn, llm, MATERIAL, GateSettings(match_threshold=70), limit=1)
     assert (report.scored, report.waiting) == (1, 2)
+
+
+def found_by(conn: sqlite3.Connection, *queries: str | None) -> int:
+    """A job found by these searches (None: added by hand); its id."""
+    job_id = 0
+    for n, query in enumerate(queries):
+        raw = RawJob(
+            source=f"source{n}",
+            source_id="1",
+            platform=Platform.INDEED,
+            url="https://example.com/1",
+            title="Engineer",
+            company="Acme",
+            description="Python APIs. " * 30,
+        )
+        job, _ = repo.add_discovered(conn, raw, query=query)
+        job_id = job.id
+    return job_id
+
+
+SEARCHES = [
+    SearchQuery(keywords="data engineer", master="data"),
+    SearchQuery(keywords="data analyst", master="data", enabled=False),
+    SearchQuery(keywords="ai engineer", master="ai"),
+    SearchQuery(keywords="developer"),
+    SearchQuery(keywords="tester", master="gone"),
+]
+
+
+@pytest.mark.parametrize(
+    ("queries", "master"),
+    [
+        (["data engineer"], "data"),
+        (["data analyst"], "data"),  # turned off since: the job still came from it
+        (["data engineer", "developer"], "data"),
+        (["data engineer", "ai engineer"], ""),  # they disagree
+        (["developer"], ""),
+        (["tester"], ""),  # that CV is gone
+        ([None], ""),  # added by hand
+    ],
+)
+def test_a_job_is_scored_with_the_cv_of_its_search(
+    conn: sqlite3.Connection, queries: list[str | None], master: str
+) -> None:
+    masters = {"main": "m", "data": "d", "ai": "a"}
+    assert master_for(conn, found_by(conn, *queries), SEARCHES, masters) == master
+
+
+async def test_the_search_s_cv_is_the_baseline_and_the_model_may_pick_another(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    job_id = found_by(conn, "data engineer")
+    repo.mark_enriched(conn, job_id)
+    material = Material(PROFILE, {"data": "# Alex Example\nDATA CV", "main": "# Alex Example\nMAIN CV"})
+    llm, claude = make_llm(conn, tmp_path, ["MATCH: 80|fit\nMASTER: main\nLEGIT: likely-real|ok"])
+    gate = GateSettings(baseline_master="main")
+    await score(conn, llm, material, gate, queries=SEARCHES)
+    baseline = claude.calls[0].prompt.split("=== Candidate facts")[0]
+    assert "DATA CV" in baseline and "MAIN CV" not in baseline
+    evaluation = repo.latest_evaluation(conn, job_id)
+    assert evaluation is not None and evaluation.master == "main"
 
 
 # ── draft (tailor loop) ──────────────────────────────────────────────────────

@@ -13,6 +13,7 @@ search:
   #     - keywords: "Registered Nurse"
   #     - keywords: "Charge Nurse"
   #       where: {city: "York"}      # optional: this search only
+  #       master: "main"             # optional: the CV its jobs are scored with (masters/main.md)
   # Sites with a search use the keywords; job boards and career pages have none, so their titles must
   # hold the keywords as whole words.
   queries: []

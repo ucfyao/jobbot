@@ -143,7 +143,9 @@ def build_stages(
         return StageResult("enrich", summary, got.errors, data=got)
 
     async def run_score() -> StageResult:
-        got = await score.score(conn, llm, load_material(), settings.gate, only=only)
+        got = await score.score(
+            conn, llm, load_material(), settings.gate, only=only, queries=settings.search.queries
+        )
         summary = f"{got.scored + got.gated_out} scored: {got.scored} a match, {got.gated_out} not a match"
         if got.waiting:
             summary += f"; {got.waiting} still waiting"
