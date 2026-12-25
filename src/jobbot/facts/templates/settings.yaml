@@ -59,7 +59,13 @@ draft:
   validation_mode: normal
   # How often a CV that fails the check is written again, from 0 to 5.
   max_retries: 3
-  # Write the cover letter as soon as you approve a CV.
+  # Approve a new CV without waiting for you, when its job scores submit.auto_min_score and up and it
+  # has nothing to check. CVs already waiting for you stay with you.
+  skip_review: false
+  # Let a new CV list tools the job asks for that you have not named but could pick up quickly. Each
+  # one is marked for you to check, so that CV always waits for you.
+  add_skills: false
+  # Write a cover letter once a CV is approved, by you or by skip_review. Off: you start each one.
   cover_on_ready: true
   # The paper size: A4, Letter, or auto for Letter in the United States and Canada and A4 elsewhere.
   paper: auto
@@ -75,7 +81,8 @@ providers:
   timeout_s: 600
 
 # The model of each step. A step can hold:
-#   model:        The model of this step, such as sonnet. Left out: the program's own default.
+#   model:        The model of this step, such as sonnet. Left out, or a model of the other program:
+#                 the program's own default.
 #   calls_a_day:  How many times a day this step may call the model; 0 turns it off.
 #   provider:     claude or codex, for this step only. Left out: providers.default.
 stages:
@@ -93,8 +100,8 @@ submit:
   # Send good applications without asking you. One with something to check always waits for you. A
   # sent application cannot be taken back.
   auto_submit: false
-  # The score from which a job needs no second look from you: Approve CV approves its CV and, with
-  # auto_submit on, Apply sends it. One with something to check always waits for you.
+  # The score from which a job needs no second look from you: with draft.skip_review on its CV is
+  # approved, and with auto_submit on it is sent. One with something to check always waits for you.
   auto_min_score: 85
   # The most applications one run from the dashboard fills in.
   max_per_run: 5

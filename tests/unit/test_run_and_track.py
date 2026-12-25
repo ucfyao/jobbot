@@ -17,9 +17,9 @@ from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, Evaluation, GhostRisk, Platform, RawJob, Status
 from jobbot.notify import brief, report_run, send
 from jobbot.pipeline import progress
-from jobbot.pipeline.runner import STAGE_ORDER, StageResult, UnknownStage, resolve, run
+from jobbot.pipeline.runner import STAGE_ORDER, StageResult, UnknownStage, complete, resolve, run
 from jobbot.pipeline.track import record, track
-from jobbot.settings import NotifySettings, Settings, TrackSettings
+from jobbot.settings import DraftSettings, NotifySettings, Settings, TrackSettings
 
 runner = CliRunner()
 NOW = datetime(2026, 12, 19, 8, tzinfo=UTC)
@@ -79,6 +79,17 @@ def test_stages_run_in_pipeline_order() -> None:
     assert resolve(["all", "approve"]) == list(STAGE_ORDER)
     with pytest.raises(UnknownStage, match="apply"):
         resolve(["apply"])
+
+
+def test_a_step_brings_what_it_needs_to_be_run_alone() -> None:
+    on, off = Settings(), Settings(draft=DraftSettings(cover_on_ready=False))
+    assert complete(["score"], on) == ["enrich", "score"]
+    assert complete(["draft"], on) == ["draft", "cover"]
+    assert complete(["track", "apply"], on) == ["cover", "apply", "track"]
+    assert complete(["apply"], on, letters=False) == ["apply"]
+    assert complete(["draft", "apply"], off) == ["draft", "apply"]
+    assert complete(["cover"], off) == ["cover"]  # asked for by name
+    assert complete(["discover", "track"], on) == ["discover", "track"]
 
 
 async def test_a_stage_at_its_cap_stops_alone_and_a_failure_does_not_stop_the_run() -> None:

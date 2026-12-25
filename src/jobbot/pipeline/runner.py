@@ -5,7 +5,10 @@ next one runs. A stage that reaches its own daily cap stops alone: the stages af
 still use their own caps. When the subscription limit is hit, the quota guard pauses every stage for the
 day, so each one stops before calling the model.
 
-Two stages run only when asked for by name: `approve`, which stands in for the person's review, so `all`
+A run is given the steps it is to do; `complete` adds the stages those need to be whole on their own, so
+that any step can be run alone and the settings, not the caller, say what comes with it.
+
+Two stages run only when asked for by name: `approve`, which looks at every CV in review, so `all`
 leaves it out; and `apply`, which needs the person and is a stage of dashboard runs only (`jobbot apply` in
 the terminal), so it is never scheduled.
 """
@@ -75,6 +78,18 @@ def resolve(names: Sequence[str] | None, order: Sequence[str] = STAGE_ORDER) -> 
     if unknown:
         raise UnknownStage(f"unknown stage(s) {', '.join(unknown)}; choose from {', '.join(order)}, all")
     return [name for name in order if name in names]
+
+
+def complete(names: Sequence[str], settings: Settings, *, letters: bool = True) -> list[str]:
+    """The stages in pipeline order, with what they need to be whole on their own: a posting is read before
+    it is scored, and with `draft.cover_on_ready` the letters still missing are written after the CVs and
+    before the forms. `letters=False`: the person wants the forms filled with what there is."""
+    wanted = set(names)
+    if "score" in wanted:
+        wanted.add("enrich")
+    if letters and settings.draft.cover_on_ready and wanted & {"draft", "apply"}:
+        wanted.add("cover")
+    return [name for name in DASHBOARD_ORDER if name in wanted]
 
 
 async def run(names: Sequence[str], stages: Mapping[str, StageFn]) -> RunReport:
@@ -160,10 +175,12 @@ def build_stages(
             limit=settings.gate.max_drafts_per_run if only is None else None,
             only=only,
             paper=settings.paper,
+            submit=settings.submit,
         )
+        approved = f", {got.approved} approved" if got.approved else ""
         return StageResult(
             "draft",
-            f"{got.drafted} drafted, {got.flagged} with risk flags",
+            f"{got.drafted} drafted, {got.flagged} with risk flags{approved}",
             got.errors,
             got.stopped,
             data=got,

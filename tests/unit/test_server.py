@@ -21,6 +21,7 @@ from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, ApplyRun, Evaluation, GhostRisk, Platform, RawJob, Status
 from jobbot.domain.state import InvalidTransition
 from jobbot.pipeline.apply import ApplyReport
+from jobbot.pipeline.cover import CoverReport
 from jobbot.server import app as server
 from jobbot.settings import load_settings
 
@@ -501,7 +502,9 @@ def test_every_send_waits_for_a_click(
     shot.write_bytes(b"\x89PNG fake")
     answers: list[object] = []
 
-    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, only, warn, hold):  # noqa: ANN001, ANN202
+    async def apply_ready(
+        settings, conn, material, *, approve, manual, dry_run, limit, only, warn, hold, **_
+    ):  # noqa: ANN001, ANN003, ANN202
         warn("LinkedIn jobs are waiting")
         answers.append(await manual("Visa sponsorship?"))
         answers.append(
@@ -572,7 +575,9 @@ def test_a_dry_run_never_asks(client: TestClient, db, monkeypatch: pytest.Monkey
     answers: list[bool] = []
     asked_for: list[list[int] | None] = []
 
-    async def apply_ready(settings, conn, material, *, approve, manual, dry_run, limit, only, warn, hold):  # noqa: ANN001, ANN202
+    async def apply_ready(
+        settings, conn, material, *, approve, manual, dry_run, limit, only, warn, hold, **_
+    ):  # noqa: ANN001, ANN003, ANN202
         answers.append(await approve(Filled(submit_selector="#send")))
         asked_for.append(only)
         return ApplyReport(filled=1)
@@ -618,17 +623,55 @@ def test_a_whole_run_approves_and_goes_on_to_apply(
         order.extend(str(app.id) for app in repo.pending(conn, repo.Stage.APPLY))
         return ApplyReport(filled=1)
 
+    async def cover(conn, llm, material, cfg, **options):  # noqa: ANN001, ANN003, ANN202
+        return CoverReport(written=1)
+
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
+    monkeypatch.setattr("jobbot.pipeline.cover.cover", cover)
     client.post("/api/runs", json={"stages": ["track", "apply", "approve"]})
     task = settle(client)
-    assert task["label"] == "run approve apply track (dry run)"
-    assert [s["stage"] for s in task["stages"]] == ["approve", "apply", "track"]
+    assert task["label"] == "run approve cover apply track (dry run)"
+    assert [s["stage"] for s in task["stages"]] == ["approve", "cover", "apply", "track"]
     assert order == [str(good)]
     assert texts(task)[:3] == ["90 → ready", "left for you: score 70, below 85", "left for you: 1 to check"]
     assert {i: repo.get_application(db, i).status for i in (low, flagged)} == {  # type: ignore[union-attr]
         low: Status.DRAFTED,
         flagged: Status.DRAFTED,
     }
+
+
+@pytest.mark.parametrize(
+    ("body", "stages", "needs"),
+    [
+        ({}, ["cover", "apply"], True),  # the letter is written first
+        ({"letters": False}, ["apply"], False),  # "Fill in the form without the letter"
+    ],
+)
+def test_forms_wait_for_the_letter_unless_the_person_says_otherwise(
+    client: TestClient,
+    db,  # noqa: ANN001
+    monkeypatch: pytest.MonkeyPatch,
+    body: dict,
+    stages: list[str],
+    needs: bool,
+) -> None:
+    a = add(db, 1, 90)
+    repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
+    asked: list[bool] = []
+
+    async def apply_ready(settings, conn, material, *, need_letter, **options):  # noqa: ANN001, ANN003, ANN202
+        asked.append(need_letter)
+        return ApplyReport(filled=1)
+
+    async def cover(conn, llm, material, cfg, **options):  # noqa: ANN001, ANN003, ANN202
+        return CoverReport()
+
+    monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
+    monkeypatch.setattr("jobbot.pipeline.cover.cover", cover)
+    client.post("/api/runs", json={"stages": ["apply"], "application_ids": [a], **body})
+    task = settle(client)
+    assert [s["stage"] for s in task["stages"]] == stages and asked == [needs]
+    assert task["label"] == "apply (dry run)" and task["summary"].startswith("applied 0, filled in 1")
 
 
 def test_a_run_waiting_for_the_person_can_be_stopped(
@@ -649,7 +692,7 @@ def test_a_run_waiting_for_the_person_can_be_stopped(
     client.post("/api/task/stop")  # asking twice changes nothing
     task = settle(client)
     assert ended == ["browser closed"] and task["decisions"] == [] and task["error"] is None
-    assert [s["stage"] for s in task["stages"]] == ["apply"]  # track did not run
+    assert [s["stage"] for s in task["stages"]] == ["cover", "apply"]  # track did not run
     [run] = client.get("/api/runs").json()
     assert (run["outcome"], run["summary"]) == ("stopped", "Stopped by you")
     client.post("/api/runs", json={"stages": ["track"]})  # and another can start
@@ -841,7 +884,7 @@ def test_one_that_is_not_a_match_can_get_a_cv_anyway(
     [moved] = client.post("/api/review", json={"application_ids": [a], "decision": "rescue"}).json()
     assert moved["status"] == "scored"
     settle(client)
-    assert started == [(["draft"], [a])]
+    assert started == [(["draft", "cover"], [a])]
     assert _moves(client, a) == ["skipped"]
 
 

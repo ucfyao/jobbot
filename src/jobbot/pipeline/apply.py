@@ -15,7 +15,8 @@ It changes status when a step is done for good:
 - "Skip this job" at the form, or a closed posting: skipped.
 Anything else leaves it ready: a dry run, Don't send, an error (tried again on the next run), or a form
 jobbot could not fill (a captcha, a sign-in wall, a question only the person can answer, no way to fill
-that site), which waits until the person asks for it again. When the daily `apply` quota or the
+that site), which waits until the person asks for it again. With `need_letter`, one whose cover letter
+could not be written is left ready too, rather than sent without it. When the daily `apply` quota or the
 subscription limit is reached, the run stops.
 """
 
@@ -159,6 +160,7 @@ async def apply(
     dry_run: bool = True,
     limit: int | None = 20,
     only: Collection[int] | None = None,
+    need_letter: bool = False,
 ) -> ApplyReport:
     """`fill` on its own, outside runner.run: it ends its own stage, also when something raises."""
     try:
@@ -171,6 +173,7 @@ async def apply(
             dry_run=dry_run,
             limit=limit,
             only=only,
+            need_letter=need_letter,
         )
     except Exception as error:
         progress.stage_end("apply", "failed", errors=[f"{type(error).__name__}: {error}"], failed=True)
@@ -199,6 +202,7 @@ async def fill(
     dry_run: bool,
     limit: int | None,
     only: Collection[int] | None,
+    need_letter: bool = False,
     hold: Hold = _never_held,
 ) -> ApplyReport:
     """Every ready application (or those of `only`) through its applier.
@@ -207,8 +211,14 @@ async def fill(
     waits in between, as nobody could tell afterwards whether the application went. Each returns whether a
     stop is wanted; the run then ends with CancelledError, as a stop at any other point does."""
     report = ApplyReport()
-    apps = repo.pending(conn, repo.Stage.APPLY, limit, only=only)
+    apps = repo.pending(conn, repo.Stage.APPLY, limit, only=only, with_letter=need_letter)
     progress.expect("apply", len(apps))
+    if need_letter:
+        waiting = repo.pending(conn, repo.Stage.APPLY, None, only=only)
+        if missing := sum(app.cover_path is None for app in waiting):
+            text = f"{missing} kept ready: no cover letter could be written yet"
+            report.lines.append(text)
+            progress.item("apply", "info", text)
     for listed in apps:
         # The list was read before the first form, and a form takes minutes: the person may have skipped
         # this one since, or changed its letter.

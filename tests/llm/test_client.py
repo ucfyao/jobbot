@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from jobbot.db import repo
 from jobbot.llm.cache import Cache
 from jobbot.llm.claude_cli import ClaudeCLI
-from jobbot.llm.client import LLM, build_providers
+from jobbot.llm.client import LLM, build_providers, model_for
 from jobbot.llm.codex_cli import CodexCLI
 from jobbot.llm.provider import AgentResult, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
@@ -52,6 +52,24 @@ async def test_routes_stage_to_provider_and_model(conn: sqlite3.Connection, tmp_
     assert claude.calls[0].model == "sonnet"
     assert codex.calls[0].model == "gpt-x"
     assert calls_today(llm, "score") == 1 and calls_today(llm, "draft") == 1
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "used"),
+    [
+        ("claude", "sonnet", "sonnet"),
+        ("codex", "sonnet", None),  # kept from before the provider was changed
+        ("codex", "claude-opus-5-6", None),
+        ("codex", "gpt-x", "gpt-x"),
+        ("claude", "gpt-x", None),
+        ("claude", "my-own-alias", "my-own-alias"),
+        ("codex", None, None),
+    ],
+)
+def test_a_model_of_the_other_program_is_not_passed_on(
+    provider: str, model: str | None, used: str | None
+) -> None:
+    assert model_for(provider, model) == used
 
 
 async def test_unconfigured_stage_uses_default(conn: sqlite3.Connection, tmp_path: Path) -> None:

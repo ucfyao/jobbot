@@ -270,11 +270,17 @@ def draft(
             settings.data.output,
             limit=limit or settings.gate.max_drafts_per_run,
             paper=settings.paper,
+            submit=settings.submit,
         )
     )
-    conn.close()
-    typer.echo(f"drafted {report.drafted}  with risk flags {report.flagged}")
+    typer.echo(
+        f"drafted {report.drafted}  with risk flags {report.flagged}"
+        + (f"  approved {report.approved}" if report.approved else "")
+    )
     _problems(report.errors, report.stopped)
+    if settings.draft.cover_on_ready and report.approved:
+        _write_covers(settings, conn)
+    conn.close()
 
 
 def _write_covers(settings: Settings, conn: sqlite3.Connection) -> None:
@@ -397,12 +403,16 @@ def apply_cmd(
 ) -> None:
     """Fill ready applications; send each only after your confirmation (never in --dry-run)."""
     from jobbot.apply.session import apply_ready
+    from jobbot.db import repo
     from jobbot.pipeline import progress
 
     settings = _settings()
     _stop_if_blocked(["apply"])
     material = _material()
     conn = connect(settings.data.db)
+    letters = settings.draft.cover_on_ready
+    if letters and repo.count_pending(conn, repo.Stage.COVER):
+        _write_covers(settings, conn)
 
     async def approve(filled: Filled) -> bool:
         return await asyncio.to_thread(_ask_send, filled)
@@ -420,6 +430,7 @@ def apply_cmd(
                 manual=manual,
                 dry_run=dry_run,
                 limit=limit,
+                need_letter=letters,
                 warn=lambda text: progress.item("apply", "warn", text),
             )
         )
@@ -438,12 +449,13 @@ def run(
     stages: Annotated[
         list[str] | None,
         typer.Argument(
-            help="Stages: discover enrich score draft cover track, or all. Default: all but cover."
+            help="Stages: discover enrich score draft cover track, or all. Default: all, with the letters "
+            "draft.cover_on_ready asks for."
         ),
     ] = None,
 ) -> None:
     """Run pipeline stages in order, then write the brief and send it where settings.notify says."""
-    from jobbot.pipeline.runner import UnknownStage, brief_after, build_stages, resolve
+    from jobbot.pipeline.runner import UnknownStage, brief_after, build_stages, complete, resolve
     from jobbot.pipeline.runner import run as run_stages
 
     try:
@@ -452,6 +464,7 @@ def run(
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(1) from error
     settings = _settings()
+    names = complete(names, settings)
     found = _blocked(names)
     if found:
         # Stop before any stage rather than half way; the brief says why (a scheduled run has no terminal).

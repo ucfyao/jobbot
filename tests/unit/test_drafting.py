@@ -33,10 +33,11 @@ from jobbot.pipeline.draft import (
     parse_judgement,
     redraft,
     tailor_prompt,
+    tailor_resume,
 )
 from jobbot.pipeline.score import baseline, master_for, parse_assessment, score
 from jobbot.render.pdf import build_resume_html, parse_entries, parse_resume
-from jobbot.settings import DraftSettings, GateSettings, SearchQuery, Settings
+from jobbot.settings import DraftSettings, GateSettings, SearchQuery, Settings, SubmitSettings
 from tests.fakes import FakeProvider
 
 PROFILE = CandidateProfile.model_validate(
@@ -338,6 +339,61 @@ async def test_draft_retries_with_the_problems_then_passes_the_judge(
     assert text.startswith("Alex Example\nBackend Engineer\nSydney, NSW\nalex@example.com\n\nSUMMARY")
     assert json.loads((folder / "tailor.json").read_text())["status"] == "approved"
     assert "Engineer at Acme Pty Ltd" in Path(str(app.cv_path)).read_text()  # the HTML handed to the printer
+
+
+@pytest.mark.parametrize(
+    ("cfg", "judged", "status"),
+    [
+        (DraftSettings(skip_review=True), "none", Status.READY),
+        (DraftSettings(), "none", Status.DRAFTED),
+        (DraftSettings(skip_review=True), "Minor stretch.", Status.DRAFTED),  # something to check
+    ],
+)
+async def test_a_good_new_cv_is_approved_only_when_asked_to(
+    conn: sqlite3.Connection, tmp_path: Path, cfg: DraftSettings, judged: str, status: Status
+) -> None:
+    app_id = scored(conn)  # 85
+    llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), f"VERDICT: PASS\nISSUES: {judged}"])
+    submit = SubmitSettings(auto_min_score=85)
+    report = await draft(conn, llm, MATERIAL, cfg, tmp_path / "out", render=pdf_stub, submit=submit)
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.status == status
+    assert report.approved == (status == Status.READY)
+
+
+async def test_a_cv_the_person_took_back_is_not_approved_again(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    app_id = scored(conn)
+    llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), "VERDICT: PASS\nISSUES: none"])
+    cfg, submit = DraftSettings(skip_review=True), SubmitSettings()
+    await draft(conn, llm, MATERIAL, cfg, tmp_path / "out", render=pdf_stub, submit=submit)
+    repo.decide(conn, app_id, "draft")
+    await draft(conn, llm, MATERIAL, cfg, tmp_path / "out", render=pdf_stub, submit=submit)
+    app = repo.get_application(conn, app_id)
+    assert app is not None and app.status == Status.DRAFTED
+
+
+async def test_the_standing_instructions_and_the_skills_rule_reach_the_model(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    material = Material(PROFILE, MATERIAL.masters, cv_template="Keep the tutoring project.")
+    app = repo.get_application(conn, scored(conn))
+    assert app is not None
+    posting = repo.get_job(conn, app.job_id)
+    assert posting is not None
+    for add_skills in (False, True):
+        llm, claude = make_llm(
+            conn, tmp_path / str(add_skills), [resume().model_dump(), "VERDICT: PASS\nISSUES: none"]
+        )
+        cfg = DraftSettings(add_skills=add_skills)
+        await tailor_resume(llm, material, "fullstack", posting, cfg, "Shorter")
+        writer, judge = claude.calls
+        assert "FOR EVERY CV" in writer.prompt and "Keep the tutoring project." in writer.prompt
+        assert "Shorter" in writer.prompt
+        assert ("Add NO other skill" in writer.system) is not add_skills
+        assert ("You MAY add tools" in writer.system) is add_skills
+        assert ("FAIL it, however close" in judge.prompt) is not add_skills
 
 
 async def test_the_judges_notes_are_flagged_even_when_it_passes(

@@ -3,8 +3,10 @@
 The base is the master CV scoring chose. Each attempt is a fresh call; the problems of earlier attempts
 are added to the prompt. The model returns JSON, the code assembles the text (the header from the
 profile), the validator checks it, then a second call (the judge) looks for fabrication. The last
-attempt is kept even when it did not pass, with its problems in `risk_flags`, for review. Skills added
-for the job (learnable stretches the prompt allows) and the judge's notes go to `risk_flags` too.
+attempt is kept even when it did not pass, with its problems in `risk_flags`, for review. Skills the
+master does not name (asked for with `add_skills`) and the judge's notes go to `risk_flags` too. With
+`skip_review`, a CV just written that needs no second look is approved at once; the ones that already
+waited, or that the person took back, stay theirs to decide.
 """
 
 from __future__ import annotations
@@ -28,8 +30,9 @@ from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
 from jobbot.pipeline import progress
+from jobbot.pipeline.approve import approve_one, second_look
 from jobbot.render.pdf import build_resume_html, parse_resume, render_pdf
-from jobbot.settings import DraftSettings
+from jobbot.settings import DraftSettings, SubmitSettings
 
 log = logging.getLogger(__name__)
 
@@ -80,13 +83,33 @@ def judge_notes(issues: str) -> list[str]:
 class DraftReport:
     drafted: int = 0
     flagged: int = 0
+    approved: int = 0  # of them, without the person (`skip_review`)
     errors: list[str] = field(default_factory=list)
     stopped: str = ""
 
 
-def tailor_prompt(avoid: list[str]) -> str:
+# What the prompts say about skills the master does not name, by `draft.add_skills`.
+STRETCH = {
+    True: "You MAY add tools the job asks for that the candidate could pick up quickly given this stack "
+    "(Kubernetes if Docker, Terraform if AWS, Redis if PostgreSQL), so the CV hits the job's keywords. Put "
+    "them in SKILLS only; never claim past work with them. No languages or frameworks from an unrelated "
+    "domain.",
+    False: "Add NO other skill, however close it is or however much the job asks for it. The same skill in "
+    "the job's wording is fine.",
+}
+JUDGE_SKILLS = {
+    True: "- Adding a closely related tool, or any LEARNABLE skill given their existing stack, is a MINOR "
+    "STRETCH, not fabrication.",
+    False: "- Adding a skill the original does not name is NOT a minor stretch: FAIL it, however close or "
+    "learnable it is. The same skill in other words is fine.",
+}
+
+
+def tailor_prompt(avoid: list[str], *, add_skills: bool = False) -> str:
     notes = "\n## AVOID THESE ISSUES (from previous attempt):\n" + "\n".join(f"- {n}" for n in avoid[-5:])
-    return prompts.load("tailor").render(banned=", ".join(BANNED_WORDS), avoid=notes if avoid else "")
+    return prompts.load("tailor").render(
+        banned=", ".join(BANNED_WORDS), avoid=notes if avoid else "", stretch=STRETCH[add_skills]
+    )
 
 
 def job_text(job: Job) -> dict[str, str]:
@@ -107,7 +130,9 @@ def parse_judgement(reply: str) -> Judgement:
     return Judgement(passed=bool(re.search(r"VERDICT:\s*PASS", upper)), issues=issues)
 
 
-async def judge(llm: LLM, material: Material, original: str, tailored: str, title: str) -> Judgement:
+async def judge(
+    llm: LLM, material: Material, original: str, tailored: str, title: str, *, add_skills: bool = False
+) -> Judgement:
     me = material.profile
     contact = [
         me.full_name,
@@ -123,6 +148,7 @@ async def judge(llm: LLM, material: Material, original: str, tailored: str, titl
         title=title,
         original=original,
         tailored=tailored,
+        skills=JUDGE_SKILLS[add_skills],
     )
     return parse_judgement(await llm.complete_text(JUDGE_STAGE, prompt))
 
@@ -132,18 +158,26 @@ async def tailor_resume(
 ) -> Tailored:
     """Tailor `master` to `job`. `requests` is what the person asked of this version, if anything."""
     resume = material.masters[master]
+    standing = (
+        "\nTHE CANDIDATE'S INSTRUCTIONS FOR EVERY CV (follow them within the rules above):\n"
+        f"{material.cv_template}\n"
+        if material.cv_template
+        else ""
+    )
     asked = (
         f"\nTHE CANDIDATE ASKS THIS OF THIS VERSION (follow it within the rules above):\n{requests.strip()}\n"
         if requests.strip()
         else ""
     )
-    user = prompts.load("tailor_input").render(resume=resume, requests=asked, **job_text(job))
+    user = prompts.load("tailor_input").render(resume=resume, requests=standing + asked, **job_text(job))
     avoid: list[str] = []
     result = Tailored(text="", status="exhausted_retries", attempts=0)
     for attempt in range(cfg.max_retries + 1):
         result.attempts = attempt + 1
         try:
-            data = await llm.complete(STAGE, user, TailoredResume, system=tailor_prompt(avoid))
+            data = await llm.complete(
+                STAGE, user, TailoredResume, system=tailor_prompt(avoid, add_skills=cfg.add_skills)
+            )
         except ProviderError as error:
             if isinstance(error, UsageLimitError):
                 raise
@@ -162,7 +196,7 @@ async def tailor_resume(
         if cfg.validation_mode == "lenient":
             result.status = "approved"
             return result
-        verdict = await judge(llm, material, resume, result.text, job.title)
+        verdict = await judge(llm, material, resume, result.text, job.title, add_skills=cfg.add_skills)
         result.judge = verdict.issues
         if verdict.passed:
             result.status = "approved"
@@ -186,9 +220,10 @@ async def draft(
     limit: int | None = 15,
     only: Collection[int] | None = None,
     paper: str = "A4",
+    submit: SubmitSettings | None = None,
 ) -> DraftReport:
     """Tailor a CV for each scored job, write cv.txt / cv.pdf / tailor.json under output/<job id>/,
-    and move the application to drafted."""
+    and move the application to drafted. `submit` holds the score `cfg.skip_review` approves from."""
     to_pdf = render or render_pdf
     report = DraftReport()
     apps = repo.pending(conn, repo.Stage.DRAFT, limit, only=only)
@@ -233,6 +268,13 @@ async def draft(
             progress.item("draft", "warn", f"{master}: {flags} to check", application_id=app.id, label=label)
         else:
             progress.item("draft", "ok", f"{master}: {tailored.status}", application_id=app.id, label=label)
+        if cfg.skip_review and submit is not None:
+            score = evaluation.score if evaluation else None
+            if second_look(score, tailored.risk_flags, submit.auto_min_score) is None and approve_one(
+                conn, app.id, score
+            ):
+                report.approved += 1
+                progress.item("draft", "info", "approved without you", application_id=app.id, label=label)
     return report
 
 

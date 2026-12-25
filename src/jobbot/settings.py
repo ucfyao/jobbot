@@ -167,7 +167,19 @@ class DraftSettings(ConfigModel):
     max_retries: int = about(
         "How often a CV that fails the check is written again, from 0 to 5.", 3, ge=0, le=5
     )
-    cover_on_ready: bool = about("Write the cover letter as soon as you approve a CV.", True)
+    skip_review: bool = about(
+        "Approve a new CV without waiting for you, when its job scores submit.auto_min_score and up and it "
+        "has nothing to check. CVs already waiting for you stay with you.",
+        False,
+    )
+    add_skills: bool = about(
+        "Let a new CV list tools the job asks for that you have not named but could pick up quickly. Each "
+        "one is marked for you to check, so that CV always waits for you.",
+        False,
+    )
+    cover_on_ready: bool = about(
+        "Write a cover letter once a CV is approved, by you or by skip_review. Off: you start each one.", True
+    )
     paper: Paper = about(
         "The paper size: A4, Letter, or auto for Letter in the United States and Canada and A4 elsewhere.",
         "auto",
@@ -208,7 +220,9 @@ class StageSettings(ConfigModel):
         "claude or codex, for this step only. Left out: providers.default.", None
     )
     model: str | None = about(
-        "The model of this step, such as sonnet. Left out: the program's own default.", None
+        "The model of this step, such as sonnet. Left out, or a model of the other program: the program's "
+        "own default.",
+        None,
     )
     calls_a_day: NonNegativeInt | None = about(
         "How many times a day this step may call the model; 0 turns it off.", None
@@ -232,8 +246,8 @@ class SubmitSettings(ConfigModel):
         False,
     )
     auto_min_score: int = about(
-        "The score from which a job needs no second look from you: Approve CV approves its CV and, with "
-        "auto_submit on, Apply sends it. One with something to check always waits for you.",
+        "The score from which a job needs no second look from you: with draft.skip_review on its CV is "
+        "approved, and with auto_submit on it is sent. One with something to check always waits for you.",
         85,
         ge=0,
         le=100,

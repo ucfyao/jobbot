@@ -3,7 +3,7 @@
 - profile.yaml: contact details, work rights and what else forms ask
 - masters/*.md: one or more master CVs; scoring picks one per job as the base for tailoring
 - preferences.md: free text on what jobs are wanted, given to scoring
-- cover_template.md: optional instructions for cover letters
+- cv_template.md, cover_template.md: optional instructions for tailored CVs and for cover letters
 
 jobbot never decides which is right: when a master does not hold the name in the profile,
 `master_warnings` says so, for the user to fix.
@@ -25,11 +25,13 @@ class Material:
         masters: dict[str, str],
         preferences: str = "",
         cover_template: str = "",
+        cv_template: str = "",
     ) -> None:
         self.profile = profile
         self.masters = masters
         self.preferences = preferences
         self.cover_template = cover_template
+        self.cv_template = cv_template
 
 
 def _read(path: Path) -> str:
@@ -53,7 +55,13 @@ def load_material(config_dir: Path | None = None) -> Material:
     masters = load_masters(folder / "masters")
     if not masters:
         raise ConfigError(f"no master CV in {folder / 'masters'}: add at least one <name>.md")
-    return Material(profile, masters, _read(folder / "preferences.md"), _read(folder / "cover_template.md"))
+    return Material(
+        profile,
+        masters,
+        _read(folder / "preferences.md"),
+        _read(folder / "cover_template.md"),
+        _read(folder / "cv_template.md"),
+    )
 
 
 def master_warnings(material: Material) -> list[str]:

@@ -6,6 +6,7 @@ answers, records each real call in the ledger, and turns a usage-limit error int
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from pathlib import Path
 from typing import TypeVar, cast
@@ -20,6 +21,17 @@ from jobbot.llm.quota import QuotaGuard
 from jobbot.settings import Settings, StageName
 
 T = TypeVar("T", bound=BaseModel)
+
+# Names only one program knows. A model kept from before the provider was changed is not passed on to the
+# other one, which would refuse every call; a name in neither list is passed on as it is.
+_CLAUDE_MODEL = re.compile(r"claude|^(sonnet|opus|haiku|fable)\b", re.IGNORECASE)
+_CODEX_MODEL = re.compile(r"^(gpt|codex|o\d)", re.IGNORECASE)
+
+
+def model_for(provider: str, model: str | None) -> str | None:
+    """`model` as this provider can take it: None, its own default, for a model of the other one."""
+    others = _CLAUDE_MODEL if provider == "codex" else _CODEX_MODEL
+    return None if model is None or others.search(model) else model
 
 
 def build_providers(settings: Settings) -> dict[str, Provider]:
@@ -49,7 +61,7 @@ class LLM:
         cfg = self.settings.providers
         stage_cfg = self.settings.stages.get(cast(StageName, stage))
         name = (stage_cfg.provider if stage_cfg else None) or cfg.default
-        return self.providers[name], stage_cfg.model if stage_cfg else None
+        return self.providers[name], model_for(name, stage_cfg.model if stage_cfg else None)
 
     def _key(self, kind: str, provider: Provider, model: str | None, system: str, prompt: str) -> str:
         return Cache.key(kind, provider.name, model or "", system, prompt)
