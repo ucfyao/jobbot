@@ -85,6 +85,7 @@ interface FieldProps {
   autoComplete?: string
   list?: string
   invalid?: boolean
+  required?: boolean // and still empty: it says so, and looks like a box to fill in
   quiet?: boolean
   long?: boolean // it wraps and grows, so all of it shows, but takes no line breaks
   onChange: (value: string) => void
@@ -94,11 +95,12 @@ interface FieldProps {
 }
 
 /** A line of text; what is done with it is up to the form it is in. */
-export function Field({ label, invalid, quiet = true, long, type = 'text', onChange, onEnter, onEscape, ...input }: FieldProps) {
+export function Field({ label, invalid, required, quiet = true, long, type = 'text', onChange, onEnter, onEscape, ...input }: FieldProps) {
   const shared = {
     ...input,
     'aria-label': label,
     'aria-invalid': invalid || undefined,
+    'aria-required': required || undefined,
     'data-escape': 'own',
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(e.target.value),
     onKeyDown: (e: React.KeyboardEvent) => {
@@ -111,8 +113,26 @@ export function Field({ label, invalid, quiet = true, long, type = 'text', onCha
       }
     },
   }
-  const look = cn(quiet && QUIET, 'text-ellipsis')
-  return long ? <Textarea {...shared} rows={1} className={cn(look, 'min-h-8 resize-none py-1 leading-5.5')} /> : <Input {...shared} type={type} className={look} />
+  const look = cn(quiet && !required && QUIET, 'text-ellipsis', required && 'pr-20')
+  return (
+    <Needed on={required}>
+      {long ? <Textarea {...shared} rows={1} className={cn(look, 'min-h-8 resize-none py-1 leading-5.5')} /> : <Input {...shared} type={type} className={look} />}
+    </Needed>
+  )
+}
+
+/** Says "Required" inside a control that is still empty. */
+export function Needed({ on = false, className, children }: { on?: boolean; className?: string; children: React.ReactNode }) {
+  return (
+    <div className="relative">
+      {children}
+      {on && (
+        <span aria-hidden className={cn('pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-xs font-medium text-amber-700 dark:text-amber-400', className)}>
+          Required
+        </span>
+      )}
+    </div>
+  )
 }
 
 /** What a field holds once it is saved: one line, without the spaces around it. */

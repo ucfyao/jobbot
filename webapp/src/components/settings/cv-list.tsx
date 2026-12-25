@@ -4,13 +4,13 @@ import { toast } from 'sonner'
 import { deleteMaster, getConfigFile, importCv, masterUrl, saveConfigFile } from '@/api/client'
 import type { CvImported, SearchQuery } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Help, Section } from './form-kit'
 import { IconAction } from './icon-action'
 import { MarkdownFile } from './markdown-file'
+import { notPdf, PasteCv } from './read-cv'
 
 const titleOf = (file: string) => file.slice('masters/'.length, -'.md'.length)
 
@@ -25,7 +25,7 @@ interface Props {
 export function YourCv({ files, queries, onSaved, onContact }: Props) {
   const [reading, setReading] = useState<string | null>(null) // the file being replaced, or 'new'
   const [error, setError] = useState('')
-  const [pasted, setPasted] = useState<string | null>(null) // null: the box is closed
+  const [pasting, setPasting] = useState(false)
   const [open, setOpen] = useState<string | null>(null) // the one whose text shows
   const [editing, setEditing] = useState(false) // the open one
   const [version, setVersion] = useState(0) // a new one reads the open CV again
@@ -59,10 +59,8 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
     const file = input.files?.[0]
     input.value = '' // so that the same file can be picked again
     if (!file) return
-    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-      setError('Only a PDF can be uploaded. Save it as a PDF, or paste its text.')
-      return
-    }
+    const wrong = notPdf(file)
+    if (wrong) return setError(wrong)
     const old = replacing.current
     if (old && !(await confirmed({ title: `Replace ${titleOf(old)}?`, text: `Its text, with every edit you made, gives way to what ${file.name} says.`, action: 'Replace CV' }))) return
     void read(file, old)
@@ -76,7 +74,7 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
       const file = replace ?? `masters/${found.name}.md`
       const before = replace ? (await getConfigFile(replace)).text : null
       const saved = await saveConfigFile(file, found.markdown)
-      setPasted(null)
+      setPasting(false)
       const undo = before !== null ? () => saveConfigFile(file, before) : files.length > 0 ? () => deleteMaster(file) : null // the only CV cannot be deleted
       toast.success(before !== null ? `Replaced ${titleOf(file)}` : `Added ${titleOf(file)}`, {
         duration: 10000,
@@ -155,36 +153,25 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
       )}
 
       <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => void picked(e.currentTarget)} />
+      {files.length === 0 && <p className="max-w-prose text-sm">Start here: jobbot also fills in your name, email, phone, location and links below from it, for you to check. Work rights and sponsorship are left to you.</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button variant={files.length > 0 ? 'outline' : 'default'} disabled={busy} onClick={() => pick(null)}>
           {reading === 'new' ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}
           {files.length > 0 ? 'Upload another' : 'Upload a CV (PDF)'}
         </Button>
-        {pasted === null && (
-          <Button variant="ghost" disabled={busy} onClick={() => setPasted('')}>
+        {!pasting && (
+          <Button variant="ghost" disabled={busy} onClick={() => setPasting(true)}>
             Paste the text
           </Button>
         )}
-        <Help of="uploading a CV" text="Your CV is sent to the model you use with jobbot, in one call. It is kept as text you can edit." />
+        <Help of="uploading a CV" text="Your CV is sent to the model you use with jobbot, in one call. It is kept as text you can edit, and the contact details it gives are filled in below for you to check." />
         {busy && (
           <span role="status" className="text-sm text-muted-foreground">
             Reading your CV…
           </span>
         )}
       </div>
-      {pasted !== null && (
-        <div className="mt-2 space-y-2">
-          <Textarea autoFocus aria-label="The text of your CV" placeholder="Paste the text of your CV" className="max-h-80" value={pasted} disabled={busy} onChange={(e) => setPasted(e.target.value)} />
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPasted(null)}>
-              Cancel
-            </Button>
-            <Button size="sm" disabled={busy || !pasted.trim()} onClick={() => void read(pasted, null)}>
-              Read it
-            </Button>
-          </div>
-        </div>
-      )}
+      {pasting && <PasteCv busy={busy} onRead={(text) => void read(text, null)} onCancel={() => setPasting(false)} />}
       {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {error}

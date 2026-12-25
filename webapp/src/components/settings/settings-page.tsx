@@ -25,10 +25,10 @@ interface Props {
   at: { id: string } | null // the field or block to go to
   runOpen: boolean // the Run dialog changes the same files: they are read again when it closes
   onSaved: () => void // a saved file may finish a setup step
-  onRun: (item: MissingItem) => void
+  guide: React.ReactNode // the next step of the setup
 }
 
-export function SettingsPage({ busy, view, onGo, missing, at, runOpen, onSaved, onRun }: Props) {
+export function SettingsPage({ busy, view, onGo, missing, at, runOpen, onSaved, guide }: Props) {
   const config = useConfig(!runOpen, onSaved)
   const tab = view.settings
   // A file that does not load says so in its own block.
@@ -76,7 +76,7 @@ export function SettingsPage({ busy, view, onGo, missing, at, runOpen, onSaved, 
         {tab === 'integrations' ? (
           <IntegrationsSettings busy={busy} />
         ) : config.view ? (
-          <AboutYou config={config} view={config.view} missing={missing} at={at} onRun={onRun} />
+          <AboutYou config={config} view={config.view} missing={missing} at={at} guide={guide} />
         ) : (
           <div className="space-y-4">
             <Skeleton className="h-40" />
