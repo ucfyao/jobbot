@@ -210,7 +210,7 @@ class Personal(BaseModel):
     first_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
     last_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
     email: str = ""
-    phone_country_code: str = ""  # "+61", "+1", "+44"
+    phone_country_code: str = ""  # "+44", "+1", "+81"
     phone: str = ""  # the number without the country code
     location: str = ""  # where the person lives, free text
     linkedin_url: str = ""

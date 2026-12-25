@@ -96,7 +96,7 @@ class SearchSettings(BaseModel):
 
     def location_filter(self) -> LocationFilters:
         """The filter in effect. With no accept patterns set, every part of the places searched is accepted
-        ("Sydney", "New South Wales", "Australia"), so a place is written only once."""
+        ("Leeds", "England", "United Kingdom"), so a place is written only once."""
         if self.location.accept_patterns:
             return self.location
         parts = [part for query in self.active for part in self.place(query).parts()]
