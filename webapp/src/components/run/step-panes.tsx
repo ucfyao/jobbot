@@ -177,10 +177,19 @@ export function ApplyPane({ config, settings, choice, onChoice, setup, onSetup }
   )
 }
 
-export function TrackPane({ config, settings: { track }, setup, onSetup }: Props & SetupProps) {
+interface TrackProps extends Props, SetupProps {
+  onCheck?: () => void // left out while a run cannot start
+}
+
+export function TrackPane({ config, settings: { track }, setup, onSetup, onCheck }: TrackProps) {
   return (
     <div>
       <Elsewhere title="Gmail" item={setup.find((i) => i.id === 'gmail')} done="Connected: replies are read" todo="Connect" onSetup={onSetup} />
+      <Row title="Check for replies">
+        <Button variant="outline" className="w-full" disabled={!onCheck} onClick={onCheck}>
+          Check now
+        </Button>
+      </Row>
       <NumberRow config={config} path="track.follow_up_days" value={track.follow_up_days} title="Remind me to follow up after" options={[7, 10, 14, 21]} min={1} max={180} text={days} />
       <NumberRow config={config} path="track.ghost_days" value={track.ghost_days} title="Mark as no reply after" options={[14, 21, 30, 45]} min={1} max={365} text={days} />
     </div>
