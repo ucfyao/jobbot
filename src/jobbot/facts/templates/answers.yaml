@@ -1,0 +1,44 @@
+# Fixed answers to application form questions.
+#
+# How it works
+#   - Before applying, every form question is checked against these rules, top to bottom.
+#     The first rule with a keyword found in the question (case-insensitive) gives the answer.
+#   - A fixed answer wins over everything else: the profile rules and the model.
+#   - Questions no rule answers: contact details, work rights and notice period come from
+#     profile.yaml; salary, gender, ethnicity, disability, clearance and the like are asked
+#     of you, one by one. Leaving this file empty is safe.
+#
+# Fields of a rule
+#   match:     keywords; any one of them found in the question picks this rule
+#   answer:    your answer. For a multiple-choice question it must match one option
+#              ("Yes", "No", "Prefer not to say"...). Empty: the rule is off
+#   sensitive: true for answers the model must never guess (visa, salary, demographics);
+#              they are taken from here only
+#
+# Work rights and visa sponsorship are not here on purpose: they come from profile.yaml
+# (work_authorization), so the two can never disagree.
+#
+# Edit these in the dashboard or here. Add your own rules at the end, in the same shape.
+
+# Password for candidate accounts created on ATS sites that need one (Workday, iCIMS).
+# Leave it empty and those forms are handed to you.
+account_password: ""
+
+answers:
+  # Expected salary. Write it as forms in your market expect, with the currency, e.g. "<amount> <currency>".
+  - match: ["salary expectation", "expected salary", "desired salary"]
+    answer: ""
+    sensitive: true
+  # Notice period / earliest start, e.g. "2 weeks", "Immediately".
+  - match: ["notice period", "when can you start", "earliest start"]
+    answer: ""
+  # Total years of professional experience, as a number, e.g. "5".
+  - match: ["years of experience"]
+    answer: ""
+  # Where you heard about the job, e.g. "LinkedIn".
+  - match: ["how did you hear", "where did you hear"]
+    answer: ""
+  # Demographic questions. "Prefer not to say" is a common answer, but it is your choice.
+  - match: ["gender", "ethnicity", "disability", "veteran", "indigenous"]
+    answer: ""
+    sensitive: true

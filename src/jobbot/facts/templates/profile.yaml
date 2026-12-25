@@ -1,0 +1,36 @@
+# Who you are. Every CV, cover letter and application form is written from this file and your master
+# CVs, and from nothing else: fill in only what is true. Settings → Profile on the dashboard edits it.
+#
+# `jobbot config check` lists what is still missing, and which step needs it.
+
+personal:
+  full_name: ""       # as it should head your CV
+  email: ""
+  phone: ""           # with your country code, e.g. "+44 7700 900123"
+  location: ""        # where you live, e.g. "Manchester, UK"
+  linkedin_url: ""
+  github_url: ""
+  website_url: ""
+
+# Facts a posting's requirements may hinge on. Scoring reads them; forms are answered from them.
+work_authorization:
+  status: ""              # e.g. "Citizen", or a visa's name, subclass and expiry date
+  sponsorship_needed: ""  # "yes" or "no": forms ask whether you need visa sponsorship
+availability:
+  notice_period: ""       # e.g. "2 weeks", "Immediately"
+
+education_level: ""       # your highest degree, e.g. "Bachelor of Nursing"
+
+# The skills you really have, in groups you name yourself. A tailored CV lists only these (and flags a
+# tool a job asks for that you could pick up quickly). For example:
+#   skills_boundary:
+#     clinical: [Wound care, Triage]
+#     software: [Excel, SAP]
+skills_boundary: {}
+
+# What every tailored CV must keep as it is. jobbot warns when a master CV lacks one.
+resume_facts:
+  preserved_companies: []   # employers every CV keeps in its experience
+  preserved_projects: []    # projects every CV keeps
+  preserved_school: ""      # the school every CV keeps
+  real_metrics: []          # numbers that may never change, e.g. "4,000 customers"

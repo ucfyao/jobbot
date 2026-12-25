@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import shutil
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -30,8 +29,15 @@ if TYPE_CHECKING:
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="Personal job-search automation.")
 
-CONFIG_FILES = ("settings", "profile", "answers", "employers", "sites")
-TEXT_FILES = ("preferences", "cover_template")
+# What `jobbot init` writes, from src/jobbot/facts/templates: every file empty for the person to fill in.
+TEMPLATES = (
+    "settings.yaml",
+    "profile.yaml",
+    "answers.yaml",
+    "employers.yaml",
+    "sites.yaml",
+    "preferences.md",
+)
 
 
 def _settings() -> Settings:
@@ -46,32 +52,27 @@ def _settings() -> Settings:
 def init(
     config_dir: Annotated[Path | None, typer.Option(help="Where to write config files.")] = None,
 ) -> None:
-    """Create config files from the examples (existing files are kept) and the database."""
+    """Create the config files, empty for you to fill in (existing files are kept), and the database."""
+    from importlib import resources
+
     folder = config_dir or paths.config_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    for name in CONFIG_FILES:
-        target = folder / f"{name}.yaml"
-        example = folder / f"{name}.example.yaml"
+    templates = resources.files("jobbot.facts").joinpath("templates")
+    for name in TEMPLATES:
+        target = folder / name
         if target.exists():
             typer.echo(f"kept    {target}")
-        elif example.exists():
-            shutil.copyfile(example, target)
-            typer.echo(f"created {target}")
-        else:
-            typer.secho(f"missing example {example}", fg=typer.colors.YELLOW)
-    for name in TEXT_FILES:
-        target, example = folder / f"{name}.md", folder / f"{name}.example.md"
-        if not target.exists() and example.exists():
-            shutil.copyfile(example, target)
-            typer.echo(f"created {target}")
-    masters = folder / "masters"
-    if not masters.exists() and (folder / "masters.example").is_dir():
-        shutil.copytree(folder / "masters.example", masters)
-        typer.echo(f"created {masters}/ (replace the example with your own master CVs)")
+            continue
+        target.write_text(templates.joinpath(name).read_text(encoding="utf-8"), encoding="utf-8")
+        typer.echo(f"created {target}")
     settings = load_settings(folder)
     settings.data.ensure()
     connect(settings.data.db).close()
     typer.echo(f"database {settings.data.db}")
+    typer.echo(
+        "\nNext: fill in your details. Start the dashboard (`jobbot serve`) and follow its setup list,"
+        "\nor edit the files above. `jobbot config check` lists what is still missing."
+    )
 
 
 @app.command()

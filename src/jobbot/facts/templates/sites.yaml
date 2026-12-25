@@ -1,0 +1,10 @@
+# Sites jobbot must not automate, or must hand to you.
+
+blocked:            # never scraped or applied to
+  domains: []
+manual_only:        # found and scored, but applied to by hand (unsolvable captchas, etc.)
+  domains: []
+blocked_sso:        # third-party sign-in the agent must never use
+  - accounts.google.com
+  - login.microsoftonline.com
+  - www.linkedin.com/oauth

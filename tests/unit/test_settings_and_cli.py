@@ -42,20 +42,39 @@ def test_missing_settings_explains_init(tmp_path: Path) -> None:
         load_settings(tmp_path)
 
 
-def test_init_creates_config_and_database(config_dir: Path) -> None:
+def test_init_writes_empty_files_for_the_person_to_fill(empty_config_dir: Path) -> None:
+    from jobbot.apply.answers import AnswerBook
+    from jobbot.server.config import ConfigDir
+
     result = runner.invoke(app, ["init"])
     assert result.exit_code == 0, result.output
-    for name in ("settings", "profile", "answers", "employers", "sites"):
-        assert (config_dir / f"{name}.yaml").exists()
-    assert (config_dir / "preferences.md").exists() and (config_dir / "masters" / "fullstack.md").exists()
-    settings = load_settings(config_dir)
+    for name in (
+        "settings.yaml",
+        "profile.yaml",
+        "answers.yaml",
+        "employers.yaml",
+        "sites.yaml",
+        "preferences.md",
+    ):
+        assert (empty_config_dir / name).is_file(), name
+    # Nothing that stands for a person: no master CV, no cover letter style, no answers, no searches.
+    assert not (empty_config_dir / "masters").exists()
+    assert not (empty_config_dir / "cover_template.md").exists()
+    profile = CandidateProfile.model_validate(yaml.safe_load((empty_config_dir / "profile.yaml").read_text()))
+    assert profile.personal.model_dump() == {key: "" for key in profile.personal.model_dump()}
+    assert not any(profile.work_authorization.values()) and not any(profile.skills_boundary.values())
+    assert AnswerBook.load(empty_config_dir / "answers.yaml").rules == []
+    settings = load_settings(empty_config_dir)
+    assert settings.search.queries == [] and settings.search.exclude_titles == []
+    assert ConfigDir(empty_config_dir).review().errors == []  # every file loads, empty as it is
     assert settings.data.db.exists()
+    assert "Next:" in result.output
 
     again = runner.invoke(app, ["init"])
     assert "kept" in again.output
 
 
-def test_status_on_empty_database(config_dir: Path) -> None:
+def test_status_on_empty_database(empty_config_dir: Path) -> None:
     runner.invoke(app, ["init"])
     result = runner.invoke(app, ["status"])
     assert result.exit_code == 0
