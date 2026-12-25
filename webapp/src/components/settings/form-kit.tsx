@@ -1,4 +1,4 @@
-import { CircleHelpIcon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { CircleHelpIcon, Loader2Icon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -43,6 +43,7 @@ interface RowProps {
   hint?: React.ReactNode // about the value as it is now; what the setting is for goes in `help`
   htmlFor?: string
   required?: boolean // and still empty
+  changed?: boolean // and not saved yet
   wide?: boolean // the control under the name, not beside it
   className?: string
   errors?: { message: string }[]
@@ -50,7 +51,7 @@ interface RowProps {
 }
 
 /** One setting: its name on the left, what it is now on the right, to be changed there. */
-export function Row({ title, help, hint, htmlFor, required, wide, className, errors = [], children }: RowProps) {
+export function Row({ title, help, hint, htmlFor, required, changed, wide, className, errors = [], children }: RowProps) {
   return (
     <div className={cn('py-1', !wide && 'grid grid-cols-[7.5rem_minmax(0,1fr)] sm:grid-cols-[9.5rem_minmax(0,1fr)] items-center gap-x-3', className)}>
       <div className={cn('flex min-w-0 items-center gap-1.5 text-sm', wide && 'mb-1.5')}>
@@ -59,6 +60,7 @@ export function Row({ title, help, hint, htmlFor, required, wide, className, err
         </label>
         <Help of={title} text={help} />
         {required && <span className="size-1.5 shrink-0 rounded-full bg-amber-500" role="img" aria-label="Still needed" />}
+        {changed && <span className="size-1.5 shrink-0 rounded-full bg-sky-500" role="img" aria-label="Changed, not saved" title="Changed, not saved" />}
       </div>
       <div className="min-w-0">{children}</div>
       {(hint || errors.length > 0) && (
@@ -74,59 +76,85 @@ export function Row({ title, help, hint, htmlFor, required, wide, className, err
 // Reads as text until it is pointed at or typed in.
 export const QUIET = 'border-transparent hover:border-input pointer-coarse:border-input/60 dark:bg-transparent dark:hover:bg-input/30'
 
-interface TextFieldProps {
+interface FieldProps {
   id: string
-  label: string // what "Discard your changes to …?" calls it
+  label: string
   value: string
   placeholder?: string
   type?: 'text' | 'email' | 'tel' | 'url' | 'password'
   autoComplete?: string
   list?: string
-  describedBy?: string
   invalid?: boolean
   quiet?: boolean
   long?: boolean // it wraps and grows, so all of it shows, but takes no line breaks
-  autoFocus?: boolean
+  onChange: (value: string) => void
+  onEnter: () => void
+  onEscape?: () => void // left out when there is nothing to take back
+  onBlur?: () => void
+}
+
+/** A line of text; what is done with it is up to the form it is in. */
+export function Field({ label, invalid, quiet = true, long, type = 'text', onChange, onEnter, onEscape, ...input }: FieldProps) {
+  const shared = {
+    ...input,
+    'aria-label': label,
+    'aria-invalid': invalid || undefined,
+    'data-escape': 'own',
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(e.target.value),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+        e.preventDefault()
+        onEnter()
+      } else if (e.key === 'Escape' && onEscape) {
+        e.stopPropagation()
+        onEscape()
+      }
+    },
+  }
+  const look = cn(quiet && QUIET, 'text-ellipsis')
+  return long ? <Textarea {...shared} rows={1} className={cn(look, 'min-h-8 resize-none py-1 leading-5.5')} /> : <Input {...shared} type={type} className={look} />
+}
+
+/** What a field holds once it is saved: one line, without the spaces around it. */
+export const oneLine = (typed: string) => typed.trim().replace(/\s*\n\s*/g, ' ')
+
+interface TextFieldProps extends Omit<FieldProps, 'onChange' | 'onEnter' | 'onEscape' | 'onBlur'> {
   onSave: (value: string) => Promise<boolean>
 }
 
-/** A text saved when it is left, or with Enter; Esc takes it back. One the server refuses stays, to be put right. */
-export function TextField({ id, label, value, describedBy, invalid, quiet = true, long, type = 'text', onSave, ...input }: TextFieldProps) {
+/** A text of a run, saved when it is left, or with Enter; Esc takes it back. One the server refuses stays, to be put right. */
+export function TextField({ value, onSave, ...field }: TextFieldProps) {
   const [typed, setTyped] = useState<string | null>(null) // null: not being changed
   const [saving, setSaving] = useState(false)
-  useUnsaved(label, typed !== null && typed.trim() !== value && !saving)
+  useUnsaved(field.label, typed !== null && typed.trim() !== value && !saving)
 
   async function leave() {
     if (typed === null || saving) return
-    const next = typed.trim().replace(/\s*\n\s*/g, ' ')
+    const next = oneLine(typed)
     if (next === value) return setTyped(null)
     setSaving(true)
     if (await onSave(next)) setTyped(null)
     setSaving(false)
   }
-  const shared = {
-    ...input,
-    id,
-    value: typed ?? value,
-    'aria-label': label,
-    'aria-invalid': invalid || undefined,
-    'aria-describedby': describedBy,
-    onBlur: () => void leave(),
-  }
-  const keys = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-      e.preventDefault()
-      void leave()
-    } else if (e.key === 'Escape' && typed !== null) {
-      e.stopPropagation()
-      setTyped(null)
-    }
-  }
-  const look = cn(quiet && QUIET, 'text-ellipsis')
-  return long ? (
-    <Textarea {...shared} rows={1} data-escape="own" className={cn(look, 'min-h-8 resize-none py-1 leading-5.5')} onKeyDown={keys} onChange={(e) => setTyped(e.target.value)} />
-  ) : (
-    <Input {...shared} type={type} data-escape="own" className={look} onKeyDown={keys} onChange={(e) => setTyped(e.target.value)} />
+  return <Field {...field} value={typed ?? value} onChange={setTyped} onEnter={() => void leave()} onEscape={typed !== null ? () => setTyped(null) : undefined} onBlur={() => void leave()} />
+}
+
+/** Under a form with changes: nothing is saved before Save. It stays in sight while its block is. */
+export function SaveBar({ changes, saving, onSave, onCancel }: { changes: number; saving: boolean; onSave: () => void; onCancel: () => void }) {
+  if (changes === 0) return null
+  return (
+    // Below the bottom edge by the page's own padding, which a sticky box would otherwise stay clear of.
+    <div className="sticky -bottom-4 z-10 lg:-bottom-6 -mx-3 mt-3 -mb-3 flex items-center gap-2 rounded-b-xl border-t bg-card px-3 py-2.5 sm:-mx-4 sm:px-4">
+      <p role="status" className="mr-auto text-sm text-muted-foreground">
+        {changes === 1 ? '1 change' : `${changes} changes`} not saved
+      </p>
+      <Button size="sm" variant="ghost" disabled={saving} onClick={onCancel}>
+        Cancel
+      </Button>
+      <Button size="sm" disabled={saving} onClick={onSave}>
+        {saving && <Loader2Icon className="animate-spin motion-reduce:animate-none" />} Save
+      </Button>
+    </div>
   )
 }
 

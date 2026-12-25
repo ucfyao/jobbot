@@ -5,11 +5,11 @@ import { deleteMaster, getConfigFile, importCv, masterUrl, saveConfigFile } from
 import type { CvImported, SearchQuery } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Help, Section } from './form-kit'
+import { IconAction } from './icon-action'
 import { MarkdownFile } from './markdown-file'
 
 const titleOf = (file: string) => file.slice('masters/'.length, -'.md'.length)
@@ -191,34 +191,5 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
         </p>
       )}
     </Section>
-  )
-}
-
-interface IconActionProps {
-  label: string // shown on hover and focus
-  of: string // which CV, for a screen reader
-  icon: React.ReactNode
-  danger?: boolean
-  href?: string // opens in a new tab
-  disabled?: boolean
-  onClick?: () => void
-}
-
-function IconAction({ label, of, icon, danger, href, disabled, onClick }: IconActionProps) {
-  return (
-    <Tooltip disableHoverableContent>
-      <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={`${label}: ${of}`} className={cn('text-muted-foreground pointer-coarse:size-11', danger && 'hover:bg-destructive/10 hover:text-destructive')} disabled={disabled} onClick={onClick} asChild={href !== undefined}>
-          {href !== undefined ? (
-            <a href={href} target="_blank" rel="noreferrer">
-              {icon}
-            </a>
-          ) : (
-            icon
-          )}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
   )
 }

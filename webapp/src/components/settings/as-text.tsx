@@ -5,9 +5,9 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { leave } from '@/lib/unsaved'
-import { cn } from '@/lib/utils'
 import type { FileEditorProps } from './file-editor'
 import { Section } from './form-kit'
+import { IconAction } from './icon-action'
 
 // The editor (CodeMirror) loads only when a file is opened. A tab opened before an update asks for a file the
 // update removed: say so, as a failed load would otherwise take the whole page down.
@@ -42,13 +42,9 @@ export function FileText(props: FileEditorProps) {
   )
 }
 
-/** The one mark for "edit this as text", wherever a form has a file behind it. */
+/** The one mark for "edit this as text", wherever a block has a file behind it. */
 export function TextToggle({ of, on = false, onClick }: { of: string; on?: boolean; onClick: () => void }) {
-  return (
-    <Button variant="ghost" size="icon-sm" aria-label={`Edit ${of} as text`} title={on ? 'Back to the form' : 'Edit as text'} aria-pressed={on} className={cn('pointer-coarse:size-11', on ? 'bg-muted' : 'text-muted-foreground')} onClick={onClick}>
-      <CodeXmlIcon />
-    </Button>
-  )
+  return <IconAction label="Edit as text" of={of} icon={<CodeXmlIcon />} on={on} onClick={onClick} />
 }
 
 interface FileSectionProps {

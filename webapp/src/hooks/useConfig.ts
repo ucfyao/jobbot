@@ -31,8 +31,8 @@ export function savedToast(file: string, after: () => void) {
 }
 
 /**
- * The config files as the forms show them, read again each time `active` turns true. Every change is saved at
- * once, alone, and shown straight away, with an Undo; one the server refuses goes back to what it was, with
+ * The config files as the forms show them, read again each time `active` turns true. What a form
+ * saves is written in one go and shown straight away, with an Undo; one the server refuses goes back to what it was, with
  * the reason under its field.
  */
 export function useConfig(active: boolean, onSaved?: () => void) {

@@ -80,9 +80,9 @@ export function MarkdownFile({ id, file, label, placeholder, example, notes, req
     )
 
   return (
-    // A click on the text edits it, as a shortcut: the pencil does the same for the keyboard and a screen reader.
+    // A click on the text edits it, as a shortcut: the button of the block does the same for the keyboard and a screen reader.
     <div
-      className={cn('cursor-text', className)}
+      className={cn('-mx-2.5 -my-1.5 cursor-text rounded-lg border border-transparent px-2.5 py-1.5 transition-colors hover:border-input pointer-coarse:border-input/60', className)}
       onClick={(e) => {
         if (!(e.target as Element).closest('a') && !window.getSelection()?.toString()) onEditing(true)
       }}

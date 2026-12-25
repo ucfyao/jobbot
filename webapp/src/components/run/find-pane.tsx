@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { Board, EmployersValues, SearchQuery, SettingsValues, Where } from '@/api/types'
 import { NumberRow, Pick, Row } from '@/components/run/run-fields'
 import { Help, Problems, Rows, TagInput, TextField } from '@/components/settings/form-kit'
+import { IconAction } from '@/components/settings/icon-action'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
@@ -202,9 +203,7 @@ function SearchFields({ query, cvs, onSave, onCancel, onDelete }: { query: Searc
           <Checkbox checked={draft.remote_ok} onCheckedChange={(on) => setDraft({ ...draft, remote_ok: on === true })} /> Remote too
         </Label>
         {onDelete && (
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Delete the search ${query.keywords}`} title="Delete" onClick={onDelete}>
-            <Trash2Icon />
-          </Button>
+          <IconAction label="Delete" of={`the search ${query.keywords}`} icon={<Trash2Icon />} danger onClick={onDelete} />
         )}
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
           Cancel

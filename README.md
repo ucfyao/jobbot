@@ -172,8 +172,9 @@ run: here 173 postings to score.
 
 jobbot tailors only from what you give it. Open **Settings → About you** and upload your CV as a PDF:
 jobbot reads it into a master CV and lists the contact details it found, for you to check and save. Then add
-your work rights and the work you want. A field is saved when you leave it, with an **Undo**; longer texts
-have a **Save** button. Those are Markdown, shown laid out: click one to edit it as it will look. The buttons beside a CV preview it as a PDF (its
+your work rights and the work you want. Nothing here is saved before you press
+**Save**, and a save has an **Undo**; in **Run…** a change is saved at once. The CVs and longer texts are
+Markdown, shown laid out: click one to edit it as it will look. The buttons beside a CV preview it as a PDF (its
 text as jobbot has it, not the tailored CV a job gets), edit its text, replace it with a PDF, or delete it.
 The `?` beside a name says what it is for; the files say the same in their comments.
 

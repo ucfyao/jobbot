@@ -69,21 +69,42 @@ export const livePreview = ViewPlugin.fromClass(
 
 // ── What the buttons do ──────────────────────────────────────────────────────
 
-const START = /^\s*(?:#{1,6} +|[-*+] +)/ // what a line may start with already
+const START = /^\s*(?:#{1,6} +|[-*+] +|\d+[.)] +)/ // what a line may start with already
+export const STYLES = { '': 'Text', '# ': 'Title', '## ': 'Heading', '### ': 'Subheading' } as const
+export type Style = keyof typeof STYLES
+export const BULLETS = '- '
+export const NUMBERS = '1. '
 
-/** Starts every selected line with `mark` ("## ", "- "), in the place of another; when all have it, takes it off. */
+const startsWith = (text: string, mark: string) => (mark === NUMBERS ? /^\s*\d+[.)] /.test(text) : mark === BULLETS ? /^\s*[-*+] /.test(text) : text.startsWith(mark))
+
+/** Starts every selected line with `mark` ("## ", "- ", "1. ", or "" for plain text), in the place of another. A list that is one already goes back to text. */
 export function startLines(view: EditorView, mark: string): boolean {
   const { doc, selection } = view.state
   const lines = []
   const { from, to } = selection.main
   for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) lines.push(doc.line(n))
   const written = lines.length > 1 ? lines.filter((line) => line.text.trim()) : lines
-  const off = written.length > 0 && written.every((line) => line.text.startsWith(mark))
-  const changes = view.state.changes(written.map((line) => ({ from: line.from, to: line.from + (START.exec(line.text)?.[0].length ?? 0), insert: off ? '' : mark })))
+  const off = (mark === BULLETS || mark === NUMBERS) && written.every((line) => startsWith(line.text, mark))
+  const start = (i: number) => (off ? '' : mark === NUMBERS ? `${i + 1}. ` : mark)
+  const changes = view.state.changes(written.map((line, i) => ({ from: line.from, to: line.from + (START.exec(line.text)?.[0].length ?? 0), insert: start(i) })))
   // After what is put in: the cursor of an empty line goes behind the mark.
   view.dispatch({ changes, selection: selection.map(changes, 1), userEvent: 'input', scrollIntoView: true })
   view.focus()
   return true
+}
+
+/** The mark around the cursor: the whole of a bold or italic piece of text, or null. */
+function around(state: EditorState, from: number, to: number, name: string) {
+  for (let node: ReturnType<typeof syntaxTree>['topNode'] | null = syntaxTree(state).resolveInner(from, 1); node; node = node.parent) if (node.name === name && node.to >= to) return node
+  return null
+}
+
+/** What the text at the cursor is, for the buttons to show. */
+export function formatAt(state: EditorState) {
+  const { from, to } = state.selection.main
+  const { text } = state.doc.lineAt(from)
+  const style = (Object.keys(STYLES) as Style[]).findLast((mark) => mark && text.startsWith(mark)) ?? ''
+  return { style, bold: around(state, from, to, 'StrongEmphasis') !== null, italic: around(state, from, to, 'Emphasis') !== null, bullets: startsWith(text, BULLETS), numbers: startsWith(text, NUMBERS) }
 }
 
 /** The selection, or the word the cursor is in, without the spaces around it or the mark its line starts with. */
@@ -97,20 +118,23 @@ function chosen(state: EditorState): { from: number; to: number } {
   return { from, to }
 }
 
-/** Makes the text bold, or no longer bold. */
-export function bold(view: EditorView): boolean {
+/** Puts `mark` around the text, or takes it off. */
+function wrap(view: EditorView, mark: string, name: string): boolean {
   const { state } = view
   const { from, to } = chosen(state)
-  let around = syntaxTree(state).resolveInner(from, 1)
-  while (around.parent && around.name !== 'StrongEmphasis') around = around.parent
-  if (around.name === 'StrongEmphasis' && around.to >= to) {
-    view.dispatch({ changes: [{ from: around.from, to: around.from + 2 }, { from: around.to - 2, to: around.to }], userEvent: 'delete' })
+  const size = mark.length
+  const now = around(state, from, to, name)
+  if (now) {
+    view.dispatch({ changes: [{ from: now.from, to: now.from + size }, { from: now.to - size, to: now.to }], userEvent: 'delete' })
   } else if (state.doc.lineAt(from).number === state.doc.lineAt(to).number) {
-    view.dispatch({ changes: [{ from, insert: '**' }, { from: to, insert: '**' }], selection: EditorSelection.range(from + 2, to + 2), userEvent: 'input' })
+    view.dispatch({ changes: [{ from, insert: mark }, { from: to, insert: mark }], selection: EditorSelection.range(from + size, to + size), userEvent: 'input' })
   }
   view.focus()
   return true
 }
+
+export const bold = (view: EditorView) => wrap(view, '**', 'StrongEmphasis')
+export const italic = (view: EditorView) => wrap(view, '*', 'Emphasis')
 
 /** Makes the text a link, with its address selected to type over. */
 export function link(view: EditorView): boolean {

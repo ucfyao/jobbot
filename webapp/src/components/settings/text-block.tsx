@@ -1,6 +1,6 @@
-import { PencilIcon } from 'lucide-react'
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
+import { leave } from '@/lib/unsaved'
+import { TextToggle } from './as-text'
 import { Section } from './form-kit'
 import { MarkdownFile } from './markdown-file'
 
@@ -18,20 +18,21 @@ interface Props {
 /** The block of a file that is plain writing. */
 export function TextBlock({ id, title, file, description, ...text }: Props) {
   const [editing, setEditing] = useState(false)
+  const [round, setRound] = useState(0) // a new one reads the file again
+
+  function toggle() {
+    if (!editing) return setEditing(true)
+    leave(
+      () => {
+        setEditing(false)
+        setRound(round + 1)
+      },
+      (name) => name === title,
+    )
+  }
   return (
-    <Section
-      title={title}
-      file={file}
-      description={description}
-      action={
-        !editing && (
-          <Button variant="ghost" size="icon-sm" className="text-muted-foreground pointer-coarse:size-11" aria-label={`Edit ${title}`} title="Edit" onClick={() => setEditing(true)}>
-            <PencilIcon />
-          </Button>
-        )
-      }
-    >
-      <MarkdownFile id={id} file={file} label={title} editing={editing} onEditing={setEditing} className="max-h-96 overflow-y-auto" {...text} />
+    <Section title={title} file={file} description={description} action={<TextToggle of={title} on={editing} onClick={toggle} />}>
+      <MarkdownFile key={round} id={id} file={file} label={title} editing={editing} onEditing={setEditing} className="max-h-96 overflow-y-auto" {...text} />
     </Section>
   )
 }

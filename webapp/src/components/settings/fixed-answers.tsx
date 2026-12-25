@@ -1,15 +1,16 @@
 import { ChevronDownIcon, ChevronUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { AnswerRule, AnswersValues } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { Config } from '@/hooks/useConfig'
-import { useUnsaved } from '@/lib/unsaved'
+import { leave, useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
-import { Group, Help, Problems, Row, TagInput, TextField } from './form-kit'
+import { Field, Group, Help, Problems, Row, SaveBar, TagInput } from './form-kit'
 
 // Questions the profile answers (apply/answers.py from_profile): a fixed answer would win over it.
 const PROFILE_OWNS = ['work right', 'authorized to work', 'authorised to work', 'sponsor', 'visa', 'notice period', 'when can you start', 'earliest start', 'first name', 'given name', 'last name', 'surname', 'family name', 'full name', 'email', 'phone', 'mobile']
+export const PASSWORD = 'Job site password'
 const SHOWN = 8 // more are a click away
 
 const inProfile = (rule: AnswerRule) => rule.match.some((word) => PROFILE_OWNS.some((part) => word.toLowerCase().includes(part)))
@@ -17,6 +18,8 @@ const inProfile = (rule: AnswerRule) => rule.match.some((word) => PROFILE_OWNS.s
 /** The fixed answers, a line each: checked top to bottom, the first with a word of the question answers it. */
 export function FixedAnswers({ config, answers }: { config: Config; answers: AnswersValues }) {
   const [open, setOpen] = useState<number | 'new' | null>(null)
+  /** Opens another; the one open now is asked about first when it has changes. */
+  const turnTo = (next: number | 'new') => leave(() => setOpen(next), (name) => name === 'an answer')
   const [all, setAll] = useState(false)
   const [find, setFind] = useState('')
   const rules = answers.answers
@@ -37,14 +40,14 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
   }
 
   const wanted = find.trim().toLowerCase()
-  const listed = rules.map((rule, i) => ({ rule, i })).filter(({ rule }) => !wanted || [...rule.match, rule.answer].some((text) => text.toLowerCase().includes(wanted)))
+  const listed = rules.map((rule, i) => ({ rule, i })).filter(({ rule, i }) => !wanted || i === open || [...rule.match, rule.answer].some((text) => text.toLowerCase().includes(wanted)))
   const visible = all || wanted ? listed : listed.filter(({ i }, at) => at < SHOWN || i === open)
 
   return (
     <div>
       <div className="mb-2 flex gap-2">
         {rules.length > SHOWN && <Input type="search" aria-label="Search your answers" placeholder={`Search ${rules.length} answers`} value={find} onChange={(e) => setFind(e.target.value)} />}
-        <Button variant="outline" className="ml-auto" onClick={() => setOpen('new')}>
+        <Button variant="outline" className="ml-auto" onClick={() => turnTo('new')}>
           <PlusIcon /> Add
         </Button>
       </div>
@@ -77,7 +80,7 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
                 type="button"
                 aria-label={`Edit the answer to ${rule.match.join(', ')}`}
                 className="grid min-h-9 w-full cursor-pointer items-center gap-x-3 rounded-md py-1.5 text-left text-sm hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:grid-cols-2 pointer-coarse:min-h-11"
-                onClick={() => setOpen(i)}
+                onClick={() => turnTo(i)}
               >
                 <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
                   <span className="truncate">{rule.match.join(', ')}</span>
@@ -97,13 +100,31 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
         </Button>
       )}
       <Problems errors={config.problemsAt('answers')} />
-      {/* Not an answer: a line across the whole card and its own name set it apart from the list. */}
-      <div className="-mx-3 mt-4 border-t px-3 sm:-mx-4 sm:px-4">
-        <Group title="Accounts on job sites" />
-        <Row title="Job site password" help={config.help('answers.account_password')} htmlFor="a-password" errors={config.problemsAt('account_password')} className="max-w-xl">
-          <TextField id="a-password" quiet={false} label="Job site password" type="password" autoComplete="new-password" placeholder="Not set: you fill in forms that need an account" value={answers.account_password} onSave={(v) => config.save('answers.yaml', 'account_password', v)} />
-        </Row>
-      </div>
+      <Password config={config} saved={answers.account_password} />
+    </div>
+  )
+}
+
+/** Not an answer: a line across the whole card and its own name set it apart from the list. */
+function Password({ config, saved }: { config: Config; saved: string }) {
+  const [typed, setTyped] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const changed = typed !== null && typed.trim() !== saved
+  useUnsaved(PASSWORD, changed && !saving)
+
+  async function save() {
+    if (saving || typed === null || !changed) return
+    setSaving(true)
+    if (await config.save('answers.yaml', 'account_password', typed.trim())) setTyped(null)
+    setSaving(false)
+  }
+  return (
+    <div className="-mx-3 mt-4 border-t px-3 sm:-mx-4 sm:px-4">
+      <Group title="Accounts on job sites" />
+      <Row title={PASSWORD} help={config.help('answers.account_password')} htmlFor="a-password" changed={changed} errors={config.problemsAt('account_password')} className="max-w-xl">
+        <Field id="a-password" quiet={false} label={PASSWORD} type="password" autoComplete="new-password" placeholder="Not set: you fill in forms that need an account" value={typed ?? saved} onChange={setTyped} onEnter={() => void save()} onEscape={typed !== null ? () => setTyped(null) : undefined} />
+      </Row>
+      <SaveBar changes={changed ? 1 : 0} saving={saving} onSave={() => void save()} onCancel={() => setTyped(null)} />
     </div>
   )
 }
@@ -117,35 +138,28 @@ interface EditProps {
   onRemove?: () => void
 }
 
-/** One answer, open for changes. It is saved when it is left; without a word to look for, it cannot be. */
+/** One answer, open for changes. Without a word to look for, it cannot be saved. */
 function EditAnswer({ rule, note, config, onSave, onClose, onRemove }: EditProps) {
   const [draft, setDraft] = useState(rule)
   const [missing, setMissing] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  const isNew = !onRemove
   const changed = JSON.stringify(draft) !== JSON.stringify(rule)
   const [saving, setSaving] = useState(false)
   useUnsaved('an answer', changed && !saving)
 
-  async function leave(next: AnswerRule, close: boolean) {
+  async function save() {
     if (saving) return
-    if (JSON.stringify(next) === JSON.stringify(rule)) return close ? onClose() : undefined
-    if (next.match.length === 0) return setMissing(true)
+    if (!changed && onRemove) return onClose()
+    if (draft.match.length === 0) return setMissing(true)
     setSaving(true)
-    const done = await onSave(next)
+    const done = await onSave(draft)
     setSaving(false)
-    if (done && (close || isNew)) onClose()
+    if (done) onClose()
   }
 
   return (
     <div
-      ref={box}
       data-escape="own"
       className="space-y-3 rounded-lg bg-muted/40 p-3"
-      onBlur={(e) => {
-        // Taking a chip away removes the button that had the focus: that is not leaving.
-        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) void leave(draft, false)
-      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation()
@@ -176,21 +190,20 @@ function EditAnswer({ rule, note, config, onSave, onClose, onRemove }: EditProps
           <label htmlFor="answer-text">Answer</label>
           <Help of="Answer" text={config.help('answers.answers.answer')} />
         </div>
-        <Input id="answer-text" placeholder="Empty: you are asked" value={draft.answer} onChange={(e) => setDraft((d) => ({ ...d, answer: e.target.value }))} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void leave(draft, true)} />
+        <Input id="answer-text" placeholder="Empty: you are asked" value={draft.answer} onChange={(e) => setDraft((d) => ({ ...d, answer: e.target.value }))} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void save()} />
       </div>
       {note && <p className="text-xs text-amber-700 dark:text-amber-400">{note}</p>}
       <div className="flex justify-end gap-2">
-        {onRemove ? (
-          <Button size="sm" variant="ghost" onClick={onRemove}>
+        {onRemove && (
+          <Button size="sm" variant="ghost" className="mr-auto" onClick={onRemove}>
             <Trash2Icon /> Remove
           </Button>
-        ) : (
-          <Button size="sm" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
         )}
-        <Button size="sm" variant="outline" disabled={saving} onClick={() => void leave(draft, true)}>
-          Done
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button size="sm" disabled={saving} onClick={() => void save()}>
+          Save
         </Button>
       </div>
     </div>
