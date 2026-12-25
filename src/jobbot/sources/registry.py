@@ -1,4 +1,4 @@
-"""Which sources run, from settings.platforms and employers.yaml."""
+"""Which sources run: the sites in search.sites, and every company in employers.yaml."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def build_sources(
     only: set[str] | None = None,
 ) -> tuple[list[Source], list[str]]:
     """The enabled sources, and notes on enabled ones that cannot run."""
-    on = settings.platforms
+    sites = settings.search.sites
     age = settings.search.max_age_days
     locations = settings.search.location_filter()
     sources: list[Source] = []
@@ -37,9 +37,9 @@ def build_sources(
     def wanted(name: str, enabled: bool) -> bool:
         return name in only if only is not None else enabled
 
-    if wanted("linkedin", on.linkedin):
+    if wanted("linkedin", "linkedin" in sites):
         sources.append(LinkedInSource(http, max_age_days=age, skip_company=skip_company))
-    if wanted("jobspy", on.jobspy):
+    if wanted("jobspy", "indeed" in sites):
         from jobbot.sources.jobspy import indeed_country
 
         countries = {search.country for search in settings.search.searches()}
@@ -48,21 +48,15 @@ def build_sources(
             notes.append(f"indeed: no Indeed site for {named}")
         else:
             sources.append(JobSpySource(name="indeed", sites=["indeed"], max_age_days=age))
-    if wanted("ats_boards", on.ats_boards):
-        if employers.greenhouse or employers.lever or employers.ashby:
-            sources.append(AtsBoardsSource(http, employers, locations=locations))
-        else:
-            notes.append("ats_boards: no greenhouse/lever/ashby boards in employers.yaml")
-    if wanted("workday", on.workday):
-        if employers.workday:
-            sources.append(WorkdaySource(http, employers.workday, locations=locations))
-        else:
-            notes.append("workday: no Workday sites in employers.yaml")
-    if wanted("smartextract", on.smartextract):
-        if employers.career_pages:
-            sources.append(SmartExtractSource(employers.career_pages, llm, locations=locations))
-        else:
-            notes.append("smartextract: no career_pages in employers.yaml")
-    if wanted("seek", on.seek):
-        notes.append("seek: not available (blocked by Cloudflare without a proxy)")
+    boards = bool(employers.greenhouse or employers.lever or employers.ashby)
+    if boards and wanted("ats_boards", True):
+        sources.append(AtsBoardsSource(http, employers, locations=locations))
+    if employers.workday and wanted("workday", True):
+        sources.append(WorkdaySource(http, employers.workday, locations=locations))
+    if employers.career_pages and wanted("smartextract", True):
+        sources.append(SmartExtractSource(employers.career_pages, llm, locations=locations))
+    if only:
+        built = {"indeed": "jobspy"}
+        missing = only - {built.get(source.name, source.name) for source in sources}
+        notes += [f"{name}: nothing to search" for name in sorted(missing)]
     return sources, notes

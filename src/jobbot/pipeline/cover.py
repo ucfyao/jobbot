@@ -54,6 +54,10 @@ def normalize_cover(cover: str, name: str) -> str:
             body.pop()
         if body and body[-1].strip().casefold() == name.casefold():
             body.pop()
+            while body and not body[-1].strip():
+                body.pop()
+            if body and re.fullmatch(r"[^\W\d][^,.!?]{0,30},", body[-1].strip()):  # "Cheers,"
+                body.pop()
     return sanitize_text("\n".join(body)) + f"\n\nKind regards,\n{name}"
 
 
@@ -77,7 +81,7 @@ def learnable_tools(cv_text: str, master: str) -> list[str]:
 def cover_prompt(job: Job, material: Material, cv_text: str, master: str = "") -> tuple[str, str]:
     template = material.cover_template
     block = (
-        f"\n=== Cover letter template (follow its structure + rules + sign-off EXACTLY) ===\n{template}\n"
+        f"\n=== The candidate's instructions for the letter (follow them EXACTLY) ===\n{template}\n"
         if template
         else ""
     )

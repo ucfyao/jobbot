@@ -122,8 +122,8 @@ def test_discover_reports_sources_that_cannot_run(config_dir: Path) -> None:
     runner.invoke(app, ["init"])
     result = runner.invoke(app, ["discover", "--source", "workday", "--source", "seek"])
     assert result.exit_code == 0, result.output
-    assert "workday: no Workday sites" in result.output
-    assert "seek: not available" in result.output
+    assert "workday: nothing to search" in result.output
+    assert "seek: nothing to search" in result.output
     assert "0 new postings" in result.output
 
 

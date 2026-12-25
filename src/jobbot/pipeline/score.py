@@ -75,8 +75,8 @@ def parse_assessment(reply: str, masters: list[str]) -> Assessment:
 
 
 def baseline(material: Material, preferred: str) -> str:
-    """The master standing for the candidate: the one configured, else "main" (the first one added), else the
-    first by name."""
+    """The master standing for the candidate: the one its search names, else "main" (the first one added),
+    else the first by name."""
     masters = material.masters
     return masters.get(preferred) or masters.get("main") or next(iter(masters.values()))
 
@@ -135,7 +135,7 @@ async def score(
             continue
         label = progress.job_label(job.company, job.title)
         progress.item(STAGE, "busy", "scoring", application_id=app.id, label=label)
-        preferred = master_for(conn, job.id, queries, material.masters) or gate.baseline_master
+        preferred = master_for(conn, job.id, queries, material.masters)
         try:
             reply = await llm.complete_text(STAGE, prompt_for(job, material, preferred))
         except (UsageLimitError, QuotaExceeded) as error:

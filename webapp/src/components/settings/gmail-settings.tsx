@@ -8,7 +8,9 @@ import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useRefreshable } from '@/hooks/useRefreshable'
+import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
+import { Section } from './form-kit'
 
 const CONSOLE = 'https://console.cloud.google.com'
 
@@ -44,6 +46,7 @@ export function GmailSettings({ busy }: { busy: boolean }) {
   }
 
   async function disconnect() {
+    if (!(await confirmed({ title: 'Disconnect Gmail?', text: 'jobbot gives its access back to Google and stops reading replies. To connect again, you allow it once more.', action: 'Disconnect' }))) return
     try {
       await disconnectMail()
       mail.refresh()
@@ -54,16 +57,10 @@ export function GmailSettings({ busy }: { busy: boolean }) {
   }
 
   return (
-    <div className="space-y-3">
-      <div>
-        <h3 className="font-medium">Gmail</h3>
-        <p className="text-muted-foreground">
-          Reads replies from employers on each run (read-only) and updates the applications they are about. Sure answers change the status at once and can be undone; the rest wait under Applications → Sent for you to confirm.
-        </p>
-      </div>
+    <Section title="Gmail" description="Reads replies from employers on each run and updates the applications they are about.">
       {!account && <Skeleton className="h-24" />}
       {account?.connected && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Badge variant="outline" className="gap-1 border-emerald-500/40 text-emerald-700 dark:text-emerald-400">
             <CheckCircle2Icon /> Connected
           </Badge>
@@ -123,7 +120,7 @@ export function GmailSettings({ busy }: { busy: boolean }) {
           )}
         </div>
       )}
-      {busy && <p className="text-xs text-muted-foreground">Something is running: connect when it is done.</p>}
-    </div>
+      {busy && <p className="mt-3 text-xs text-muted-foreground">Something is running: connect when it is done.</p>}
+    </Section>
   )
 }

@@ -1,94 +1,133 @@
-# jobbot settings. Every key is optional; defaults are shown. The dashboard's Run… dialog edits most of them.
-
-# data_dir: ~/jobbot-data          # default: <repo>/data
+# jobbot settings. Every key is optional, and the values here are the defaults. The dashboard's Run… edits
+# the ones you change often; `</>` there opens this file for the rest.
 
 search:
-  # Where you look for work. Every search is made there unless it names its own place.
-  country: ""     # required: the country's English name, e.g. "United Kingdom", "United States", "Germany"
-  region: ""      # optional: state / province / county, e.g. "England", "California"
-  city: ""        # optional: empty searches the whole region or country
-  # What to search for: one entry per job title. Add them under Run… → Find jobs, or here, e.g.
+  # The country you look for work in, by its English name, such as United Kingdom. Empty: the
+  # country in your details, with its region and city.
+  country: ""
+  # The state, province or county to search in. Optional.
+  region: ""
+  # The city to search in. Empty: the whole region or country.
+  city: ""
+  # The job sites to search: linkedin and indeed. The companies in employers.yaml are always
+  # searched.
+  sites: [linkedin, indeed]
+  # What to search for: one entry per job title.
+  # Job boards and career pages have no search of their own: there, the title must hold the keywords
+  # as whole words. One entry can hold:
+  #   keywords:   The job title to search for.
+  #   city:       The city. Empty: the usual one.
+  #   region:     The state, province or county. Empty: the usual one.
+  #   country:    The country, by its English name. Empty: the usual one.
+  #   remote_ok:  Whether remote jobs count too.
+  #   master:     The CV its jobs are scored with, by its file name in masters/. Empty:
+  #               main.
+  #   enabled:    false keeps the search without making it.
+  # For example:
   #   queries:
   #     - keywords: "Registered Nurse"
   #     - keywords: "Charge Nurse"
-  #       city: "York"               # optional: this search only (country and region too)
-  #       master: "main"             # optional: the CV its jobs are scored with (masters/main.md)
-  # Sites with a search use the keywords; job boards and career pages have none, so their titles must
-  # hold the keywords as whole words.
+  #       city: "York"
   queries: []
+  # Only postings from the last this many days.
   max_age_days: 7
+  # The most postings one search takes from one site.
   max_per_query: 50
-  # Filters applied to every posting found (case-insensitive substrings), e.g. ["intern", "principal"].
+  # Postings whose title holds one of these words are left out, such as intern.
   exclude_titles: []
+  # Postings of companies whose name holds one of these are left out.
   exclude_companies: []
-  exclude_description_terms: []     # e.g. "security clearance"
-  # A posting passes when its location is empty or remote, or holds a place to keep and none to drop.
-  # Empty keep_places: the places you search, each part ("Manchester", "England", ...).
+  # Postings whose description holds one of these are left out, such as security clearance.
+  exclude_description_terms: []
+  # Only postings in these places are kept; remote ones always are. Empty: the places you search.
   keep_places: []
+  # Postings in these places are left out.
   drop_places: []
 
-platforms:
-  linkedin: true        # LinkedIn guest API
-  ats_boards: true      # Greenhouse / Lever / Ashby boards in employers.yaml, matched by title
-  seek: false          # blocked (Cloudflare: 403 without a proxy)
-  jobspy: true          # Indeed
-  workday: true         # Workday tenants in employers.yaml
-  smartextract: false   # arbitrary career pages in employers.yaml
-
 gate:
+  # Jobs that score below this get no CV. From 0 to 100: a higher score means fewer, closer matches.
   match_threshold: 70
+  # The most CVs one run writes. Each takes a few model calls.
   max_drafts_per_run: 15
-  approve_min_score: 85   # the `approve` stage marks CVs ready from this score, if they have no risk flags
+  # Leave out postings that look like ghost jobs: ones nobody is hiring for.
   drop_high_ghost_risk: true
-  # baseline_master: main   # the master CV that stands for you when scoring (default: main, else the first)
 
 draft:
-  validation_mode: normal   # strict | normal | lenient (lenient skips the judge)
+  # How strictly a new CV is checked against your own. strict: banned words are errors and a second
+  # model must agree; normal: banned words are warnings; lenient: no second model, so invented facts
+  # are not looked for.
+  validation_mode: normal
+  # How often a CV that fails the check is written again, from 0 to 5.
   max_retries: 3
-  cover_on_ready: true      # marking a CV ready writes its cover letter at once
-  paper: auto               # auto (Letter in the United States and Canada, A4 elsewhere) | A4 | Letter
+  # Write the cover letter as soon as you approve a CV.
+  cover_on_ready: true
+  # The paper size: A4, Letter, or auto for Letter in the United States and Canada and A4 elsewhere.
+  paper: auto
 
 providers:
-  default: claude       # claude | codex (both use your subscription)
+  # The program that calls the model, on your own subscription: claude or codex.
+  default: claude
+  # Where the claude program is, when jobbot does not find it.
   # claude_bin: /opt/homebrew/bin/claude
+  # Where the codex program is, when jobbot does not find it.
   # codex_bin: /opt/homebrew/bin/codex
+  # How many seconds one model call may take.
   timeout_s: 600
 
-# Each step: its model, and how many times a day it may call it (0 turns it off). `provider: codex` or
-# `provider: claude` runs one step with another CLI than the default.
+# The model of each step. A step can hold:
+#   model:        The model of this step, such as sonnet. Left out: the program's own default.
+#   calls_a_day:  How many times a day this step may call the model; 0 turns it off.
+#   provider:     claude or codex, for this step only. Left out: providers.default.
 stages:
-  discover: {calls_a_day: 10}
-  enrich: {calls_a_day: 50}
+  discover: {calls_a_day: 10}                 # reading career pages
+  enrich: {calls_a_day: 50}                   # reading a posting in full
   score: {model: sonnet, calls_a_day: 80}
-  draft: {model: opus, calls_a_day: 20}
-  judge: {model: sonnet, calls_a_day: 30}
+  draft: {model: opus, calls_a_day: 20}       # writing CVs
+  judge: {model: sonnet, calls_a_day: 30}     # checking them
   cover: {model: sonnet, calls_a_day: 20}
-  answer: {model: sonnet, calls_a_day: 60}
-  apply: {model: sonnet, calls_a_day: 15}
-  mail: {calls_a_day: 50}
+  answer: {model: sonnet, calls_a_day: 60}    # open questions on forms
+  apply: {model: sonnet, calls_a_day: 15}     # filling in forms
+  mail: {calls_a_day: 50}                     # reading replies
 
 submit:
+  # Send good applications without asking you. One with something to check always waits for you. A
+  # sent application cannot be taken back.
   auto_submit: false
+  # The score from which a job needs no second look from you: Approve CV approves its CV and, with
+  # auto_submit on, Apply sends it. One with something to check always waits for you.
   auto_min_score: 85
-  auto_require_no_risk_flags: true
-  max_per_run: 5        # applications in one run from the dashboard
-  agent_max_steps: 60   # browser steps per form
-  by_hand_sites: []     # sites you apply on yourself, e.g. "example-recruiter.com": found and scored all the same
+  # The most applications one run from the dashboard fills in.
+  max_per_run: 5
+  # The most browser steps spent on one form.
+  agent_max_steps: 60
+  # Sites you apply on yourself, such as example-recruiter.com. Their jobs are found and scored all
+  # the same.
+  by_hand_sites: []
 
 track:
+  # Remind you to follow up after this many days without an answer.
   follow_up_days: 14
+  # Mark an application as having no reply after this many days.
   ghost_days: 21
 
-mail:                   # Gmail tracking, once Gmail is connected (Settings → Sign-ins and Gmail)
-  search_days: 90       # how far back to look
-  max_messages: 100     # emails looked at per read
-  auto_confidence: 95   # at or above it an email changes the status itself (undo on the Emails page)
+# Gmail, once it is connected under Settings → Integrations.
+mail:
+  # How many days back to look for replies.
+  search_days: 90
+  # The most emails looked at in one go.
+  max_messages: 100
+  # How sure jobbot must be, in percent, to change a status from an email. Below it, you confirm.
+  auto_confidence: 95
 
-notify:                 # after `jobbot run`: a Markdown brief of what waits for you
-  # brief_path: ~/Documents/Notes/jobbot.md   # default: <data_dir>/brief.md
-  macos: false          # also a macOS notification
-  # command: curl -s -d @- ntfy.sh/my-topic  # any command; it gets the brief on stdin
+# After each `jobbot run`, a summary of what waits for you.
+notify:
+  # The file the summary of a run is written to. Left out: brief.md in the data folder.
+  # brief_path: ~/Documents/Notes/jobbot.md
+  # Also show a macOS notification.
+  macos: false
+  # A command that gets the summary on its input, such as curl -s -d @- ntfy.sh/my-topic.
+  # command: curl -s -d @- ntfy.sh/my-topic
 
 server:
-  host: 127.0.0.1
+  # The dashboard's port on this computer. Restart jobbot after a change.
   port: 8420

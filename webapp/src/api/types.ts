@@ -316,6 +316,7 @@ export interface SearchQuery extends Where {
 
 export interface SettingsValues {
   search: Where & {
+    sites: string[] // linkedin, indeed
     queries: SearchQuery[]
     max_age_days: number
     max_per_query: number
@@ -325,8 +326,7 @@ export interface SettingsValues {
     keep_places: string[] // empty: the places searched
     drop_places: string[]
   }
-  platforms: Record<string, boolean>
-  gate: { match_threshold: number; max_drafts_per_run: number; approve_min_score: number; drop_high_ghost_risk: boolean; baseline_master: string }
+  gate: { match_threshold: number; max_drafts_per_run: number; drop_high_ghost_risk: boolean }
   draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; cover_on_ready: boolean; paper: 'auto' | 'A4' | 'Letter' }
   providers: {
     default: 'claude' | 'codex'
@@ -335,7 +335,7 @@ export interface SettingsValues {
     timeout_s: number
   }
   stages: Record<string, { provider: 'claude' | 'codex' | null; model: string | null; calls_a_day: number | null }>
-  submit: { auto_submit: boolean; auto_min_score: number; auto_require_no_risk_flags: boolean; max_per_run: number; agent_max_steps: number; by_hand_sites: string[] }
+  submit: { auto_submit: boolean; auto_min_score: number; max_per_run: number; agent_max_steps: number; by_hand_sites: string[] }
   track: { follow_up_days: number; ghost_days: number }
   mail: { search_days: number; max_messages: number; auto_confidence: number }
 }
@@ -371,7 +371,6 @@ export interface ProfileValues {
   region: string
   postal_code: string
   country: string
-  highest_degree: string
 }
 
 export interface ConfigView {
@@ -382,6 +381,7 @@ export interface ConfigView {
   answers: AnswersValues | null
   indeed_available: boolean | null // null: no country set yet
   problems: string[]
+  help: Record<string, string> // what each setting is for: "settings.gate.match_threshold"
 }
 
 export interface ConfigText {
@@ -401,6 +401,13 @@ export interface CvImported {
 export interface ConfigSaved {
   name: string
   warnings: string[]
+}
+
+/** What a sensitive change does, for the person to say yes to first. */
+export interface Ask {
+  title: string
+  text: string
+  action: string // the button that goes ahead
 }
 
 export interface FieldProblem {

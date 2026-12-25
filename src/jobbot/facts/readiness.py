@@ -20,7 +20,8 @@ from jobbot.domain.models import CandidateProfile
 from jobbot.facts.profile import load_masters
 from jobbot.settings import ConfigError, Settings, load_settings, load_yaml
 
-ABOUT = "Settings"
+ABOUT = "Settings → About you"
+SCORE = "Run… → Score"
 FIND = "Run… → Find jobs"
 
 
@@ -121,8 +122,8 @@ NEEDS: dict[str, Need] = {
     ),
     "preferences": Need(
         "preferences.md",
-        "job preferences",
-        ABOUT,
+        "the work you want",
+        SCORE,
         "scoring reads what you want and avoid",
         lambda f: has_text(f.preferences),
     ),

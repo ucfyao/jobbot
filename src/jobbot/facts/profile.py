@@ -3,7 +3,7 @@
 - profile.yaml: contact details, work rights and what else forms ask
 - masters/*.md: one or more master CVs; scoring picks one per job as the base for tailoring
 - preferences.md: free text on what jobs are wanted, given to scoring
-- cover_template.md: optional style guide for cover letters
+- cover_template.md: optional instructions for cover letters
 
 jobbot never decides which is right: when a master does not hold the name in the profile,
 `master_warnings` says so, for the user to fix.
@@ -74,7 +74,6 @@ def candidate_context(profile: CandidateProfile) -> str:
         "work rights": profile.work_rights,
         "needs visa sponsorship": profile.needs_sponsorship,
         "notice period": profile.notice_period,
-        "highest degree": profile.highest_degree,
     }
     return "\n".join(f"{name}: {value}" for name, value in facts.items() if value)
 

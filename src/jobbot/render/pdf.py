@@ -4,10 +4,12 @@ The CV: parse the assembled text into one-column HTML with plain section names, 
 headless Chromium. The text stays selectable, with no tables or images, so an ATS reads it. Page size
 is A4, and every value is HTML-escaped.
 The cover letter: a plain business letter.
+A master CV: its Markdown as it stands, for the person to look over.
 """
 
 from __future__ import annotations
 
+import re
 from html import escape
 from pathlib import Path
 
@@ -183,6 +185,33 @@ def build_cover_html(letter: str, paper: str = "A4") -> str:
 body {{ margin: 0; color: #111; font: 10.5pt/1.45 Arial, sans-serif; }}
 p {{ margin: 0 0 5.5mm; }}
 </style>{blocks}"""
+
+
+MASTER_CSS = """
+@page { size: PAPER; margin: 16mm 18mm; }
+body { margin: 0; color: #1a1a1a; font: 10pt/1.4 'Calibri', 'Segoe UI', Arial, sans-serif; }
+h1 { margin: 0 0 6px; font-size: 18pt; color: #1a3a5c; }
+h2 { margin: 12px 0 4px; font-size: 11pt; color: #1a3a5c; border-bottom: 1.5px solid #2a7ab5; }
+h3 { margin: 8px 0 2px; font-size: 10pt; }
+h1, h2, h3 { break-after: avoid; }
+p { margin: 0 0 4px; overflow-wrap: anywhere; }
+ul, ol { margin: 0 0 4px; padding-left: 16px; }
+table { border-collapse: collapse; margin: 4px 0; }
+th, td { border: 1px solid #ccc; padding: 2px 6px; text-align: left; vertical-align: top; }
+"""
+
+
+def build_master_html(text: str, title: str, paper: str = "A4") -> str:
+    """The Markdown of a master CV as a page. HTML in it is shown as text, and no image is loaded."""
+    from markdown_it import MarkdownIt
+
+    without_notes = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    reader = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable("table").disable("image")
+    css = MASTER_CSS.replace("PAPER", paper)
+    return (
+        f'<!doctype html><meta charset="utf-8"><title>{escape(title)}</title><style>{css}</style>'
+        f"{reader.render(without_notes)}"
+    )
 
 
 async def render_pdf(html: str, out: Path) -> Path:

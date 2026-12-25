@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText, formatDate } from '@/lib/format'
+import { Section } from './form-kit'
 import { GmailSettings } from './gmail-settings'
 
 const PLATFORMS: Record<string, { title: string; why: string }> = {
@@ -59,23 +60,19 @@ export function IntegrationsSettings({ busy }: { busy: boolean }) {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-3">
-        <div>
-          <h3 className="font-medium">Sign-ins</h3>
-          <p className="text-muted-foreground">Sessions are kept on this computer only. You sign in yourself in a visible browser window; jobbot never sees the password.</p>
-        </div>
-        <div className="divide-y rounded-lg border">
+    <div className="space-y-5">
+      <Section title="Sign-ins" description="You sign in yourself in a browser window; jobbot never sees the password.">
+        <div className="divide-y">
           {!accounts.data &&
             Array.from({ length: 3 }, (_, i) => (
-              <div key={i} className="p-3">
+              <div key={i} className="py-2">
                 <Skeleton className="h-9" />
               </div>
             ))}
           {accounts.data?.map((account) => {
             const p = PLATFORMS[account.platform] ?? { title: account.platform, why: '' }
             return (
-              <div key={account.platform} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <div key={account.platform} className="flex flex-wrap items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium">{p.title}</div>
                   <div className="text-xs text-muted-foreground">
@@ -91,8 +88,8 @@ export function IntegrationsSettings({ busy }: { busy: boolean }) {
             )
           })}
         </div>
-        {busy && <p className="text-xs text-muted-foreground">Something is running: sign in when it is done.</p>}
-      </div>
+        {busy && <p className="mt-3 text-xs text-muted-foreground">Something is running: sign in when it is done.</p>}
+      </Section>
 
       <GmailSettings busy={busy} />
     </div>

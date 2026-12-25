@@ -1,31 +1,30 @@
-import { PlusIcon, Trash2Icon } from 'lucide-react'
-import type { AnswerRule, AnswersValues, FieldProblem } from '@/api/types'
+import { ChevronDownIcon, ChevronUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { useState } from 'react'
+import type { AnswerRule, AnswersValues } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
+import type { Config } from '@/hooks/useConfig'
+import { leave, useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
-import { LongInput, Problems, TagInput, type useConfigForm } from './form-kit'
+import { Field, Group, Help, Problems, Row, SaveBar, TagInput } from './form-kit'
 
-export const ANSWER_KEYS = ['answers', 'account_password'] as const
-export type AnswersForm = ReturnType<typeof useConfigForm<AnswersValues, (typeof ANSWER_KEYS)[number]>>
+// Questions the profile answers (apply/answers.py from_profile): a fixed answer would win over it.
+const PROFILE_OWNS = ['work right', 'authorized to work', 'authorised to work', 'sponsor', 'visa', 'notice period', 'when can you start', 'earliest start', 'first name', 'given name', 'last name', 'surname', 'family name', 'full name', 'email', 'phone', 'mobile']
+export const PASSWORD = 'Job site password'
+const SHOWN = 8 // more are a click away
 
-// Questions the profile answers (work rights, sponsorship, notice period): a fixed answer would win over it.
-const PROFILE_OWNS = ['work right', 'authorized to work', 'authorised to work', 'sponsor', 'visa', 'notice period', 'when can you start', 'earliest start']
+const inProfile = (rule: AnswerRule) => rule.match.some((word) => PROFILE_OWNS.some((part) => word.toLowerCase().includes(part)))
 
-/** What must be fixed before the answers can be saved: a rule needs a keyword. */
-export function answerProblems(draft: Pick<AnswersValues, 'answers'>): FieldProblem[] {
-  return draft.answers.flatMap((rule, i) =>
-    rule.match.some((word) => word.trim()) ? [] : [{ loc: `answers.${i}.match`, message: 'Give at least one keyword', line: null }],
-  )
-}
+/** The fixed answers, a line each: checked top to bottom, the first with a word of the question answers it. */
+export function FixedAnswers({ config, answers }: { config: Config; answers: AnswersValues }) {
+  const [open, setOpen] = useState<number | 'new' | null>(null)
+  /** Opens another; the one open now is asked about first when it has changes. */
+  const turnTo = (next: number | 'new') => leave(() => setOpen(next), (name) => name === 'an answer')
+  const [all, setAll] = useState(false)
+  const [find, setFind] = useState('')
+  const rules = answers.answers
+  const write = (next: AnswerRule[]) => config.save('answers.yaml', 'answers', next)
 
-/** The fixed answers: checked top to bottom, the first rule with a keyword in the question answers it. */
-export function FixedAnswers({ form }: { form: AnswersForm }) {
-  const d = form.draft
-  if (!d) return null
-  const rules = d.answers
-  const write = (next: AnswerRule[]) => form.set('answers', next)
-  const change = (i: number, to: Partial<AnswerRule>) => write(rules.map((rule, j) => (j === i ? { ...rule, ...to } : rule)))
   const firstUse = new Map<string, number>()
   rules.forEach((rule, i) =>
     rule.match.forEach((word) => {
@@ -33,54 +32,180 @@ export function FixedAnswers({ form }: { form: AnswersForm }) {
       if (key && !firstUse.has(key)) firstUse.set(key, i)
     }),
   )
-  const columns = 'grid grid-cols-[1fr_2.25rem] items-start gap-2 sm:grid-cols-[1fr_1fr_2.25rem]'
+  /** What to know about an answer, or nothing. */
+  function note(rule: AnswerRule, i: number): string {
+    const above = rule.match.filter((word) => (firstUse.get(word.trim().toLowerCase()) ?? i) < i)
+    if (above.length) return `“${above.join('”, “')}” is in an answer above, which is used first.`
+    return rule.answer.trim() && inProfile(rule) ? 'Your details answer this too; this answer wins over them.' : ''
+  }
+
+  const wanted = find.trim().toLowerCase()
+  const listed = rules.map((rule, i) => ({ rule, i })).filter(({ rule, i }) => !wanted || i === open || [...rule.match, rule.answer].some((text) => text.toLowerCase().includes(wanted)))
+  const visible = all || wanted ? listed : listed.filter(({ i }, at) => at < SHOWN || i === open)
 
   return (
-    <>
-      <div className="space-y-4 sm:space-y-3">
-        <div aria-hidden className={cn(columns, 'text-sm font-medium max-sm:hidden')}>
-          <span>When a question mentions</span>
-          <span>Answer</span>
-        </div>
-        {rules.map((rule, i) => {
-          const shadowed = rule.match.filter((word) => (firstUse.get(word.trim().toLowerCase()) ?? i) < i)
-          const owned = rule.match.some((word) => PROFILE_OWNS.some((part) => word.toLowerCase().includes(part)))
-          return (
-            <div key={i} className="space-y-1">
-              <div className={columns}>
-                <div className="max-sm:col-span-2">
-                  <TagInput
-                    aria-label={`Keywords of answer ${i + 1}`}
-                    placeholder="Words in the question, e.g. driving licence"
-                    invalid={form.invalid(`answers.${i}.match`)}
-                    value={rule.match}
-                    onChange={(match) => change(i, { match })}
-                  />
-                </div>
-                <LongInput aria-label={`Answer ${i + 1}`} placeholder="Empty: you are asked" value={rule.answer} onChange={(answer) => change(i, { answer })} />
-                <Button variant="ghost" size="icon" aria-label={`Remove answer ${i + 1}`} onClick={() => write(rules.filter((_, j) => j !== i))}>
-                  <Trash2Icon />
-                </Button>
-              </div>
-              {shadowed.length > 0 && (
-                <p className="text-sm text-amber-700 dark:text-amber-400">“{shadowed.join('”, “')}” is in an answer above, which is used first.</p>
-              )}
-              {owned && (
-                <p className="text-sm text-amber-700 dark:text-amber-400">Work rights, sponsorship and the notice period are answered from your details; this answer would win over them.</p>
-              )}
-              <Problems errors={form.problemsAt(`answers.${i}`)} />
-            </div>
-          )
-        })}
-        <Button variant="outline" size="sm" onClick={() => write([...rules, { match: [], answer: '' }])}>
-          <PlusIcon /> Add a question
+    <div>
+      <div className="mb-2 flex gap-2">
+        {rules.length > SHOWN && <Input type="search" aria-label="Search your answers" placeholder={`Search ${rules.length} answers`} value={find} onChange={(e) => setFind(e.target.value)} />}
+        <Button variant="outline" className="ml-auto" onClick={() => turnTo('new')}>
+          <PlusIcon /> Add
         </Button>
       </div>
-      <Field>
-        <FieldLabel htmlFor="a-password">Password for accounts on job sites</FieldLabel>
-        <Input id="a-password" type="password" autoComplete="new-password" value={d.account_password} onChange={(e) => form.set('account_password', e.target.value)} />
-        <FieldDescription>Some sites (Workday, iCIMS) need an account to apply. With a password here, jobbot creates one; without, those forms are handed to you.</FieldDescription>
-      </Field>
-    </>
+      {open === 'new' && (
+        <EditAnswer
+          rule={{ match: [], answer: '' }}
+          note=""
+          config={config}
+          onSave={(rule) => write([...rules, rule])}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      <ul className="divide-y">
+        {visible.map(({ rule, i }) => (
+          <li key={i}>
+            {open === i ? (
+              <EditAnswer
+                rule={rule}
+                note={note(rule, i)}
+                config={config}
+                onSave={(next) => write(rules.map((r, j) => (j === i ? next : r)))}
+                onClose={() => setOpen(null)}
+                onRemove={() => {
+                  setOpen(null)
+                  void write(rules.filter((_, j) => j !== i))
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                aria-label={`Edit the answer to ${rule.match.join(', ')}`}
+                className="grid min-h-9 w-full cursor-pointer items-center gap-x-3 rounded-md py-1.5 text-left text-sm hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:grid-cols-2 pointer-coarse:min-h-11"
+                onClick={() => turnTo(i)}
+              >
+                <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+                  <span className="truncate">{rule.match.join(', ')}</span>
+                  {note(rule, i) && <span role="img" aria-label="Worth a look" title={note(rule, i)} className="size-1.5 shrink-0 rounded-full bg-amber-500" />}
+                </span>
+                <span className={cn('truncate', !rule.answer.trim() && 'text-muted-foreground/70')}>{rule.answer.trim() || 'You are asked'}</span>
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {wanted && listed.length === 0 && <p className="py-2 text-sm text-muted-foreground">No answer mentions “{find.trim()}”.</p>}
+      {!wanted && rules.length > SHOWN && (
+        <Button variant="secondary" className="mt-2 w-full" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${rules.length} answers`}
+          {all ? <ChevronUpIcon /> : <ChevronDownIcon />}
+        </Button>
+      )}
+      <Problems errors={config.problemsAt('answers')} />
+      <Password config={config} saved={answers.account_password} />
+    </div>
+  )
+}
+
+/** Not an answer: a line across the whole card and its own name set it apart from the list. */
+function Password({ config, saved }: { config: Config; saved: string }) {
+  const [typed, setTyped] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const changed = typed !== null && typed.trim() !== saved
+  useUnsaved(PASSWORD, changed && !saving)
+
+  async function save() {
+    if (saving || typed === null || !changed) return
+    setSaving(true)
+    if (await config.save('answers.yaml', 'account_password', typed.trim())) setTyped(null)
+    setSaving(false)
+  }
+  return (
+    <div className="-mx-3 mt-4 border-t px-3 sm:-mx-4 sm:px-4">
+      <Group title="Accounts on job sites" />
+      <Row title={PASSWORD} help={config.help('answers.account_password')} htmlFor="a-password" changed={changed} errors={config.problemsAt('account_password')} className="max-w-xl">
+        <Field id="a-password" quiet={false} label={PASSWORD} type="password" autoComplete="new-password" placeholder="Not set: you fill in forms that need an account" value={typed ?? saved} onChange={setTyped} onEnter={() => void save()} onEscape={typed !== null ? () => setTyped(null) : undefined} />
+      </Row>
+      <SaveBar changes={changed ? 1 : 0} saving={saving} onSave={() => void save()} onCancel={() => setTyped(null)} />
+    </div>
+  )
+}
+
+interface EditProps {
+  rule: AnswerRule
+  note: string
+  config: Config
+  onSave: (rule: AnswerRule) => Promise<boolean>
+  onClose: () => void
+  onRemove?: () => void
+}
+
+/** One answer, open for changes. Without a word to look for, it cannot be saved. */
+function EditAnswer({ rule, note, config, onSave, onClose, onRemove }: EditProps) {
+  const [draft, setDraft] = useState(rule)
+  const [missing, setMissing] = useState(false)
+  const changed = JSON.stringify(draft) !== JSON.stringify(rule)
+  const [saving, setSaving] = useState(false)
+  useUnsaved('an answer', changed && !saving)
+
+  async function save() {
+    if (saving) return
+    if (!changed && onRemove) return onClose()
+    if (draft.match.length === 0) return setMissing(true)
+    setSaving(true)
+    const done = await onSave(draft)
+    setSaving(false)
+    if (done) onClose()
+  }
+
+  return (
+    <div
+      data-escape="own"
+      className="space-y-3 rounded-lg bg-muted/40 p-3"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          onClose()
+        }
+      }}
+    >
+      <div>
+        <div className="mb-1.5 flex items-center gap-1.5 text-sm text-muted-foreground">
+          <label htmlFor="answer-match">When a question mentions</label>
+          <Help of="When a question mentions" text={config.help('answers.answers.match')} />
+        </div>
+        <TagInput
+          id="answer-match"
+          aria-label="When a question mentions"
+          placeholder="Words in the question, e.g. driving licence"
+          invalid={missing}
+          value={draft.match}
+          onChange={(match) => {
+            setDraft((d) => ({ ...d, match }))
+            setMissing(false)
+          }}
+        />
+        {missing && <Problems errors={[{ message: 'Give at least one word of the question, then press Enter.' }]} />}
+      </div>
+      <div>
+        <div className="mb-1.5 flex items-center gap-1.5 text-sm text-muted-foreground">
+          <label htmlFor="answer-text">Answer</label>
+          <Help of="Answer" text={config.help('answers.answers.answer')} />
+        </div>
+        <Input id="answer-text" placeholder="Empty: you are asked" value={draft.answer} onChange={(e) => setDraft((d) => ({ ...d, answer: e.target.value }))} onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void save()} />
+      </div>
+      {note && <p className="text-xs text-amber-700 dark:text-amber-400">{note}</p>}
+      <div className="flex justify-end gap-2">
+        {onRemove && (
+          <Button size="sm" variant="ghost" className="mr-auto" onClick={onRemove}>
+            <Trash2Icon /> Remove
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button size="sm" disabled={saving} onClick={() => void save()}>
+          Save
+        </Button>
+      </div>
+    </div>
   )
 }

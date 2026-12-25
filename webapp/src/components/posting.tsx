@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type { JobDetail } from '@/api/types'
+import { Markdown } from '@/components/markdown'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { splitHeadings } from '@/lib/format'
@@ -15,8 +14,8 @@ interface Props {
 export function Posting({ job, onSave }: Props) {
   if (!job.description) return job.enriched ? <PasteDescription onSave={onSave} /> : <div className="text-sm text-muted-foreground">No description yet: the next run reads it from the posting.</div>
   return (
-    <article className="prose prose-sm prose-neutral max-w-3xl min-w-0 wrap-anywhere text-foreground/90 dark:prose-invert prose-headings:text-sm prose-headings:font-semibold [&_li]:my-0.5 [&_p]:whitespace-pre-line [&>:first-child]:mt-0">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{splitHeadings(job.description)}</ReactMarkdown>
+    <article>
+      <Markdown text={splitHeadings(job.description)} className="max-w-3xl prose-headings:text-sm prose-headings:font-semibold" />
     </article>
   )
 }

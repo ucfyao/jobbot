@@ -111,7 +111,7 @@ def test_only_config_files_and_form_values_can_be_changed(client: TestClient) ->
     send = {"name": "settings.yaml", "values": {"submit": {"auto_submit": True}}}
     # of `submit`, only single named keys
     assert client.patch("/api/config/values", json=send).status_code == 404
-    refused = {"submit.auto_require_no_risk_flags": 404, "data_dir": 404, "notify.command": 404}
+    refused = {"data_dir": 404, "notify.command": 404, "server.port": 404}
     refused |= {"gate.typo": 422, "gate.a.b": 422, "stages.scoring.model": 422}  # names jobbot does not know
     for path, code in refused.items():
         body = {"name": "settings.yaml", "values": {path: "x"}}
@@ -123,7 +123,7 @@ def test_a_value_is_set_alone_and_leaves_edits_made_since(client: TestClient, co
 
     def save(values: dict) -> int:
         return client.patch(
-            "/api/config/values", json={"name": "settings.yaml", "values": values}
+            "/api/config/values", json={"name": "settings.yaml", "values": values, "confirmed": True}
         ).status_code
 
     client.get("/api/config")  # a form opens, then the file is edited by hand
@@ -149,7 +149,7 @@ def test_saving_unchanged_forms_leaves_the_files_as_they_are(client: TestClient,
     view = client.get("/api/config").json()
     names = ("settings.yaml", "employers.yaml")
     before = {name: (config_dir / name).read_text() for name in names}
-    for key in ("search", "platforms", "gate", "draft", "providers", "stages", "track"):
+    for key in ("search", "gate", "draft", "providers", "stages", "track"):
         body = {"name": "settings.yaml", "values": {key: view["settings"][key]}}
         assert client.patch("/api/config/values", json=body).status_code == 200
     for key in ("greenhouse", "lever", "ashby", "workday", "career_pages"):
@@ -196,11 +196,6 @@ def test_a_master_cv_is_deleted_unless_it_is_needed(client: TestClient, config_d
 
     masters = config_dir / "masters"
     client.put("/api/config/file", json={"name": "masters/go.md", "text": "# Go\n"})
-    client.patch(
-        "/api/config/values", json={"name": "settings.yaml", "values": {"gate.baseline_master": "go"}}
-    )
-    assert delete("masters/go.md") == 409  # scoring compares jobs with it
-    client.patch("/api/config/values", json={"name": "settings.yaml", "values": {"gate.baseline_master": ""}})
     assert delete("masters/go.md") == 204
     assert not (masters / "go.md").exists() and (masters / "go.md.bak").read_text() == "# Go\n"
     assert (
@@ -296,3 +291,77 @@ def test_a_file_that_does_not_load_is_read_with_what_is_wrong(client: TestClient
     path = config_dir / "settings.yaml"
     path.write_text(path.read_text().replace("match_threshold: 70", "match_threshold: 700"))
     assert [p["loc"] for p in problems("settings.yaml")] == ["gate.match_threshold"]
+
+
+def test_a_problem_names_its_line(client: TestClient, config_dir: Path) -> None:
+    path = config_dir / "settings.yaml"
+    path.write_text("search:\n  queries:\n    - keywords: a\n    - keywords: b\n      town: York\n")
+    problems = client.get("/api/config/file", params={"name": "settings.yaml"}).json()["problems"]
+    assert [(p["loc"], p["line"]) for p in problems] == [("search.queries.1.town", 5)]
+    assert (
+        client.get("/api/config").json()["problems"][0].startswith("settings.yaml: line 5 search.queries.1")
+    )
+
+
+def test_sending_without_asking_is_confirmed_in_a_form_and_in_the_text(
+    client: TestClient, config_dir: Path
+) -> None:
+    path = config_dir / "settings.yaml"
+
+    def save(values: dict, **more: bool) -> tuple[int, str]:
+        body = {"name": "settings.yaml", "values": values, **more}
+        got = client.patch("/api/config/values", json=body)
+        return got.status_code, got.json().get("detail", {}).get("confirm", {}).get("action", "")
+
+    ask = (409, "Send without asking")
+    assert save({"submit.auto_submit": True}) == ask
+    assert not load_settings(config_dir).submit.auto_submit  # nothing was written
+    text = path.read_text().replace("auto_submit: false", "auto_submit: true")
+    whole = {"name": "settings.yaml", "text": text}
+    assert client.put("/api/config/file", json=whole).status_code == 409
+    assert client.put("/api/config/file", json={**whole, "confirmed": True}).status_code == 200
+    # On already: only a lower score sends more than before.
+    assert save({"submit.auto_min_score": 90})[0] == 200
+    assert save({"submit.auto_min_score": 80}) == ask
+    assert save({"gate.match_threshold": 60})[0] == 200
+    assert save({"submit.auto_submit": False})[0] == 200
+
+
+def test_the_password_for_job_sites_is_changed_only_once_confirmed(client: TestClient) -> None:
+    def save(password: str, **more: bool) -> int:
+        body = {"name": "answers.yaml", "values": {"account_password": password}, **more}
+        return client.patch("/api/config/values", json=body).status_code
+
+    assert save("made-up-1") == 200  # the first one takes nothing away
+    assert save("made-up-2") == 409 and save("") == 409
+    assert save("made-up-2", confirmed=True) == 200
+
+
+def test_a_save_is_taken_back_whole_unless_the_file_was_changed_since(
+    client: TestClient, config_dir: Path
+) -> None:
+    path = config_dir / "settings.yaml"
+    before = path.read_text()
+
+    def undo(name: str = "settings.yaml") -> int:
+        return client.post("/api/config/undo", json={"name": name}).status_code
+
+    assert undo() == 409  # nothing was saved yet
+    body = {"name": "settings.yaml", "values": {"search.queries": []}}
+    assert client.patch("/api/config/values", json=body).status_code == 200
+    after = path.read_text()
+    assert undo() == 200 and path.read_text() == before  # the searches are back with their quotes
+    assert undo() == 200 and path.read_text() == after  # and the undo can be undone
+    path.write_text(after + "# by hand\n")
+    assert undo() == 409 and path.read_text().endswith("# by hand\n")
+    assert undo("../x") == 409
+
+
+def test_an_added_answer_is_written_like_the_others(client: TestClient, config_dir: Path) -> None:
+    rules = [
+        *client.get("/api/config").json()["answers"]["answers"],
+        {"match": ["first aid"], "answer": "No"},
+    ]
+    body = {"name": "answers.yaml", "values": {"answers": rules}}
+    assert client.patch("/api/config/values", json=body).status_code == 200
+    assert '- match: ["first aid"]\n' in (config_dir / "answers.yaml").read_text()

@@ -1,4 +1,4 @@
-import { CopyIcon, Loader2Icon, ShieldAlertIcon } from 'lucide-react'
+import { CopyIcon, ShieldAlertIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { installSchedule, removeSchedule } from '@/api/client'
@@ -28,7 +28,7 @@ function draftOf(s: ScheduleView): Draft {
   return { on: s.installed, at: s.at ?? '08:00', steps }
 }
 
-/** The daily run: a macOS launch agent (elsewhere, a command to run once), not a config key. Each save installs it again. */
+/** The daily run: a macOS launch agent (elsewhere, a command to run once), not a config key. Each change installs it again. */
 export function DailyRun({ schedule, onChange, missing }: { schedule: ScheduleView | null; onChange: () => void; missing: number }) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
@@ -51,20 +51,23 @@ export function DailyRun({ schedule, onChange, missing }: { schedule: ScheduleVi
       </div>
     )
   const was = draftOf(schedule)
-  const dirty = draft.on !== was.on || (draft.on && (draft.at !== was.at || String(draft.steps) !== String(was.steps)))
 
-  async function save(next: Draft) {
+  async function save(next: Draft, undone = false) {
+    if (JSON.stringify(next) === JSON.stringify(was) && !undone) return
+    setDraft(next)
     setSaving(true)
+    const undo = undone ? null : { label: 'Undo', onClick: () => void save(was, true) }
     try {
       if (next.on) {
         await installSchedule(next.at, DAILY.filter((step) => next.steps.includes(step.id)).flatMap((step) => step.stages))
-        toast.success(`jobbot runs every day at ${next.at}`)
+        toast.success(`jobbot runs every day at ${next.at}`, { id: 'schedule', duration: 6000, action: undo })
       } else {
         await removeSchedule()
-        toast.success('The daily run is off')
+        toast.success('The daily run is off', { id: 'schedule', duration: 6000, action: undo })
       }
       onChange()
     } catch (error) {
+      setDraft(was)
       toast.error(errorText(error))
     } finally {
       setSaving(false)
@@ -74,13 +77,13 @@ export function DailyRun({ schedule, onChange, missing }: { schedule: ScheduleVi
   return (
     <div>
       {unready}
-      <Row title="Run every day" hint={schedule.installed && schedule.last_exit ? schedule.last_exit : undefined}>
-        <Switch checked={draft.on} onCheckedChange={(on) => setDraft({ ...draft, on })} aria-label="Run every day" />
+      <Row title="Run every day" help="Adds a background item to this Mac. It runs only while you are logged in, and never applies." hint={schedule.installed && schedule.last_exit ? schedule.last_exit : undefined}>
+        <Switch checked={draft.on} disabled={saving} onCheckedChange={(on) => void save({ ...draft, on })} aria-label="Run every day" />
       </Row>
       {draft.on && (
         <>
           <Row title="Time">
-            <Input type="time" aria-label="Time" value={draft.at} onChange={(e) => e.target.value && setDraft({ ...draft, at: e.target.value })} />
+            <Input type="time" aria-label="Time" value={draft.at} disabled={saving} onChange={(e) => e.target.value && setDraft({ ...draft, at: e.target.value })} onBlur={() => void save(draft)} />
           </Row>
           <Row title="Steps" wide>
             <div className="grid gap-x-4 sm:grid-cols-2">
@@ -88,7 +91,8 @@ export function DailyRun({ schedule, onChange, missing }: { schedule: ScheduleVi
                 <Label key={step.id} className="min-h-9 cursor-pointer gap-3 font-normal">
                   <Checkbox
                     checked={draft.steps.includes(step.id)}
-                    onCheckedChange={() => setDraft({ ...draft, steps: DAILY.map((s) => s.id).filter((id) => (id === step.id) !== draft.steps.includes(id)) })}
+                    disabled={saving || String(draft.steps) === step.id} // one step stays: with none there is nothing to run
+                    onCheckedChange={() => void save({ ...draft, steps: DAILY.map((s) => s.id).filter((id) => (id === step.id) !== draft.steps.includes(id)) })}
                   />
                   {step.title}
                 </Label>
@@ -97,14 +101,6 @@ export function DailyRun({ schedule, onChange, missing }: { schedule: ScheduleVi
           </Row>
         </>
       )}
-      <div className="flex flex-wrap items-center gap-3 py-3">
-        <p className="min-w-0 flex-1 basis-60 text-xs text-muted-foreground">
-          {draft.on && 'Saving adds a background item to this Mac. It runs only while you are logged in.'}
-        </p>
-        <Button size="sm" disabled={!dirty || saving || (draft.on && draft.steps.length === 0)} onClick={() => save(draft)}>
-          {saving && <Loader2Icon className="animate-spin" />} Save
-        </Button>
-      </div>
       {draft.on && schedule.guarded.length > 0 && (
         <Alert className="mt-3 border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
           <ShieldAlertIcon />

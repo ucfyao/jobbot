@@ -83,9 +83,8 @@ class ApplyReport:
 
 
 def auto_approves(rules: SubmitSettings, score: int | None, risk_flags: list[str]) -> bool:
-    if not rules.auto_submit or score is None or score < rules.auto_min_score:
-        return False
-    return not (rules.auto_require_no_risk_flags and risk_flags)
+    """Whether to send without asking. One with something to check always waits for the person."""
+    return rules.auto_submit and score is not None and score >= rules.auto_min_score and not risk_flags
 
 
 def _move(conn: sqlite3.Connection, app_id: int, *path: Status, note: str = "") -> None:

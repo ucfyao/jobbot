@@ -12,6 +12,7 @@ Routes (all under /api):
   GET  /task                                -> TaskState | null  (the one background run, with its decisions)
   POST /runs                                -> TaskState        body: RunRequest
   POST /task/stop                           -> TaskState
+  GET  /cv/preview?name=                    -> the PDF          (a master CV, printed from its text)
   PATCH /config/values                      -> ConfigSaved      body: ValueSave
   POST /decisions/{id}                      -> TaskState        body: DecisionAnswer
   GET  /decisions/{id}/screenshot           -> the PNG
@@ -315,6 +316,7 @@ class ConfigView(BaseModel):
     answers: dict | None
     indeed_available: bool | None = None  # None: no country set yet
     problems: list[str]  # files that do not load, and masters that disagree with the profile
+    help: dict[str, str]  # what each setting is for: "settings.gate.match_threshold"
 
 
 class ConfigText(BaseModel):
@@ -327,6 +329,12 @@ class ConfigText(BaseModel):
 class ConfigSave(BaseModel):
     name: str
     text: str
+    confirmed: bool = False  # the person said yes to what a sensitive change does
+
+
+class ConfigUndo(BaseModel):
+    name: str
+    confirmed: bool = False
 
 
 class ValueSave(BaseModel):
@@ -334,6 +342,7 @@ class ValueSave(BaseModel):
 
     name: Literal["settings.yaml", "employers.yaml", "profile.yaml", "answers.yaml"]
     values: dict[str, Any] = Field(min_length=1)
+    confirmed: bool = False
 
 
 class CvImported(BaseModel):

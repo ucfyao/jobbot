@@ -29,7 +29,7 @@ REPLY = {"role": "Data Engineer", "contact": CONTACT, "markdown": "# Robin Sampl
 def make(conn: sqlite3.Connection, tmp_path: Path, reply: object) -> tuple[LLM, FakeProvider]:
     fake = FakeProvider([reply])
     providers = {"claude": fake, "codex": fake}
-    llm = LLM(Settings(data_dir=tmp_path), conn, providers=providers, cache=Cache(tmp_path / "cache"))  # type: ignore[arg-type]
+    llm = LLM(Settings(), conn, providers=providers, cache=Cache(tmp_path / "cache"))  # type: ignore[arg-type]
     return llm, fake
 
 

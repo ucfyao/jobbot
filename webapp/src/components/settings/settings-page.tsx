@@ -1,72 +1,89 @@
-import { TriangleAlertIcon } from 'lucide-react'
-import { getConfig } from '@/api/client'
-import type { SetupItem } from '@/api/types'
+import { PlugIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
+import type { MissingItem } from '@/api/types'
+import { PageLink } from '@/components/page-link'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useRefreshable } from '@/hooks/useRefreshable'
+import { useConfig } from '@/hooks/useConfig'
 import { brokenFile } from '@/lib/config-files'
-import { ConfigBlocks } from './config-blocks'
+import { cn } from '@/lib/utils'
+import { hashOf, type SettingsTab, type View } from '@/lib/view'
+import { AboutYou } from './about-you'
+import { TOUCH } from './form-kit'
+import { IntegrationsSettings } from './integrations-settings'
+
+const TABS: { id: SettingsTab; title: string; icon: React.ReactNode }[] = [
+  { id: 'profile', title: 'About you', icon: <UserIcon /> },
+  { id: 'integrations', title: 'Integrations', icon: <PlugIcon /> },
+]
 
 interface Props {
   busy: boolean
-  setup: SetupItem[]
-  at: { id: string } | null // the block to show
+  view: View
+  onGo: (change: Partial<View>) => void
+  missing: MissingItem[]
+  at: { id: string } | null // the field or block to go to
   runOpen: boolean // the Run dialog changes the same files: they are read again when it closes
   onSaved: () => void // a saved file may finish a setup step
-  onRun: () => void
-  onNext: (() => void) | null // the setup step after this page, when it is not done
+  onRun: (item: MissingItem) => void
 }
 
-// Finger-sized controls on a touch screen; a mouse keeps the compact ones.
-const TOUCH =
-  'pointer-coarse:[&_[data-slot=button]]:min-h-11 pointer-coarse:[&_[data-slot=button]]:min-w-11 pointer-coarse:[&_[data-slot=input]]:h-11 pointer-coarse:[&_[data-slot=select-trigger]]:h-11 pointer-coarse:[&_[data-slot=textarea]]:py-2.5'
-
-export function SettingsPage({ busy, setup, at, runOpen, onSaved, onRun, onNext }: Props) {
-  const config = useRefreshable(getConfig, [runOpen])
+export function SettingsPage({ busy, view, onGo, missing, at, runOpen, onSaved, onRun }: Props) {
+  const config = useConfig(!runOpen, onSaved)
+  const tab = view.settings
   // A file that does not load says so in its own block.
-  const problems = (config.data?.problems ?? []).filter((p) => !brokenFile([p]))
-  const state = (id: 'linkedin' | 'gmail', name: string, done: string) => {
-    const item = setup.find((i) => i.id === id)
-    return item && `${name}: ${item.done ? done : item.detail}`
-  }
+  const problems = (config.view?.problems ?? []).filter((p) => !brokenFile([p]))
 
   return (
-    <div className={`mx-auto w-full max-w-3xl space-y-4 ${TOUCH}`}>
-      <h1 className="text-lg font-semibold">Settings</h1>
-      {problems.length > 0 && (
-        <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
-          <TriangleAlertIcon />
-          <AlertTitle>Config to look at</AlertTitle>
-          <AlertDescription className="text-amber-900/80 dark:text-amber-200/80">
-            <ul className="list-disc pl-4">
-              {problems.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
-      )}
-      {config.data ? (
-        <ConfigBlocks
-          config={config.data}
-          signIns={[state('linkedin', 'LinkedIn', 'signed in'), state('gmail', 'Gmail', 'connected')].filter(Boolean).join(' · ')}
-          busy={busy}
-          at={at}
-          onSaved={() => {
-            config.refresh()
-            onSaved()
-          }}
-          onRun={onRun}
-          onNext={onNext}
-        />
-      ) : (
-        <>
-          <Skeleton className="h-40" />
-          <Skeleton className="h-32" />
-        </>
-      )}
-      <ThemeToggle />
+    <div className={cn('flex w-full flex-col gap-6 lg:flex-row lg:gap-10', TOUCH)}>
+      {/* On a narrow screen the tabs come first and the theme last. */}
+      <div className="contents lg:sticky lg:top-0 lg:block lg:w-44 lg:shrink-0 lg:self-start">
+        <nav aria-label="Settings" className="-mx-1 flex gap-1 lg:mx-0 lg:flex-col">
+          {TABS.map((t) => (
+            <PageLink
+              key={t.id}
+              href={hashOf({ ...view, tab: 'settings', settings: t.id })}
+              aria-current={tab === t.id ? 'page' : undefined}
+              onGo={() => onGo({ settings: t.id })}
+              className={cn(
+                'flex items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:text-muted-foreground',
+                tab === t.id && 'bg-foreground/8 font-medium hover:bg-foreground/8 [&_svg]:text-foreground',
+              )}
+            >
+              {t.icon}
+              {t.title}
+            </PageLink>
+          ))}
+        </nav>
+        <ThemeToggle className="order-last border-t pt-4 lg:mt-6" />
+      </div>
+
+      <div className="min-w-0 flex-1 space-y-6 lg:max-w-4xl">
+        <h1 className="sr-only">{TABS.find((t) => t.id === tab)?.title}</h1>
+        {problems.length > 0 && (
+          <Alert className="border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
+            <TriangleAlertIcon />
+            <AlertTitle>Config to look at</AlertTitle>
+            <AlertDescription className="text-amber-900/80 dark:text-amber-200/80">
+              <ul className="list-disc pl-4">
+                {problems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        )}
+        {tab === 'integrations' ? (
+          <IntegrationsSettings busy={busy} />
+        ) : config.view ? (
+          <AboutYou config={config} view={config.view} missing={missing} at={at} onRun={onRun} />
+        ) : (
+          <div className="space-y-4">
+            <Skeleton className="h-40" />
+            <Skeleton className="h-32" />
+          </div>
+        )}
+      </div>
     </div>
   )
 }

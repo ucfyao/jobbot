@@ -23,10 +23,11 @@ from pydantic import BaseModel, Field, ValidationError
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.representer import RoundTripRepresenter
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from jobbot.apply.answers import AnswerRule
 from jobbot.domain.models import CandidateProfile
-from jobbot.settings import ConfigModel, Employers, Settings, explain
+from jobbot.settings import ConfigModel, Employers, Settings, explain, help_of
 
 Kind = Literal["yaml", "markdown"]
 
@@ -38,14 +39,42 @@ class FieldError(BaseModel):
 
 
 def _describe(error: FieldError) -> str:
-    where = error.loc or (f"line {error.line}" if error.line else "")
+    where = " ".join(part for part in (f"line {error.line}" if error.line else "", error.loc) if part)
     return f"{where}: {error.message}" if where else error.message
+
+
+def _line_of(text: str, loc: str) -> int | None:
+    """The line of the setting at `loc` ("search.queries.0.keywords"), or of the deepest part there is."""
+    node, line = yaml.compose(text), None
+    for key in loc.split("."):
+        if isinstance(node, yaml.MappingNode):
+            found = next(((k, v) for k, v in node.value if k.value == key), None)
+            if found is None:
+                break
+            line, node = found[0].start_mark.line + 1, found[1]
+        elif isinstance(node, yaml.SequenceNode) and key.isdigit() and int(key) < len(node.value):
+            node = node.value[int(key)]
+            line = node.start_mark.line + 1
+        else:
+            break
+    return line
 
 
 class Invalid(Exception):
     def __init__(self, errors: list[FieldError]) -> None:
-        super().__init__("; ".join(_describe(e) for e in errors))
+        super().__init__(errors)
         self.errors = errors
+
+    def __str__(self) -> str:
+        return "; ".join(_describe(e) for e in self.errors)  # lines are added after it is raised
+
+
+class Sensitive(Exception):
+    """A change the person must confirm first: it sends for them, or touches an account."""
+
+    def __init__(self, title: str, text: str, action: str) -> None:
+        super().__init__(title)
+        self.title, self.text, self.action = title, text, action
 
 
 class InUse(Exception):
@@ -53,8 +82,18 @@ class InUse(Exception):
 
 
 class AnswersFile(ConfigModel):
-    answers: list[AnswerRule] = Field(default_factory=list)
-    account_password: str = ""
+    account_password: str = Field(
+        default="",
+        description="Some job sites (Workday, iCIMS) need an account before you can apply. jobbot makes "
+        "it, or signs in, with your email and this password. Empty: those forms are left for you. Use a "
+        "password you use nowhere else: it is kept as plain text on this computer and sent to the AI "
+        "model when it fills in a form.",
+    )
+    answers: list[AnswerRule] = Field(
+        default_factory=list,
+        description="Your answers to questions on forms. They win over your details; a question without one "
+        "is asked of you.",
+    )
 
 
 _MODELS: dict[str, type[BaseModel]] = {
@@ -64,11 +103,19 @@ _MODELS: dict[str, type[BaseModel]] = {
     "answers.yaml": AnswersFile,
 }
 _TEXT = ("preferences.md", "cover_template.md")
+
+
+def explanations() -> dict[str, str]:
+    """What every setting is for, by file and path ("settings.gate.match_threshold"): the `?` of the page."""
+    files = {"settings": Settings, "profile": CandidateProfile, "answers": AnswersFile}
+    return {f"{name}.{path}": text for name, model in files.items() for path, text in help_of(model).items()}
+
+
 _MASTER = re.compile(r"^masters/[a-z0-9][a-z0-9_-]*\.md$")
 # What the forms may change: whole sections, or single keys of one ("submit.auto_submit"). The rest of
-# `submit`, `notify`, `server` and `data_dir` are left to the file editor.
+# `submit`, `notify` and `server` are left to the file editor.
 FORM_KEYS = {
-    "settings.yaml": {"search", "platforms", "gate", "draft", "providers", "stages", "track", "mail"}
+    "settings.yaml": {"search", "gate", "draft", "providers", "stages", "track", "mail"}
     | {"submit.auto_submit", "submit.auto_min_score", "submit.max_per_run"}
     | {"submit.agent_max_steps", "submit.by_hand_sites"},
     "employers.yaml": set(Employers.model_fields),
@@ -104,6 +151,7 @@ class ConfigDir:
         self.folder = folder
         self.on_saved = on_saved or (lambda _name: None)
         self._writing = threading.Lock()  # requests run on several threads
+        self._last: dict[str, tuple[str, str]] = {}  # each file's text before and after its latest save
 
     def path(self, name: str) -> Path:
         if not allowed(name):
@@ -140,7 +188,43 @@ class ConfigDir:
             raise Invalid([FieldError(loc="", message=message, line=line)]) from error
         if not isinstance(data, dict):
             raise Invalid([FieldError(loc="", message="the file must hold key: value pairs at the top")])
-        return ConfigDir._valid(name, data)
+        try:
+            return ConfigDir._valid(name, data)
+        except Invalid as error:
+            for each in error.errors:
+                each.line = _line_of(text, each.loc)
+            raise
+
+    def _ask_first(self, name: str, wanted: Any) -> None:
+        """Raises Sensitive when the file, saved as `wanted`, would do what the person has to confirm."""
+        try:
+            now = self.check(name, self.read(name))
+        except Invalid:
+            now = _MODELS[name]() if name in _MODELS else None
+        if isinstance(wanted, Settings) and isinstance(now, Settings) and wanted.submit.auto_submit:
+            score = wanted.submit.auto_min_score
+            if now.submit.auto_submit and score >= now.submit.auto_min_score:
+                return
+            raise Sensitive(
+                "Send applications without asking you?",
+                f"Apply sends every application that scores {score} and up with nothing to check, at once. "
+                "A sent application cannot be taken back.",
+                "Send without asking",
+            )
+        if isinstance(wanted, AnswersFile) and isinstance(now, AnswersFile):
+            if now.account_password in ("", wanted.account_password):
+                return
+            gone = not wanted.account_password
+            raise Sensitive(
+                "Clear the password for job sites?" if gone else "Change the password for job sites?",
+                "jobbot signs in with it to the accounts it made. "
+                + (
+                    "Without it, forms that need an account are left for you."
+                    if gone
+                    else "It does not change it on the sites."
+                ),
+                "Clear password" if gone else "Change password",
+            )
 
     @staticmethod
     def _valid(name: str, data: dict[str, Any]) -> BaseModel:
@@ -186,35 +270,44 @@ class ConfigDir:
 
     # ── Writing ──────────────────────────────────────────────────────────────
 
-    def write(self, name: str, text: str) -> None:
-        self.check(name, text)
+    def write(self, name: str, text: str, *, confirmed: bool = False) -> None:
+        """Save a file. Raises Sensitive for a change to confirm, unless it is `confirmed`."""
+        wanted = self.check(name, text)
+        if not confirmed:
+            self._ask_first(name, wanted)
         path = self.path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
+        before = self.read(name)
         if path.is_file():
-            path.with_name(path.name + ".bak").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+            path.with_name(path.name + ".bak").write_text(before, encoding="utf-8")
         tmp = path.with_name(f".{path.name}.tmp")
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
+        self._last[name] = (before, text)
         self.on_saved(name)
+
+    def undo(self, name: str, *, confirmed: bool = False) -> None:
+        """Take the latest save of a file back, comments and all. Raises InUse when there is none, or when
+        the file was changed by hand since."""
+        before, after = self._last.get(name, (None, None))
+        if before is None:
+            raise InUse("there is nothing to undo")
+        if self.read(name) != after:
+            raise InUse(f"{name} was changed since: nothing was undone")
+        self.write(name, before, confirmed=confirmed)
 
     def delete_master(self, name: str) -> None:
         """Remove a master CV; its text stays beside the others as <file>.bak. Raises InUse for the last
-        one and for the one scoring compares jobs with."""
+        one."""
         path = self.path(name)
         if not _MASTER.match(name) or not path.is_file():
             raise KeyError(name)
         with self._writing:
             if sum(f.name.startswith("masters/") for f in self.files()) < 2:
                 raise InUse("this is your only master CV, and tailoring needs one: add another first")
-            try:
-                baseline = self.check("settings.yaml", self.read("settings.yaml")).gate.baseline_master
-            except Invalid:
-                baseline = ""
-            if baseline == path.stem:
-                raise InUse("scoring compares jobs with this CV: pick another in Run → Score first")
             os.replace(path, path.with_name(path.name + ".bak"))
 
-    def update_values(self, name: str, values: dict[str, Any]) -> None:
+    def update_values(self, name: str, values: dict[str, Any], *, confirmed: bool = False) -> None:
         """Set single values from a form ("gate.match_threshold": 73) in one write. Everything else in the
         file stays as it is now, comments and edits made since the form was opened included.
 
@@ -240,9 +333,11 @@ class ConfigDir:
                     raise KeyError(path)
                 at[keys[-1]] = value
             wanted = self._valid(name, {**current, **sections}).model_dump(mode="json")
-            self._update_sections(name, sections, wanted)
+            self._update_sections(name, sections, wanted, confirmed)
 
-    def _update_sections(self, name: str, sections: dict[str, Any], wanted: dict[str, Any]) -> None:
+    def _update_sections(
+        self, name: str, sections: dict[str, Any], wanted: dict[str, Any], confirmed: bool
+    ) -> None:
         """Write whole sections, keeping the file's comments and other keys. `wanted`: what the file is to
         mean then, defaults filled in."""
         rt = YAML()
@@ -277,7 +372,7 @@ class ConfigDir:
             doc[key] = changed[key]
         if redo:
             merged = _dump(rt, doc)
-        self.write(name, merged)
+        self.write(name, merged, confirmed=confirmed)
 
 
 class _Representer(RoundTripRepresenter):
@@ -305,6 +400,18 @@ def _drop_none(value: Any) -> Any:
     if isinstance(value, list):
         return [_drop_none(v) for v in value]
     return value
+
+
+def _new_row(item: Any) -> Any:
+    """A row added to a list, its own short lists on one line, as in the templates."""
+    if not isinstance(item, dict):
+        return item
+    row = CommentedMap(item)
+    for key, value in item.items():
+        if isinstance(value, list) and all(isinstance(v, str) for v in value):
+            row[key] = CommentedSeq(DoubleQuotedScalarString(v) for v in value)
+            row[key].fa.set_flow_style()
+    return row
 
 
 def _merge(raw: Any, loaded: Any, new: Any) -> Any:
@@ -336,7 +443,7 @@ def _merge(raw: Any, loaded: Any, new: Any) -> Any:
                 unused.remove(at)  # an edited row: laid over the row it was, so only the edited field changes
                 items.append(_merge(raw[at], full[at], item))
             else:
-                items.append(item)
+                items.append(_new_row(item))
         seq = CommentedSeq(items)
         if raw.fa.flow_style():
             seq.fa.set_flow_style()

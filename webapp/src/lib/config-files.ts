@@ -13,7 +13,7 @@ export function lineOf(text: string, path: string): number {
   return line + 1
 }
 
-/** The block of the Settings page that edits each file. */
+/** The block of Settings → About you for each file. */
 export const BLOCK_OF: Record<FormFile, string> = {
   'profile.yaml': 'details',
   'answers.yaml': 'fixed-answers',
