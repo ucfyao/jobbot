@@ -1,12 +1,12 @@
 ---
-version: 1
+version: 2
 ---
 Evaluate this job posting for the candidate $name. Do THREE things:
 
 1. MATCH: rate 0-100 how well the job fits. Weigh BOTH capability fit (can they do it,
    is the seniority right — penalize too-junior and too-senior) AND preference fit
    (location, work style, domain, hard constraints below; a violated hard constraint
-   like required citizenship/clearance, or a non-engineering role, should score low).
+   like required citizenship/clearance should score low).
 2. MASTER: pick the SINGLE best master CV slug for tailoring (from the list below).
 3. LEGIT: screen for ghost-job / scam signals (specific tech named? team/org context?
    realistic requirements? internal contradictions?). Every signal has legitimate

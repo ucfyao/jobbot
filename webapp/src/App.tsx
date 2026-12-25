@@ -10,7 +10,7 @@ import { JobList } from '@/components/job-list'
 import { MailBanner } from '@/components/mail/mail-dialog'
 import { RunButton } from '@/components/run/run-button'
 import { RunConsole } from '@/components/run/run-console'
-import { RunDialog, type RunPane } from '@/components/run/run-dialog'
+import { RunDialog, type RunPane, TO_ADD } from '@/components/run/run-dialog'
 import { SegmentTabs } from '@/components/segment-tabs'
 import { fieldOf } from '@/components/settings/about-you'
 import { SettingsPage } from '@/components/settings/settings-page'
@@ -399,7 +399,7 @@ export default function App() {
 
   function goSetup(id: SetupId) {
     if (id === 'profile' || id === 'masters') openSettings() // the top, where what is still needed is listed
-    else if (id === 'preferences') openSettings('p-wants')
+    else if (id === 'preferences') openRun('score')
     else if (id === 'answers') openSettings(BLOCK_OF['answers.yaml'])
     else if (id === 'searches' || id === 'first_run') openRun('find')
     else if (id === 'schedule') openRun('daily')
@@ -754,7 +754,7 @@ export default function App() {
                 setup.refresh()
                 config.refresh()
               }}
-              onRun={() => openRun('find')}
+              onRun={(item) => openRun(TO_ADD[item.key]?.pane)}
             />
           )}
         </main>
@@ -791,7 +791,6 @@ export default function App() {
         stageNeeds={setup.data?.stage_needs ?? {}}
         onConfigSaved={() => setup.refresh()}
         onFill={(item) => {
-          if (item.where.startsWith('Run')) return setRunPane('find') // filled in here, in Find jobs
           setRunOpen(false)
           openSettings(fieldOf(item.key))
         }}

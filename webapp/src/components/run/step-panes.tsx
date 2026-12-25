@@ -1,5 +1,10 @@
+import { PencilIcon } from 'lucide-react'
+import { useState } from 'react'
 import type { Overview, SettingsValues } from '@/api/types'
 import { NumberRow, Pick, Row, SwitchRow } from '@/components/run/run-fields'
+import { Help } from '@/components/settings/form-kit'
+import { IconAction } from '@/components/settings/icon-action'
+import { MarkdownFile } from '@/components/settings/markdown-file'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import type { Config } from '@/hooks/useConfig'
@@ -17,9 +22,53 @@ const andUp = (n: number) => `${n} and up`
 const upTo = (n: number) => `Up to ${n}`
 const days = (n: number) => `${n} days`
 
+interface WritingProps {
+  id: string // of what starts it while it is empty
+  title: string
+  file: string
+  help: string
+  placeholder: string
+  example?: string
+  notes?: boolean
+  onSaved: () => void
+}
+
+/** What the person tells the model in their own words, for one step. Unlike the settings around it, it has a Save button. */
+function Writing({ title, help, ...text }: WritingProps) {
+  const [editing, setEditing] = useState(false)
+  return (
+    <section aria-label={title} className="mb-3">
+      <div className="flex min-h-8 items-center gap-1.5 text-sm">
+        {title}
+        <Help of={title} text={help} />
+        {!editing && <IconAction label="Edit" of={title} icon={<PencilIcon />} className="ml-auto" onClick={() => setEditing(true)} />}
+      </div>
+      <MarkdownFile {...text} label={title} editing={editing} onEditing={setEditing} className="mx-0 my-0 border-input" />
+    </section>
+  )
+}
+
+const LETTER_EXAMPLE = `Keep it under 250 words, in a plain and friendly tone.
+
+Paragraph 1: the role, and the one piece of your work closest to it.
+
+Paragraph 2: two concrete results from your CV that match the job's main requirements.
+
+Paragraph 3: why this company, in one or two specific sentences.
+`
+
 export function ScorePane({ config, settings: { gate } }: Props) {
   return (
     <div>
+      <Writing
+        id="run-wants"
+        title="The work you want"
+        file="preferences.md"
+        help="The AI scores every job against this and your CV. Say what you want, and what a job must not have. Kept in preferences.md."
+        placeholder="For example: mid-level data analyst in retail or health, Leeds or remote. No night shifts, no roles that need a security clearance."
+        notes
+        onSaved={config.reload}
+      />
       <NumberRow config={config} path="gate.match_threshold" value={gate.match_threshold} title="Passing score" options={[60, 65, 70, 75, 80]} min={0} max={100} text={andUp} />
       <SwitchRow config={config} path="gate.drop_high_ghost_risk" value={gate.drop_high_ghost_risk} title="Leave out likely ghost jobs" />
     </div>
@@ -57,7 +106,20 @@ export function ApprovePane({ config, settings: { submit }, overview, onReview }
 }
 
 export function CoverPane({ config, settings: { draft } }: Props) {
-  return <SwitchRow config={config} path="draft.cover_on_ready" value={draft.cover_on_ready} title="Write it when a CV is approved" />
+  return (
+    <div>
+      <Writing
+        id="run-letter"
+        title="Cover letter style"
+        file="cover_template.md"
+        help="Instructions for the AI, used for every new cover letter. Empty: it decides the structure. Kept in cover_template.md."
+        placeholder="For example: three short paragraphs, plain tone, always mention that I can start in two weeks."
+        example={LETTER_EXAMPLE}
+        onSaved={config.reload}
+      />
+      <SwitchRow config={config} path="draft.cover_on_ready" value={draft.cover_on_ready} title="Write it when a CV is approved" />
+    </div>
+  )
 }
 
 interface ApplyProps extends Props {

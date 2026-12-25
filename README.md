@@ -172,9 +172,9 @@ run: here 173 postings to score.
 
 jobbot tailors only from what you give it. Open **Settings → About you** and upload your CV as a PDF:
 jobbot reads it into a master CV and lists the contact details it found, for you to check and save. Then add
-your work rights and the work you want. Nothing here is saved before you press
-**Save**, and a save has an **Undo**; in **Run…** a change is saved at once. The CVs and longer texts are
-Markdown, shown laid out: click one to edit it as it will look. The buttons beside a CV preview it as a PDF (its
+your work rights. Nothing here is saved before you press
+**Save**, and a save has an **Undo**; in **Run…** a change is saved at once, longer texts
+apart. CVs and longer texts are Markdown, shown laid out: click one to edit it as it will look. The buttons beside a CV preview it as a PDF (its
 text as jobbot has it, not the tailored CV a job gets), edit its text, replace it with a PDF, or delete it.
 The `?` beside a name says what it is for; the files say the same in their comments.
 
@@ -193,9 +193,9 @@ yourself or with Claude (see [Claude Code skills](#claude-code-skills)):
 |---|---|---|
 | `config/profile.yaml` | Your name, contact details, work rights and sponsorship, notice period. Optional: an address | **required** |
 | `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `main.md`, or `analyst.md` and `engineer.md`). Put everything true in them; tailoring only selects and rewords | **required** |
-| `config/preferences.md` | The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
+| `config/preferences.md` | The work you want, on the page in **Run… → Score**. The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
 | `config/answers.yaml` | Fixed answers for application forms (Answers for forms: expected salary and others). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
-| `config/cover_template.md` | Instructions for your cover letters: structure, length, tone, what to mention (Cover letter style). They are not filled in like a form, and every letter ends with "Kind regards" and your name. `init` does not write it; **Use an example** on the page gives you one to edit. Without it the model picks the structure | optional |
+| `config/cover_template.md` | Instructions for your cover letters: structure, length, tone, what to mention (**Run… → Cover letter**). They are not filled in like a form, and every letter ends with "Kind regards" and your name. `init` does not write it; **Use an example** there gives you one to edit. Without it the model picks the structure | optional |
 
 `jobbot init` writes the YAML files and `preferences.md` with comments that explain every field, with short examples. A master CV
 is plain Markdown in any layout; it must hold your name as in the profile. A common
@@ -240,7 +240,9 @@ all the same, and the form is handed to you.
 
 The defaults work. In **Run…**, each under the step it belongs to:
 
-- The passing score (Score), and how many CVs to tailor per run (Write CV).
+- The work you want, in plain words, which every job is scored against with your CV, and the passing score
+  (Score). A title or company you never want is better left out in Find jobs: it is then not scored at all.
+- How many CVs to tailor per run (Write CV).
 - The score from which a job needs no second look (Approve CV). It approves the CV and, if you turn on
   *Send without asking* (Apply), sends the application too. One with something to check always waits for you.
 - The provider: `claude` or `codex` (Models).

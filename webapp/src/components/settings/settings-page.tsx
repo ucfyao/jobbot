@@ -25,7 +25,7 @@ interface Props {
   at: { id: string } | null // the field or block to go to
   runOpen: boolean // the Run dialog changes the same files: they are read again when it closes
   onSaved: () => void // a saved file may finish a setup step
-  onRun: () => void
+  onRun: (item: MissingItem) => void
 }
 
 export function SettingsPage({ busy, view, onGo, missing, at, runOpen, onSaved, onRun }: Props) {

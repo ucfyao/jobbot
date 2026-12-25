@@ -56,10 +56,11 @@ function inShort(id: StepId, { search, gate, draft, submit, track }: SettingsVal
   }
 }
 
-// What Find jobs still needs, in a few words, and the field it is filled in at.
-const TO_ADD: Record<string, { text: string; field: string }> = {
-  country: { text: 'Choose a country', field: 'run-country' },
-  searches: { text: 'Add a search', field: 'run-searches' },
+// What a run needs that is filled in here: the step it belongs to, in a few words, and its field.
+export const TO_ADD: Record<string, { pane: StepId; text: string; field: string } | undefined> = {
+  country: { pane: 'find', text: 'Choose a country', field: 'run-country' },
+  searches: { pane: 'find', text: 'Add a search', field: 'run-searches' },
+  preferences: { pane: 'score', text: 'Say what you want', field: 'run-wants' },
 }
 
 interface Props {
@@ -115,15 +116,15 @@ export function RunDialog({
   const nowhere = settings !== null && choice.steps.includes('find') && settings.search.sites.length === 0 && !companies
   const current = STEPS.find((step) => step.id === pane) ?? EVERY_RUN.find((entry) => entry.id === pane) ?? STEPS[0]
 
-  const toAdd = missing.find((item) => item.key in TO_ADD) // the first thing Find jobs still needs
+  /** The first thing a step still needs. */
+  const toAdd = (id: RunPane) => missing.map((item) => TO_ADD[item.key]).find((add) => add?.pane === id)
 
   /** What stands under a name on the left: how it is set up, or what it still needs. */
   function under(id: RunPane): string {
     if (id === 'daily') return schedule.data?.installed ? `Every day at ${schedule.data.at}` : 'Off'
     if (!settings) return ''
     if (id === 'models') return settings.providers.default === 'codex' ? 'Codex' : 'Claude'
-    if (id === 'find' && toAdd) return TO_ADD[toAdd.key].text
-    return inShort(id, settings, choice.dryRun)
+    return toAdd(id)?.text ?? inShort(id, settings, choice.dryRun)
   }
 
   async function start() {
@@ -171,10 +172,10 @@ export function RunDialog({
     return (
       <li key={id} className={cn('flex items-center rounded-lg hover:bg-muted/60 has-[button[data-row]:focus-visible]:bg-muted/60', pane === id && 'md:bg-muted md:hover:bg-muted')}>
         {tick}
-        <button type="button" data-row aria-current={pane === id ? 'true' : undefined} onClick={() => show(id, id === 'find' && toAdd ? TO_ADD[toAdd.key].field : undefined)} className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+        <button type="button" data-row aria-current={pane === id ? 'true' : undefined} onClick={() => show(id, toAdd(id)?.field)} className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm">{title}</span>
-            <span className={cn('block truncate text-xs text-muted-foreground', id === 'find' && toAdd && 'text-amber-700 dark:text-amber-400')}>{under(id)}</span>
+            <span className={cn('block truncate text-xs text-muted-foreground', toAdd(id) && 'text-amber-700 dark:text-amber-400')}>{under(id)}</span>
           </span>
           {count > 0 && (
             <span title={text} className="text-xs text-muted-foreground tabular-nums">
@@ -323,15 +324,18 @@ export function RunDialog({
             <AlertTitle>Fill these in first: the steps you ticked use them</AlertTitle>
             <AlertDescription className="text-amber-900/80 dark:text-amber-200/80">
               <ul className="space-y-1">
-                {blocking.map((item) => (
-                  <li key={item.key} className="flex flex-wrap items-center gap-x-2">
-                    <span className="font-medium">{item.label}</span>
-                    <span className="text-xs">({item.why})</span>
-                    <Button size="sm" variant="link" className="h-auto p-0" onClick={() => onFill(item)}>
-                      {item.where}
-                    </Button>
-                  </li>
-                ))}
+                {blocking.map((item) => {
+                  const add = TO_ADD[item.key]
+                  return (
+                    <li key={item.key} className="flex flex-wrap items-center gap-x-2">
+                      <span className="font-medium">{item.label}</span>
+                      <span className="text-xs">({item.why})</span>
+                      <Button size="sm" variant="link" className="h-auto p-0" onClick={() => (add ? show(add.pane, add.field) : onFill(item))}>
+                        {item.where}
+                      </Button>
+                    </li>
+                  )
+                })}
               </ul>
             </AlertDescription>
           </Alert>
@@ -350,7 +354,7 @@ export function RunDialog({
                       ? `${blocking.length} to fill in first.`
                       : ''}
           </p>
-          <Button disabled={busy || starting || nowhere || asText || ticked.length === 0 || configErrors.length > 0 || blocking.length > 0} onClick={start}>
+          <Button disabled={busy || starting || nowhere || asText || ticked.length === 0 || configErrors.length > 0 || blocking.length > 0} onClick={() => leavePane(() => void start())}>
             <PlayIcon /> Run {ticked.length} step{ticked.length === 1 ? '' : 's'}
           </Button>
         </div>

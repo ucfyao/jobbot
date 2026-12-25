@@ -35,7 +35,7 @@ export function MarkdownFile({ id, file, label, placeholder, example, notes, req
 
   if (editing)
     return (
-      <div className="space-y-2">
+      <div className="space-y-2" data-escape="own">
         <Suspense fallback={<Skeleton className="h-40" />}>
           <Editor label={label} value={text.text} placeholder={placeholder} onChange={text.setText} />
         </Suspense>
