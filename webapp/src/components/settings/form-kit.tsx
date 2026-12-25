@@ -193,9 +193,6 @@ export function Section({ id, title, file, description, help, action, children }
   )
 }
 
-/** The name of a part of a block. */
-export const Group = ({ title }: { title: string }) => <h3 className="mt-4 mb-1 text-sm font-medium">{title}</h3>
-
 export function Problems({ errors }: { errors: { message: string }[] }) {
   return errors.length > 0 ? <FieldError errors={errors} /> : null
 }

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 import { Section } from './form-kit'
 import { IconAction } from './icon-action'
 import { MarkdownFile } from './markdown-file'
-import { AddCvDialog, dropTarget, notPdf } from './read-cv'
+import { AddCvDialog, dropTarget, NO_PDF, notPdf } from './read-cv'
 
 /** A short number for a text, for an address that changes with it but does not hold it. */
 const stamp = (text: string) => [...text].reduce((n, c) => (n * 31 + (c.codePointAt(0) ?? 0)) >>> 0, 0)
@@ -20,13 +20,14 @@ const titleOf = (file: string) => file.slice('masters/'.length, -'.md'.length)
 interface Props {
   files: string[] // "masters/main.md", …
   queries: SearchQuery[] // to say which searches use each
+  noPdf: boolean // Codex reads it, which takes text only
   who: string // the contact details under the name on each
   onSaved: () => void
   onContact: (contact: CvImported['contact']) => void // the contact details a CV gives
 }
 
 /** The person's CVs. Upload always adds one, saved at once. */
-export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
+export function YourCv({ files, queries, noPdf, who, onSaved, onContact }: Props) {
   const [busy, setBusy] = useState(false) // a CV is being read
   const [error, setError] = useState('')
   const [over, setOver] = useState(false) // a file is held above the block
@@ -70,7 +71,7 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
   /** Adds a file that was picked or dropped. */
   function add(file: File | undefined) {
     if (!file) return
-    const wrong = notPdf(file)
+    const wrong = noPdf ? NO_PDF : notPdf(file)
     if (wrong) return setError(wrong)
     void read(file)
   }
@@ -189,7 +190,7 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
           </>
         )}
       </Section>
-      <AddCvDialog open={adding} onOpenChange={setAdding} busy={busy} error={error} onFile={add} onText={(text) => void read(text)} onClosed={() => !dialog.current.added && addButton.current?.focus()} />
+      <AddCvDialog open={adding} noPdf={noPdf} onOpenChange={setAdding} busy={busy} error={error} onFile={add} onText={(text) => void read(text)} onClosed={() => !dialog.current.added && addButton.current?.focus()} />
     </div>
   )
 }

@@ -8,12 +8,11 @@ import type { Config } from '@/hooks/useConfig'
 import { show } from '@/lib/show'
 import { leave, useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
-import { Field, Group, Help, Problems, Row, SaveBar, TagInput, TextField, TOUCH } from './form-kit'
+import { Help, Problems, TagInput, TextField, TOUCH } from './form-kit'
 import { IconAction } from './icon-action'
 
 // Questions the profile answers (apply/answers.py from_profile): a fixed answer would win over it.
 const PROFILE_OWNS = ['work right', 'authorized to work', 'authorised to work', 'sponsor', 'visa', 'notice period', 'when can you start', 'earliest start', 'first name', 'given name', 'last name', 'surname', 'family name', 'full name', 'email', 'phone', 'mobile']
-export const PASSWORD = 'Job site password'
 export const ANSWER_TO = 'Answer to' // how the name of each answer's field starts
 const ADD = 'add-answer' // the button in the header
 const SHOWN = 8 // more are a click away
@@ -144,31 +143,6 @@ export function FixedAnswers({ config, answers, open, onOpen }: Props) {
         </DialogContent>
       </Dialog>
       <Problems errors={config.problemsAt('answers')} />
-      <Password config={config} saved={answers.account_password} />
-    </div>
-  )
-}
-
-/** Not an answer: a line across the whole card and its own name set it apart from the list. */
-function Password({ config, saved }: { config: Config; saved: string }) {
-  const [typed, setTyped] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const changed = typed !== null && typed.trim() !== saved
-  useUnsaved(PASSWORD, changed && !saving)
-
-  async function save() {
-    if (saving || typed === null || !changed) return
-    setSaving(true)
-    if (await config.save('answers.yaml', 'account_password', typed.trim())) setTyped(null)
-    setSaving(false)
-  }
-  return (
-    <div className="-mx-3 mt-4 border-t px-3 sm:-mx-4 sm:px-4">
-      <Group title="Accounts on job sites" />
-      <Row title={PASSWORD} help={config.help('answers.account_password')} htmlFor="a-password" changed={changed} errors={config.problemsAt('account_password')} className="max-w-xl">
-        <Field id="a-password" quiet={false} label={PASSWORD} type="password" autoComplete="new-password" placeholder="Not set: you fill in forms that need an account" value={typed ?? saved} onChange={setTyped} onEnter={() => void save()} onEscape={typed !== null ? () => setTyped(null) : undefined} />
-      </Row>
-      <SaveBar changes={changed ? 1 : 0} saving={saving} onSave={() => void save()} onCancel={() => setTyped(null)} />
     </div>
   )
 }
