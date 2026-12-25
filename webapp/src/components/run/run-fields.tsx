@@ -1,35 +1,114 @@
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Help, Problems, TagInput } from '@/components/settings/form-kit'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import type { Config } from '@/hooks/useConfig'
 import { cn } from '@/lib/utils'
 
+/** Darker than the usual edge of a box, which is hard to see on white. */
+export const TICK = 'border-muted-foreground'
+
+/** The name of a setting. The `?` stays with its last word when the name wraps. */
+function Name({ title, help, htmlFor }: { title: string; help?: string; htmlFor?: string }) {
+  const cut = title.lastIndexOf(' ') + 1
+  const Text = htmlFor ? 'label' : 'span'
+  return (
+    <span className="text-sm">
+      {cut > 0 && <Text htmlFor={htmlFor}>{title.slice(0, cut)}</Text>}
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+        <Text htmlFor={htmlFor}>{title.slice(cut)}</Text>
+        <Help of={title} text={help} />
+      </span>
+    </span>
+  )
+}
+
 interface RowProps {
   title: string
   help?: string
   hint?: React.ReactNode // about the value as it is now; what the setting is for goes in `help`
-  wide?: boolean // the control under the name
+  htmlFor?: string // the field the name belongs to
+  layout?: 'columns' | 'switch' | 'wide' // `switch`: as wide as it is, at the right edge; `wide`: under the name
   errors?: { message: string }[]
   children: React.ReactNode
 }
 
-/** One setting: what it is on the left, its control on the right (or under it, when `wide`). */
-export function Row({ title, help, hint, wide, errors = [], children }: RowProps) {
-  return (
-    <div className={cn('py-2', !wide && 'grid grid-cols-[minmax(0,1fr)_10.5rem] items-center gap-4')}>
-      <div className={cn(wide && 'mb-2')}>
-        <div className="flex items-center gap-1.5 text-sm">
-          {title}
-          <Help of={title} text={help} />
+/** One setting: its name on the left, its control on the right. On a phone the control goes under the name, but a switch stays beside it. */
+export function Row({ title, help, hint, htmlFor, layout = 'columns', errors = [], children }: RowProps) {
+  const name = <Name {...{ title, help, htmlFor }} />
+  const below = (
+    <>
+      {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
+      <Problems errors={errors} />
+    </>
+  )
+  if (layout === 'switch')
+    return (
+      <div className="flex items-center justify-between gap-4 py-1.5">
+        <div className="flex min-h-8 min-w-0 flex-col justify-center pointer-coarse:min-h-11">
+          {name}
+          {below}
         </div>
-        {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
-        {!wide && <Problems errors={errors} />}
+        {children}
       </div>
-      <div className={cn(!wide && 'flex justify-end')}>{children}</div>
-      {wide && <Problems errors={errors} />}
+    )
+  const columns = layout === 'columns'
+  return (
+    <div className={cn('py-1.5', columns && 'sm:grid sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-x-3')}>
+      {/* As high as a control, so that the name is level with its first line. */}
+      <div className={cn('mb-1.5', columns && 'sm:mb-0 sm:py-1.5 sm:pointer-coarse:py-3')}>{name}</div>
+      <div className="flex min-w-0 flex-col gap-1">
+        {children}
+        {below}
+      </div>
+    </div>
+  )
+}
+
+type ButtonProps = { onClick: () => void; 'aria-expanded'?: boolean; 'aria-label'?: string }
+
+interface ButtonRowProps extends Omit<RowProps, 'layout' | 'htmlFor' | 'children'>, ButtonProps {
+  status?: string
+  action: string
+}
+
+/** Something set up elsewhere, or further down: how it stands, and the button that goes there. */
+export function ButtonRow({ status, action, title, help, hint, errors, ...button }: ButtonRowProps) {
+  return (
+    <Row {...{ title, help, hint, errors }}>
+      <div className="flex items-center gap-3">
+        <span className="min-w-0 flex-1 text-sm text-muted-foreground">{status}</span>
+        <Button variant="outline" {...button}>
+          {action}
+        </Button>
+      </div>
+    </Row>
+  )
+}
+
+interface TicksProps<T extends string> {
+  label: string
+  options: readonly { id: T; title: string }[]
+  ticked: readonly string[]
+  disabled?: (id: T) => boolean
+  onChange: (ticked: T[]) => void
+}
+
+/** Several of a few things, each with a box to tick. */
+export function Ticks<T extends string>({ label, options, ticked, disabled, onChange }: TicksProps<T>) {
+  return (
+    <div role="group" aria-label={label} className="grid grid-cols-2 gap-x-2">
+      {options.map(({ id, title }) => (
+        <Label key={id} className="min-h-8 cursor-pointer gap-2.5 font-normal pointer-coarse:min-h-11">
+          <Checkbox className={TICK} checked={ticked.includes(id)} disabled={disabled?.(id)} onCheckedChange={() => onChange(options.map((o) => o.id).filter((other) => (other === id) !== ticked.includes(other)))} />
+          {title}
+        </Label>
+      ))}
     </div>
   )
 }
@@ -143,7 +222,7 @@ export function NumberRow({ config, path, value, title, hint, explain, disabled,
 /** A list of words in settings.yaml, by its path. */
 export function TagsRow({ config, path, value, title, explain, placeholder }: SettingProps & { value: string[]; placeholder: string }) {
   return (
-    <Row title={title} wide help={explain ? config.help(`settings.${path}`) : undefined} errors={config.problemsAt(path)}>
+    <Row title={title} help={explain ? config.help(`settings.${path}`) : undefined} errors={config.problemsAt(path)}>
       <TagInput aria-label={title} placeholder={placeholder} value={value} onChange={(v) => void config.save('settings.yaml', path, v)} />
     </Row>
   )
@@ -151,7 +230,7 @@ export function TagsRow({ config, path, value, title, explain, placeholder }: Se
 
 export function SwitchRow({ config, path, value, title, hint, explain }: SettingProps & { value: boolean }) {
   return (
-    <Row title={title} help={explain ? config.help(`settings.${path}`) : undefined} hint={hint} errors={config.problemsAt(path)}>
+    <Row title={title} help={explain ? config.help(`settings.${path}`) : undefined} hint={hint} layout="switch" errors={config.problemsAt(path)}>
       <Switch checked={value} onCheckedChange={(on) => config.save('settings.yaml', path, on)} aria-label={title} />
     </Row>
   )

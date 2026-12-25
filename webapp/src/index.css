@@ -143,6 +143,21 @@
   .live-flash { display: none; }
 }
 
+/* Run with no step ticked: the boxes to tick light up twice, or without motion once and still. */
+@keyframes tick-flash {
+  0%, 50%, 100% { box-shadow: 0 0 0 0 transparent; }
+  25%, 75% { box-shadow: 0 0 0 4px rgb(245 158 11 / 55%); }
+}
+.tick-flash [data-slot="checkbox"] {
+  animation: tick-flash 1.2s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes tick-flash-still {
+    from, to { box-shadow: 0 0 0 4px rgb(245 158 11 / 55%); }
+  }
+  .tick-flash [data-slot="checkbox"] { animation: tick-flash-still 1.2s; }
+}
+
 /* The Run button: pale tints of Claude's clay. At rest it is still; on hover the tints drift and a halo comes up. */
 .run-glow {
   --run-line: inset 0 0 0 1px rgb(235 179 156 / 50%);

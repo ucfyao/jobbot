@@ -1,4 +1,4 @@
-import { CircleHelpIcon, Loader2Icon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { CircleHelpIcon, Loader2Icon, Trash2Icon, XIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -265,7 +265,7 @@ export function Rows<T extends Record<string, string>>({ rows, columns, blank, o
     <div className="space-y-2">
       {rows.map((row, i) => (
         <div key={i} className="flex gap-2">
-          <div className="grid flex-1 grid-cols-2 gap-2 sm:grid-cols-(--columns)" style={{ '--columns': `repeat(${columns.length}, minmax(0, 1fr))` } as React.CSSProperties}>
+          <div className={cn('grid flex-1 gap-2', columns.length > 2 && 'grid-cols-2')}>
             {columns.map(([key, label]) => (
               <Input key={key} aria-label={label} placeholder={label} value={row[key]} onChange={(ev) => onChange(rows.map((r, j) => (j === i ? { ...r, [key]: ev.target.value } : r)))} />
             ))}
@@ -275,8 +275,8 @@ export function Rows<T extends Record<string, string>>({ rows, columns, blank, o
           </Button>
         </div>
       ))}
-      <Button variant="outline" size="sm" onClick={() => onChange([...rows, { ...blank }])}>
-        <PlusIcon /> Add
+      <Button variant="outline" className="ml-auto flex" onClick={() => onChange([...rows, { ...blank }])}>
+        Add
       </Button>
     </div>
   )

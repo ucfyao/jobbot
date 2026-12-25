@@ -3,17 +3,16 @@ import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { installSchedule, removeSchedule } from '@/api/client'
 import type { MissingItem, ScheduleView } from '@/api/types'
-import { Row, SwitchRow } from '@/components/run/run-fields'
+import { Row, SwitchRow, Ticks } from '@/components/run/run-fields'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import type { Config } from '@/hooks/useConfig'
 import { errorText } from '@/lib/format'
 import { STEPS, type StepId } from '@/lib/steps'
+import { cn } from '@/lib/utils'
 
 const DAILY = STEPS.filter((step) => step.id !== 'apply') // it never applies
 
@@ -29,6 +28,13 @@ function draftOf(s: ScheduleView): Draft {
   return { on: s.installed, at: s.at ?? '08:00', steps }
 }
 
+/** How the last run ended, from what launchctl says, such as "last exit code = 0"; nothing when it went well. */
+function lastRun(lastExit: string): string | undefined {
+  if (lastExit.includes('never exited')) return 'Not run yet'
+  const code = /= (-?\d+)/.exec(lastExit)?.[1]
+  return code && code !== '0' ? `The last run failed (code ${code})` : undefined
+}
+
 /** The daily run: a macOS launch agent (elsewhere, a command to run once), not a config key. Each change installs it again. */
 export function DailyRun({ schedule, onChange, config, missing: all, stageNeeds }: { schedule: ScheduleView | null; onChange: () => void; config: Config; missing: MissingItem[]; stageNeeds: Record<string, string[]> }) {
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -41,7 +47,7 @@ export function DailyRun({ schedule, onChange, config, missing: all, stageNeeds 
   const stages = DAILY.filter((step) => draft.steps.includes(step.id)).flatMap((step) => step.stages)
   const missing = all.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key))).length
   const unready = missing > 0 && (
-    <p className="text-sm text-amber-700 dark:text-amber-400">
+    <p className={cn('mb-3 text-sm', draft.on || !schedule.supported ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
       {missing} detail{missing === 1 ? '' : 's'} still to fill in: until then each daily run stops before it starts, and the brief says why.
     </p>
   )
@@ -49,7 +55,7 @@ export function DailyRun({ schedule, onChange, config, missing: all, stageNeeds 
     return (
       <div>
         {unready}
-        <Row title={schedule.by_hand_how ?? 'Schedule it yourself'} wide>
+        <Row title={schedule.by_hand_how ?? 'Schedule it yourself'} layout="wide">
           <code className="block overflow-x-auto rounded-md bg-muted p-3 text-xs break-all whitespace-pre-wrap">{schedule.by_hand}</code>
         </Row>
       </div>
@@ -81,7 +87,7 @@ export function DailyRun({ schedule, onChange, config, missing: all, stageNeeds 
   return (
     <div>
       {unready}
-      <Row title="Run every day" help="Adds a background item to this Mac. It runs only while you are logged in, and never applies." hint={schedule.installed && schedule.last_exit ? schedule.last_exit : undefined}>
+      <Row title="Run every day" help="Adds a background item to this Mac. It runs only while you are logged in, and never applies." hint={schedule.installed && lastRun(schedule.last_exit)} layout="switch">
         <Switch checked={draft.on} disabled={saving} onCheckedChange={(on) => void save({ ...draft, on })} aria-label="Run every day" />
       </Row>
       {draft.on && (
@@ -89,19 +95,9 @@ export function DailyRun({ schedule, onChange, config, missing: all, stageNeeds 
           <Row title="Time">
             <Input type="time" aria-label="Time" value={draft.at} disabled={saving} onChange={(e) => e.target.value && setDraft({ ...draft, at: e.target.value })} onBlur={() => void save(draft)} />
           </Row>
-          <Row title="Steps" wide>
-            <div className="grid gap-x-4 sm:grid-cols-2">
-              {DAILY.map((step) => (
-                <Label key={step.id} className="min-h-9 cursor-pointer gap-3 font-normal">
-                  <Checkbox
-                    checked={draft.steps.includes(step.id)}
-                    disabled={saving || String(draft.steps) === step.id} // one step stays: with none there is nothing to run
-                    onCheckedChange={() => void save({ ...draft, steps: DAILY.map((s) => s.id).filter((id) => (id === step.id) !== draft.steps.includes(id)) })}
-                  />
-                  {step.title}
-                </Label>
-              ))}
-            </div>
+          <Row title="Steps">
+            {/* One step stays: with none there is nothing to run. */}
+            <Ticks label="Steps" options={DAILY} ticked={draft.steps} disabled={(id) => saving || String(draft.steps) === id} onChange={(steps) => void save({ ...draft, steps })} />
           </Row>
           {config.view?.settings && <SwitchRow config={config} path="notify.macos" value={config.view.settings.notify.macos} title="Notify me after a run" explain />}
         </>
