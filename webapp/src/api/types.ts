@@ -146,7 +146,7 @@ export interface JobDetail extends JobSummary {
   has_cv: boolean
   has_cover: boolean
   cover_text: string | null
-  cv_text: string | null // what the CV PDF is printed from
+  cv_text: string | null // what the CV PDF is printed from, as Markdown
   outcome: string | null
   undo: Status | null // where taking back its latest change leads, when it can be taken back
   can_edit: boolean // its CV and letter

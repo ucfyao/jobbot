@@ -1,15 +1,16 @@
-import { ExternalLinkIcon, PencilIcon, RefreshCwIcon } from 'lucide-react'
-import { useState } from 'react'
+import { RefreshCwIcon } from 'lucide-react'
+import { Suspense, useState } from 'react'
 import { cvUrl } from '@/api/client'
 import type { JobDetail } from '@/api/types'
+import { CvView } from '@/components/cv-view'
+import { MarkdownEditor } from '@/components/settings/markdown-file'
 import { UnsavedNote } from '@/components/unsaved-note'
-import { SectionTitle } from '@/components/section-title'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useDraft } from '@/lib/drafts'
-
 
 // It fills its column, which has the job beside it when there is room.
 const SECTION = 'flex min-w-0 max-w-3xl flex-1 flex-col gap-2 @4xl:max-w-none'
@@ -43,16 +44,12 @@ export function CvSection({ job, busy, onSave, onRedraft }: Props) {
   if (canEdit && (editing || draft.dirty)) {
     return (
       <section className={SECTION}>
-        <div className="flex flex-1 flex-col overflow-hidden rounded-lg border">
-          <Textarea
-            aria-label="CV text"
-            autoFocus={editing}
-            value={draft.text}
-            onChange={(e) => draft.change(e.target.value)}
-            className="field-sizing-fixed h-[70vh] flex-1 resize-none rounded-none border-0 px-4 py-3 font-mono text-xs leading-relaxed shadow-none focus-visible:ring-0 lg:h-auto lg:min-h-96"
-          />
-          <div className="flex items-center gap-2 border-t px-4 py-2">
-            <UnsavedNote draft={draft} what="CV" otherwise="Keep the header lines first and the section titles (SUMMARY, EXPERIENCE…) in capitals." />
+        <div className="space-y-2">
+          <Suspense fallback={<Skeleton className="h-[70vh]" />}>
+            <MarkdownEditor label="CV text" value={draft.text} onChange={draft.change} plain tall />
+          </Suspense>
+          <div className="sticky -bottom-4 z-10 -mx-1 -mb-2 flex items-center gap-2 border-t bg-background px-1 py-2">
+            <UnsavedNote draft={draft} what="CV" otherwise="Each job and project is a Subheading, with its dates on the next line." />
             <Button variant="ghost" size="sm" disabled={saving} onClick={close}>
               {draft.dirty ? 'Discard changes' : 'Cancel'}
             </Button>
@@ -69,26 +66,21 @@ export function CvSection({ job, busy, onSave, onRedraft }: Props) {
   const src = `${cvUrl(job.application_id)}?v=${encodeURIComponent(job.updated_at)}`
   return (
     <section className={SECTION}>
-      <SectionTitle>
-        <span className="mr-auto text-sm font-semibold text-foreground normal-case">Your CV for this job</span>
-        {canEdit && (
-          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-            <PencilIcon /> Edit
-          </Button>
-        )}
-        {canRedraft && (
-          <Button variant="ghost" size="sm" aria-expanded={asking} disabled={busy} onClick={() => setAsking(!asking)}>
-            <RefreshCwIcon /> Regenerate
-          </Button>
-        )}
-        <Button variant="ghost" size="sm" asChild>
-          <a href={src} target="_blank" rel="noreferrer">
-            Full size <ExternalLinkIcon />
-          </a>
-        </Button>
-      </SectionTitle>
-      {asking && canRedraft && <RedraftForm job={job} busy={busy} onClose={() => setAsking(false)} onRedraft={onRedraft} />}
-      <iframe title="Tailored CV" src={`${src}#view=FitH&navpanes=0`} className="h-[70vh] w-full rounded-lg border bg-muted lg:h-auto lg:min-h-96 lg:flex-1" />
+      <CvView
+        title="Your CV for this job"
+        src={src}
+        onEdit={canEdit ? () => setEditing(true) : undefined}
+        actions={
+          canRedraft && (
+            <Button variant="ghost" size="sm" aria-expanded={asking} disabled={busy} onClick={() => setAsking(!asking)}>
+              <RefreshCwIcon /> Regenerate
+            </Button>
+          )
+        }
+        className="lg:h-auto lg:min-h-96 lg:flex-1"
+      >
+        {asking && canRedraft && <RedraftForm job={job} busy={busy} onClose={() => setAsking(false)} onRedraft={onRedraft} />}
+      </CvView>
     </section>
   )
 }

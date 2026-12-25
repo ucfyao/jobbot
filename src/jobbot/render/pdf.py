@@ -4,7 +4,7 @@ The CV: parse the assembled text into one-column HTML with plain section names, 
 headless Chromium. The text stays selectable, with no tables or images, so an ATS reads it. Page size
 is A4, and every value is HTML-escaped.
 The cover letter: a plain business letter.
-A master CV: its Markdown as it stands, for the person to look over.
+A master CV: its Markdown in the look of the tailored CV, for the person to look over.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ def parse_resume(text: str) -> dict:
     header: list[str] = []
     body_start = 0
     for i, line in enumerate(lines):
-        if line.strip().upper() == "SUMMARY":
+        if line.strip().upper() == "SUMMARY" or line.strip() in SECTION_TITLES:
             body_start = i
             break
         if line.strip():
@@ -67,22 +67,26 @@ def parse_skills(text: str) -> list[tuple[str, str]]:
     for line in text.strip().split("\n"):
         if ":" in line:
             category, value = line.split(":", 1)
-            rows.append((category.strip(), value.strip()))
+            rows.append((f"{category.strip()}:", value.strip()))
+        elif line.strip():
+            rows.append(("", line.strip()))
     return rows
 
 
 def parse_entries(text: str) -> list[dict]:
-    """Entries of a title line, an optional subtitle line, then '- ' bullets."""
+    """Entries of a title line, an optional subtitle line, then '- ' bullets; an empty line ends one."""
     entries: list[dict] = []
     current: dict | None = None
+    ended = False
     for line in text.strip().split("\n"):
         stripped = line.strip()
         if not stripped:
+            ended = True
             continue
         if stripped.startswith(("- ", "• ")):
             if current:
                 current["bullets"].append(stripped[2:].strip())
-        elif current is None or current["bullets"]:
+        elif current is None or current["bullets"] or ended:
             if current:
                 entries.append(current)
             current = {"title": stripped, "subtitle": "", "bullets": []}
@@ -90,6 +94,7 @@ def parse_entries(text: str) -> list[dict]:
             current["subtitle"] = stripped
         else:
             current["bullets"].append(stripped)
+        ended = False
     if current:
         entries.append(current)
     return entries
@@ -143,7 +148,7 @@ def build_resume_html(resume: dict, paper: str = "A4") -> str:
         parts.append(_section("Summary", f'<div class="summary">{escape(sections["SUMMARY"])}</div>'))
     if "TECHNICAL SKILLS" in sections:
         rows = "".join(
-            f'<div class="skill-row"><span class="skill-cat">{escape(cat)}:</span> {escape(val)}</div>'
+            f'<div class="skill-row"><span class="skill-cat">{escape(cat)}</span> {escape(val)}</div>'
             for cat, val in parse_skills(sections["TECHNICAL SKILLS"])
         )
         parts.append(_section("Technical Skills", rows))
@@ -153,7 +158,9 @@ def build_resume_html(resume: dict, paper: str = "A4") -> str:
     for key in ("CERTIFICATIONS", "PUBLICATIONS"):
         if sections.get(key):
             items = "".join(
-                f"<li>{escape(line.strip()[2:])}</li>" for line in sections[key].splitlines() if line.strip()
+                f"<li>{escape(line.strip().removeprefix('- '))}</li>"
+                for line in sections[key].splitlines()
+                if line.strip()
             )
             parts.append(_section(SECTION_TITLES[key], f"<ul>{items}</ul>"))
     if "EDUCATION" in sections:
@@ -187,30 +194,58 @@ p {{ margin: 0 0 5.5mm; }}
 </style>{blocks}"""
 
 
-MASTER_CSS = """
-@page { size: PAPER; margin: 16mm 18mm; }
-body { margin: 0; color: #1a1a1a; font: 10pt/1.4 'Calibri', 'Segoe UI', Arial, sans-serif; }
-h1 { margin: 0 0 6px; font-size: 18pt; color: #1a3a5c; }
-h2 { margin: 12px 0 4px; font-size: 11pt; color: #1a3a5c; border-bottom: 1.5px solid #2a7ab5; }
-h3 { margin: 8px 0 2px; font-size: 10pt; }
-h1, h2, h3 { break-after: avoid; }
-p { margin: 0 0 4px; overflow-wrap: anywhere; }
-ul, ol { margin: 0 0 4px; padding-left: 16px; }
+# The look of a tailored CV, for the Markdown of a master.
+MASTER_CSS = (
+    RESUME_CSS
+    + """
+h1 { font-size: 18pt; font-weight: 700; color: #1a3a5c; letter-spacing: 0.5px; }
+.header p { font-size: 9pt; color: #444; }
+h2 { font-size: 10pt; font-weight: 700; color: #1a3a5c; text-transform: uppercase; letter-spacing: 0.8px;
+  border-bottom: 1.5px solid #2a7ab5; padding-bottom: 1px; margin: 5px 0 3px; }
+h3, h4 { font-size: 10pt; font-weight: 600; color: #1a3a5c; margin-top: 4px; }
+h1, h2, h3, h4 { break-after: avoid; }
+p, li { font-size: 9.5pt; overflow-wrap: anywhere; }
+strong { font-weight: 600; color: #1a3a5c; }
+ol { margin-left: 14px; padding: 0; }
 table { border-collapse: collapse; margin: 4px 0; }
-th, td { border: 1px solid #ccc; padding: 2px 6px; text-align: left; vertical-align: top; }
+th, td { border: 1px solid #ccc; padding: 2px 6px; text-align: left; vertical-align: top; font-size: 9.5pt; }
 """
+)
 
 
-def build_master_html(text: str, title: str, paper: str = "A4") -> str:
-    """The Markdown of a master CV as a page. HTML in it is shown as text, and no image is loaded."""
+def _skills_marked(markdown: str) -> str:
+    """The name of each group of skills in bold, as a tailored CV has it."""
+    lines, in_skills = [], False
+    for line in markdown.split("\n"):
+        if line.startswith("#"):
+            in_skills = line.startswith("## ") and "skill" in line.lower()
+        elif in_skills and (group := re.fullmatch(r"((?:[-*] )?)([^:*|`]{1,60}:)( .+)", line)):
+            line = f"{group[1]}**{group[2]}**{group[3]}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def build_master_html(text: str, title: str, paper: str = "A4", location: str = "", contact: str = "") -> str:
+    """The Markdown of a master CV as a page, with the contact details of the profile under the name unless
+    the CV gives its own. HTML in it is shown as text, and no image is loaded."""
     from markdown_it import MarkdownIt
 
-    without_notes = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    without_notes = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL).strip()
     reader = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable("table").disable("image")
-    css = MASTER_CSS.replace("PAPER", paper)
+    top, start, sections = without_notes.partition("\n## ")
+    header = reader.render(top)
+    if top.startswith("# "):
+        if "@" not in top:
+            header += "".join(
+                f'<div class="{name}">{escape(line)}</div>'
+                for name, line in (("location", location), ("contact", contact))
+                if line
+            )
+        header = f'<div class="header">{header}</div>'
+    css = MASTER_CSS.replace("size: A4;", f"size: {paper};", 1)
     return (
         f'<!doctype html><meta charset="utf-8"><title>{escape(title)}</title><style>{css}</style>'
-        f"{reader.render(without_notes)}"
+        f"{header}{reader.render(_skills_marked((start + sections).strip()))}"
     )
 
 

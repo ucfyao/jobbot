@@ -174,8 +174,8 @@ jobbot tailors only from what you give it. Open **Settings → About you** and u
 jobbot reads it into a master CV and fills in the contact details it found, for you to check and save. Your
 name, email and phone are required; add your work rights too, as scoring and forms use them. With CVs there already, **Fill this in from your CV** reads only the details and adds no CV. Nothing here is saved before you press
 **Save**, and a save has an **Undo**; in **Run…** a change is saved at once, longer texts
-apart. CVs and longer texts are Markdown, shown laid out: click one to edit it as it will look. The buttons beside a CV preview it as a PDF (its
-text as jobbot has it, not the tailored CV a job gets), edit its text, replace it with a PDF, or delete it.
+apart. Longer texts are Markdown, edited as they will look. Open a CV to see it as a PDF, in the look of the
+tailored CVs jobs get, and to edit it; the buttons beside it replace it with a PDF or delete it.
 The `?` beside a name says what it is for; the files say the same in their comments.
 
 Reading a CV is one model call, and sends the CV to the model you use with jobbot. `codex` takes no PDF:

@@ -1,8 +1,8 @@
 import { syntaxTree } from '@codemirror/language'
 import { Decoration, type DecorationSet, EditorSelection, type EditorState, EditorView, type Range, ViewPlugin, type ViewUpdate, WidgetType } from '@uiw/react-codemirror'
 
-// Markdown shown laid out while it is edited. The text is never rewritten: marks (#, **, …) are only hidden, and
-// show again on the lines the cursor is on.
+// Markdown shown laid out while it is edited. The text is never rewritten: marks (**, >, …) are only hidden, and
+// show again on the lines the cursor is on. The # of a heading never shows: its look and the style menu say what it is.
 
 class Bullet extends WidgetType {
   eq() {
@@ -16,6 +16,7 @@ class Bullet extends WidgetType {
 }
 
 const hidden = Decoration.replace({})
+const heading = Decoration.replace({ whole: true }) // the cursor steps over it, and Backspace after it takes all of it
 const bullet = Decoration.replace({ widget: new Bullet() })
 const LINES: Record<string, string> = { ATXHeading1: 'md-h1', ATXHeading2: 'md-h2', ATXHeading3: 'md-h3', ATXHeading4: 'md-h3', ATXHeading5: 'md-h3', ATXHeading6: 'md-h3', Blockquote: 'md-quote', Table: 'md-code', FencedCode: 'md-code', CommentBlock: 'md-note' }
 const SPANS: Record<string, string> = { StrongEmphasis: 'md-bold', Emphasis: 'md-italic', Strikethrough: 'md-strike', InlineCode: 'md-code', Link: 'md-link' }
@@ -40,10 +41,14 @@ function decorate(view: EditorView): DecorationSet {
         }
         if (SPANS[name] && end > start) found.push(Decoration.mark({ class: SPANS[name] }).range(start, end))
         const line = doc.lineAt(start)
+        if (name === 'HeaderMark' && start === line.from && doc.sliceString(end, end + 1) === ' ') {
+          found.push(heading.range(start, end + 1))
+          return
+        }
         if (open.has(line.number) || end > line.to || end === start) return
         const parent = node.parent?.name ?? ''
         const withSpace = doc.sliceString(end, end + 1) === ' ' ? end + 1 : end
-        if (name === 'HeaderMark' && parent.startsWith('ATX')) found.push(hidden.range(start, start === line.from ? withSpace : end))
+        if (name === 'HeaderMark' && parent.startsWith('ATX')) found.push(hidden.range(start, end))
         else if (name === 'QuoteMark') found.push(hidden.range(start, withSpace))
         else if (name === 'ListMark' && node.parent?.parent?.name === 'BulletList') found.push(bullet.range(start, end))
         else if (MARKS.has(name) && parent !== 'FencedCode') found.push(hidden.range(start, end))
@@ -64,7 +69,10 @@ export const livePreview = ViewPlugin.fromClass(
       if (update.docChanged || update.viewportChanged || update.selectionSet || update.focusChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = decorate(update.view)
     }
   },
-  { decorations: (plugin) => plugin.decorations },
+  {
+    decorations: (plugin) => plugin.decorations,
+    provide: (plugin) => EditorView.atomicRanges.of((view) => view.plugin(plugin)?.decorations.update({ filter: (_from, _to, { spec }) => spec.whole === true }) ?? Decoration.none),
+  },
 )
 
 // ── What the buttons do ──────────────────────────────────────────────────────

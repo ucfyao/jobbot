@@ -28,8 +28,17 @@ def test_a_master_is_laid_out_as_written() -> None:
         "Letter",
     )
     assert "<h1>Robin Sample</h1>" in html and "<li>Cut costs</li>" in html and "<td>1</td>" in html
-    assert "Tools: SQL<br" in html and "size: Letter;" in html
+    assert "<strong>Tools:</strong> SQL<br" in html and "size: Letter;" in html
     assert "a note" not in html
+
+
+def test_a_master_shows_the_contact_details_unless_it_has_its_own() -> None:
+    plain = build_master_html(
+        "# Robin\n\n## Summary\nx", "main", location="Leeds", contact="r@example.com | <b>"
+    )
+    assert '<div class="location">Leeds</div><div class="contact">r@example.com | &lt;b&gt;</div>' in plain
+    own = build_master_html("# Robin\n\nme@example.org\n\n## Summary\nx", "main", contact="r@example.com")
+    assert "me@example.org" in own and "r@example.com" not in own
 
 
 def test_a_master_cannot_run_or_load_anything() -> None:

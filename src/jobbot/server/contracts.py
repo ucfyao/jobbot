@@ -104,7 +104,7 @@ class JobDetail(JobSummary):
     has_cv: bool = False
     has_cover: bool = False
     cover_text: str | None = None
-    cv_text: str | None = None  # the text the CV PDF is printed from, to edit
+    cv_text: str | None = None  # what the CV PDF is printed from, as Markdown to edit
     outcome: str | None = None
     undo: Status | None = None  # where taking back its latest change leads, if it can be taken back
     can_edit: bool = False  # its CV and letter

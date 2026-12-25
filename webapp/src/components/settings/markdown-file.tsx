@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils'
 import { Outdated } from './as-text'
 import { useTextFile } from './use-text-file'
 
-const Editor = lazy(() =>
+/** The one editor for longer texts; it loads when something is edited. */
+export const MarkdownEditor = lazy(() =>
   import('./markdown-editor').then(
     (m) => ({ default: m.MarkdownEditor }),
     () => ({ default: Outdated }),
@@ -26,10 +27,11 @@ interface Props {
   onEditing: (editing: boolean) => void
   onSaved: () => void
   className?: string // of the text as it is read
+  tall?: boolean // a whole CV
 }
 
 /** A Markdown file: laid out to read, and edited in place. It is long and half-written for a while, so it has a Save button. */
-export function MarkdownFile({ id, file, label, placeholder, example, notes, required, editing, onEditing, onSaved, className }: Props) {
+export function MarkdownFile({ id, file, label, placeholder, example, notes, required, editing, onEditing, onSaved, className, tall }: Props) {
   const text = useTextFile(file, label, onSaved, { notes })
   if (!text.loaded) return <Skeleton className="h-20" />
 
@@ -37,9 +39,9 @@ export function MarkdownFile({ id, file, label, placeholder, example, notes, req
     return (
       <div className="space-y-2" data-escape="own">
         <Suspense fallback={<Skeleton className="h-40" />}>
-          <Editor label={label} value={text.text} placeholder={placeholder} onChange={text.setText} />
+          <MarkdownEditor label={label} value={text.text} placeholder={placeholder} onChange={text.setText} tall={tall} />
         </Suspense>
-        <div className="flex justify-end gap-2">
+        <div className={cn('flex justify-end gap-2', tall && 'sticky -bottom-4 z-10 -mx-1 border-t bg-card px-1 py-2 lg:-bottom-6')}>
           <Button
             size="sm"
             variant="ghost"
