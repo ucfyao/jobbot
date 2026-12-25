@@ -16,7 +16,7 @@ from typing import Any, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from jobbot.llm.cli_base import CLIProvider
-from jobbot.llm.provider import AgentResult, ProviderError
+from jobbot.llm.provider import AgentResult, PdfUnsupported, ProviderError
 from jobbot.llm.schema import strict_json_schema
 
 T = TypeVar("T", bound=BaseModel)
@@ -82,8 +82,16 @@ class CodexCLI(CLIProvider):
         return await self._exec([], wrap(system, prompt), model)
 
     async def complete(
-        self, prompt: str, schema: type[T], *, system: str = "", model: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        system: str = "",
+        model: str | None = None,
+        pdf: bytes | None = None,
     ) -> T:
+        if pdf is not None:
+            raise PdfUnsupported("codex cannot read a PDF: paste the text of your CV instead")
         with tempfile.TemporaryDirectory(prefix="jobbot-schema-") as tmp:
             schema_file = Path(tmp) / "schema.json"
             schema_file.write_text(json.dumps(strict_json_schema(schema)))

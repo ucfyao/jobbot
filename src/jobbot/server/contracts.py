@@ -335,6 +335,14 @@ class ValueSave(BaseModel):
     values: dict[str, Any] = Field(min_length=1)
 
 
+class CvImported(BaseModel):
+    """What a CV says, for the person to look at: nothing is saved yet."""
+
+    name: str  # a free name for it among the master CVs
+    contact: dict[str, str]  # profile.personal keys, only those the CV gives
+    markdown: str
+
+
 class ConfigSaved(BaseModel):
     name: str
     warnings: list[str] = Field(default_factory=list)

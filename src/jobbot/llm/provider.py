@@ -20,6 +20,10 @@ class ProviderError(RuntimeError):
     """The CLI failed or returned something unusable."""
 
 
+class PdfUnsupported(ProviderError):
+    """This CLI cannot take a PDF."""
+
+
 class UsageLimitError(ProviderError):
     """The subscription's usage limit was reached: stop the stage, do not retry today."""
 
@@ -37,9 +41,16 @@ class Provider(Protocol):
     async def complete_text(self, prompt: str, *, system: str = "", model: str | None = None) -> str: ...
 
     async def complete(
-        self, prompt: str, schema: type[T], *, system: str = "", model: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        system: str = "",
+        model: str | None = None,
+        pdf: bytes | None = None,
     ) -> T:
-        """Answer as JSON matching `schema`; raise ProviderError if it does not parse."""
+        """Answer as JSON matching `schema`; raise ProviderError if it does not parse. `pdf` goes with the
+        prompt; a CLI that takes none raises PdfUnsupported."""
         ...
 
     async def run_agent(

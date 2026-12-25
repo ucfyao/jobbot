@@ -401,6 +401,13 @@ export interface ConfigText {
   text: string
 }
 
+/** What a CV says (POST /api/cv/import); nothing is saved yet. */
+export interface CvImported {
+  name: string // a free name among the master CVs
+  contact: Partial<Omit<ProfileValues['personal'], 'address'>>
+  markdown: string
+}
+
 export interface ConfigSaved {
   name: string
   warnings: string[]

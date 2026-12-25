@@ -16,7 +16,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -43,6 +43,7 @@ from jobbot.server.contracts import (
     ConfigText,
     ConfigView,
     CoverSave,
+    CvImported,
     CvSave,
     Decision,
     DecisionAnswer,
@@ -828,6 +829,56 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         except Invalid as error:
             raise _invalid(error) from error
         return _saved(config, body.name)
+
+    @api.post("/api/cv/import")
+    async def import_cv(request: Request) -> CvImported:
+        """Read a CV sent as the request's body (a PDF, or plain text). Writes no file and logs none of it."""
+        from jobbot.facts.cv_import import MAX_BYTES, contact_values, free_name, read_cv
+        from jobbot.llm.client import LLM
+        from jobbot.llm.provider import PdfUnsupported, ProviderError, UsageLimitError
+        from jobbot.llm.quota import QuotaExceeded
+
+        kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if kind not in ("application/pdf", "text/plain"):
+            raise HTTPException(415, "Only a PDF can be uploaded. Save it as a PDF, or paste its text.")
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_BYTES:
+                raise HTTPException(413, "This file is over 10 MB. Save a smaller PDF, or paste its text.")
+        pdf = bytes(body) if kind == "application/pdf" else None
+        text = ""
+        if pdf is not None:
+            if b"%PDF-" not in pdf[:1024]:
+                raise HTTPException(422, "This is not a PDF file. Save your CV as a PDF, or paste its text.")
+        else:
+            try:
+                text = body.decode("utf-8").strip()
+            except UnicodeDecodeError as error:
+                raise HTTPException(422, "This text could not be read.") from error
+            if not text:
+                raise HTTPException(422, "Paste the text of your CV first.")
+
+        conn = connect(settings.data.db, migrate=False)
+        try:
+            found = await read_cv(LLM(settings, conn), pdf=pdf, text=text)
+        except PdfUnsupported as error:
+            raise HTTPException(422, str(error)) from error
+        except (UsageLimitError, QuotaExceeded) as error:
+            raise HTTPException(429, str(error)) from error
+        except ProviderError as error:
+            detail = f"Your CV could not be read: {str(error)[:200]}. Try again, or paste its text."
+            raise HTTPException(502, detail) from error
+        finally:
+            conn.close()
+        taken = {
+            f.name.removeprefix("masters/").removesuffix(".md")
+            for f in config.files()
+            if f.name.startswith("masters/")
+        }
+        return CvImported(
+            name=free_name(found.role, taken), contact=contact_values(found.contact), markdown=found.markdown
+        )
 
     @api.post("/api/decisions/{decision_id}")
     def decide(decision_id: int, body: DecisionAnswer) -> TaskState:

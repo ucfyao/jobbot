@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from jobbot.llm.cli_base import Completed
 from jobbot.llm.codex_cli import CodexCLI, mcp_overrides, wrap
-from jobbot.llm.provider import ProviderError, UsageLimitError
+from jobbot.llm.provider import PdfUnsupported, ProviderError, UsageLimitError
 from tests.llm.conftest import ScriptedRunner, fail, flag
 
 
@@ -110,3 +110,10 @@ async def test_agent_run_passes_mcp_servers(tmp_path: Path) -> None:
     out = await codex(runner, tmp_path).run_agent("fill", system="rules", mcp_config=config, allowed_tools=[])
     assert out.output == "finished"
     assert 'mcp_servers.jobbot-browser.command="py"' in runner.calls[0].command
+
+
+async def test_a_pdf_is_refused_before_codex_starts(tmp_path: Path) -> None:
+    runner = ScriptedRunner([])
+    with pytest.raises(PdfUnsupported, match="paste the text"):
+        await codex(runner, tmp_path).complete("read", Score, pdf=b"%PDF-")
+    assert runner.calls == []

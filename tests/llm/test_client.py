@@ -126,3 +126,14 @@ def test_build_providers_uses_settings(tmp_path: Path) -> None:
     providers = build_providers(settings)
     assert isinstance(providers["claude"], ClaudeCLI) and isinstance(providers["codex"], CodexCLI)
     assert providers["claude"].timeout == 42
+
+
+async def test_a_pdf_reaches_the_provider_and_is_never_cached(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    claude = FakeProvider([{"score": 1}, {"score": 2}])
+    llm = make(conn, tmp_path, claude)
+    assert (await llm.complete("import", "p", Score, pdf=b"%PDF-1")).score == 1
+    assert (await llm.complete("import", "p", Score, pdf=b"%PDF-1")).score == 2
+    assert claude.calls[0].extra["pdf"] == b"%PDF-1"
+    assert not list((tmp_path / "cache").rglob("*.json"))

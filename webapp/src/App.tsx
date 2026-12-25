@@ -381,6 +381,16 @@ export default function App() {
     if (go({ tab: 'settings', settings }) && file) setSettingsFile(file)
   }
 
+  /** About you, at one of its blocks (opened when it is folded away). */
+  function openAbout(id: string) {
+    openSettings('profile')
+    window.setTimeout(() => {
+      const block = document.getElementById(id)
+      block?.closest('details')?.setAttribute('open', '')
+      block?.scrollIntoView({ block: 'start' })
+    }, 300)
+  }
+
   function openRun(pane: RunPane) {
     setRunPane(pane)
     setRunOpen(true)
@@ -389,22 +399,17 @@ export default function App() {
 
   function goSetup(id: SetupId) {
     if (id === 'profile') openSettings('profile')
-    else if (id === 'masters') openSettings('cvs', 'masters/')
-    else if (id === 'preferences') openSettings('cvs', 'preferences.md')
-    else if (id === 'answers') {
-      openSettings('profile')
-      window.setTimeout(() => document.getElementById('fixed-answers')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
-    }
+    else if (id === 'masters') openAbout('your-cv')
+    else if (id === 'preferences') openAbout('p-wants')
+    else if (id === 'answers') openAbout('fixed-answers')
     else if (id === 'searches' || id === 'first_run') openRun('find')
     else if (id === 'schedule') openRun('daily')
     else openSettings('integrations') // sign-ins and Gmail
   }
 
-  // A file that does not load opens in the page that lists it: your CVs and preferences, or the config files.
+  // A file that does not load opens in the editor.
   function openBrokenFile(errors: string[]) {
-    const name = errors[0]?.split(':')[0] ?? ''
-    if (name === 'preferences.md' || name.startsWith('masters/')) openSettings('cvs', name)
-    else openSettings('files', name || 'settings.yaml')
+    openSettings('files', errors[0]?.split(':')[0] || 'settings.yaml')
   }
 
   /** What opens when these leave the list: the next one, or the one before when there is none after. */
@@ -778,8 +783,8 @@ export default function App() {
         onFill={(item) => {
           if (item.where.startsWith('Run')) return setRunPane('find') // filled in here, in Find jobs
           setRunOpen(false)
-          if (item.key === 'masters') openSettings('cvs', 'masters/')
-          else if (item.key === 'preferences') openSettings('cvs', 'preferences.md')
+          if (item.key === 'masters') openAbout('your-cv')
+          else if (item.key === 'preferences') openAbout('p-wants')
           else openSettings('profile')
         }}
         onFixConfig={() => {

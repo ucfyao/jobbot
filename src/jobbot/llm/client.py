@@ -55,15 +55,25 @@ class LLM:
         return Cache.key(kind, provider.name, model or "", system, prompt)
 
     async def complete(
-        self, stage: str, prompt: str, schema: type[T], *, system: str = "", use_cache: bool = True
+        self,
+        stage: str,
+        prompt: str,
+        schema: type[T],
+        *,
+        system: str = "",
+        use_cache: bool = True,
+        pdf: bytes | None = None,
     ) -> T:
+        use_cache = (
+            use_cache and pdf is None
+        )  # the key does not cover the PDF, and a CV stays out of the cache
         provider, model = self.route(stage)
         key = self._key(f"json:{schema.__name__}", provider, model, system, prompt)
         if use_cache and (hit := self.cache.get(stage, key)) is not None:
             return schema.model_validate(hit)
         self.quota.check(stage)
         try:
-            result = await provider.complete(prompt, schema, system=system, model=model)
+            result = await provider.complete(prompt, schema, system=system, model=model, pdf=pdf)
         except UsageLimitError:
             self.quota.record(stage, provider.name, limit_hit=True)
             raise

@@ -664,3 +664,30 @@ def test_names_and_phone_codes_are_answered_from_their_own_fields() -> None:
     assert value("Phone country code", ["Canada (+1)", "United Kingdom (+44)", "Jersey (+441534)"]) == (
         "United Kingdom (+44)"
     )
+
+
+@pytest.mark.parametrize(
+    "question", ["What is your notice period?", "When can you start?", "Earliest start date"]
+)
+def test_the_notice_period_answers_every_way_of_asking_it(question: str) -> None:
+    answer = from_profile(question, "text", [], PROFILE)
+    assert answer is not None and answer.value == "2 weeks"
+
+
+@pytest.mark.parametrize(
+    ("rights", "expected"),
+    [
+        ({"status": "Citizen", "sponsorship_needed": "no"}, "Yes"),
+        ({"status": "Student visa", "sponsorship_needed": "yes"}, None),
+        ({"sponsorship_needed": "yes"}, None),
+        ({"sponsorship_needed": "no"}, None),
+        ({"status": "Citizen"}, None),
+        ({}, None),
+    ],
+)
+def test_the_right_to_work_is_claimed_only_when_the_profile_settles_it(
+    rights: dict[str, str], expected: str | None
+) -> None:
+    me = CandidateProfile.model_validate({"work_authorization": rights})
+    answer = from_profile("Are you authorized to work here?", "radio", ["Yes", "No"], me)
+    assert (answer.value if answer else None) == expected

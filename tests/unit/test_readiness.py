@@ -39,7 +39,6 @@ def test_an_empty_folder_misses_each_fact_once_under_the_first_stage_that_needs_
         ("masters", "score"),
         ("preferences", "score"),
         ("email", "draft"),
-        ("skills", "draft"),
         ("phone", "apply"),
         ("sponsorship", "apply"),
     ]
@@ -58,8 +57,9 @@ def test_stages_that_use_no_personal_facts_need_nothing(empty_config_dir: Path) 
         (lambda d: d["personal"].update(phone_country_code=""), [("phone", "apply")]),
         (lambda d: d["personal"].update(location=""), [("location", "score")]),
         (lambda d: d.update(work_authorization={}), [("work_rights", "score"), ("sponsorship", "apply")]),
+        (lambda d: d["work_authorization"].update(status=" "), [("work_rights", "score")]),
         (lambda d: d["work_authorization"].update(sponsorship_needed="maybe"), [("sponsorship", "apply")]),
-        (lambda d: d.update(skills_boundary={"languages": []}), [("skills", "draft")]),
+        (lambda d: d.update(skills_boundary={"languages": []}), []),
     ],
 )
 def test_each_profile_fact_is_asked_for_by_the_stages_that_use_it(

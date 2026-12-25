@@ -15,8 +15,8 @@
 #   sensitive: true for answers the model must never guess (visa, salary, demographics);
 #              they are taken from here only
 #
-# Work rights and visa sponsorship are not here on purpose: they come from profile.yaml
-# (work_authorization), so the two can never disagree.
+# Work rights, visa sponsorship and the notice period are not here on purpose: they come from
+# profile.yaml, so the two can never disagree.
 #
 # Edit these in the dashboard or here. Add your own rules at the end, in the same shape.
 
@@ -29,9 +29,6 @@ answers:
   - match: ["salary expectation", "expected salary", "desired salary"]
     answer: ""
     sensitive: true
-  # Notice period / earliest start, e.g. "2 weeks", "Immediately".
-  - match: ["notice period", "when can you start", "earliest start"]
-    answer: ""
   # Total years of professional experience, as a number, e.g. "5".
   - match: ["years of experience"]
     answer: ""

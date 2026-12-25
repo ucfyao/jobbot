@@ -46,9 +46,15 @@ class FakeProvider:
         return str(self._next())
 
     async def complete(
-        self, prompt: str, schema: type[T], *, system: str = "", model: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        system: str = "",
+        model: str | None = None,
+        pdf: bytes | None = None,
     ) -> T:
-        self.calls.append(Call("json", prompt, system, model, {"schema": schema.__name__}))
+        self.calls.append(Call("json", prompt, system, model, {"schema": schema.__name__, "pdf": pdf}))
         reply = self._next()
         try:
             return (

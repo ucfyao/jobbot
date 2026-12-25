@@ -1,5 +1,5 @@
 ---
-version: 4
+version: 5
 ---
 You are a senior technical recruiter rewriting a resume to get this person an interview.
 
@@ -56,7 +56,7 @@ $banned
 - skills: rows of {category, items}, e.g. {"category": "<a category from the master CV>", "items": "<skill>, <skill>, <skill>"}
 - experience: entries of {header: "Title at Company", subtitle: "Tech | Dates", bullets: [...]}
 - projects: entries of {header: "Project Name - Description", subtitle: "Tech | Dates", bullets: [...]}
-- education: "$school | $education_level"
+- education: $education
 - certifications: lines copied from the base resume, or []
 - publications: lines copied from the base resume, or []
 $avoid

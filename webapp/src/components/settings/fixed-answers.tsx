@@ -10,8 +10,11 @@ import { LongInput, Problems, Section, TagInput, type useConfigForm } from './fo
 export const ANSWER_KEYS = ['answers', 'account_password'] as const
 export type AnswersForm = ReturnType<typeof useConfigForm<AnswersValues, (typeof ANSWER_KEYS)[number]>>
 
-// Questions the profile answers (work rights, sponsorship): a fixed answer would win over it.
-const PROFILE_OWNS = ['work right', 'authorized to work', 'authorised to work', 'sponsor', 'visa']
+// Questions the profile answers (work rights, sponsorship, notice period): a fixed answer would win over it.
+const PROFILE_OWNS = ['work right', 'authorized to work', 'authorised to work', 'sponsor', 'visa', 'notice period', 'when can you start', 'earliest start']
+
+/** Which rule answers salary questions: it has a field of its own on the page. */
+export const salaryRule = (rules: AnswerRule[]) => rules.findIndex((rule) => rule.match.some((word) => word.toLowerCase().includes('salary')))
 
 /** What must be fixed before the answers can be saved: a rule needs a keyword. */
 export function answerProblems(draft: Pick<AnswersValues, 'answers'>): FieldProblem[] {
@@ -43,11 +46,12 @@ export function FixedAnswers({ form }: { form: AnswersForm }) {
   return (
     <div id="fixed-answers">
       <Section
-        title="Fixed answers"
+        title="Other answers for forms"
         description="Answers to application form questions, checked from the top: the first rule with one of its keywords in the question answers it, before anything else. A question no rule answers is asked of you, so leaving these empty is safe."
       >
         <div className="space-y-3">
           {rules.map((rule, i) => {
+            if (i === salaryRule(rules)) return null // shown as Expected salary
             const shadowed = rule.match.filter((word) => (firstUse.get(word.trim().toLowerCase()) ?? i) < i)
             const owned = rule.match.some((word) => PROFILE_OWNS.some((part) => word.toLowerCase().includes(part)))
             return (
@@ -82,7 +86,7 @@ export function FixedAnswers({ form }: { form: AnswersForm }) {
                   <p className="text-sm text-amber-700 dark:text-amber-400">“{shadowed.join('”, “')}” is in an answer above, which is used first.</p>
                 )}
                 {owned && (
-                  <p className="text-sm text-amber-700 dark:text-amber-400">Work rights and sponsorship are answered from your profile; this rule would win over it.</p>
+                  <p className="text-sm text-amber-700 dark:text-amber-400">Work rights, sponsorship and the notice period are answered from the fields above; this rule would win over them.</p>
                 )}
                 <Problems errors={form.problemsAt(`answers.${i}`)} />
               </div>

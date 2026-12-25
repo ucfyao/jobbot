@@ -20,8 +20,7 @@ from jobbot.domain.models import CandidateProfile
 from jobbot.facts.profile import load_masters
 from jobbot.settings import ConfigError, Settings, load_settings, load_yaml
 
-PROFILE = "Settings → Profile"
-CVS = "Settings → CVs & preferences"
+ABOUT = "Settings → About you"
 FIND = "Run… → Find jobs"
 
 
@@ -79,63 +78,56 @@ NEEDS: dict[str, Need] = {
     "name": Need(
         "profile.personal.first_name / last_name",
         "first and last name",
-        PROFILE,
+        ABOUT,
         "your name heads every CV and cover letter, and forms ask for both parts",
         lambda f: bool(f.profile.personal.first_name and f.profile.personal.last_name),
     ),
     "email": Need(
         "profile.personal.email",
         "email",
-        PROFILE,
+        ABOUT,
         "the contact line of every CV and form",
         lambda f: bool(f.profile.personal.email.strip()),
     ),
     "phone": Need(
         "profile.personal.phone_country_code / phone",
         "phone (country code and number)",
-        PROFILE,
+        ABOUT,
         "most application forms require it",
         lambda f: bool(f.profile.personal.phone_country_code and f.profile.personal.phone),
     ),
     "location": Need(
         "profile.personal.location",
         "location",
-        PROFILE,
+        ABOUT,
         "scoring and the CV header use it",
         lambda f: bool(f.profile.personal.location.strip()),
     ),
     "work_rights": Need(
         "profile.work_authorization",
         "work rights",
-        PROFILE,
+        ABOUT,
         "scoring checks what a posting asks of your work rights",
-        lambda f: bool(_rights(f)),
+        lambda f: bool(_rights(f).get("status")),
     ),
     "sponsorship": Need(
         "profile.work_authorization.sponsorship_needed",
         "sponsorship (yes or no)",
-        PROFILE,
+        ABOUT,
         "forms ask whether you need visa sponsorship",
         lambda f: _rights(f).get("sponsorship_needed", "").lower() in ("yes", "no"),
     ),
-    "skills": Need(
-        "profile.skills_boundary",
-        "skills",
-        PROFILE,
-        "a tailored CV lists only these skills",
-        lambda f: any(f.profile.skills_boundary.values()),
-    ),
     "masters": Need(
         "masters/",
-        "a master CV",
-        CVS,
+        "a CV",
+        ABOUT,
         "every CV is tailored from one",
         lambda f: bool(f.masters),
     ),
     "preferences": Need(
         "preferences.md",
         "job preferences",
-        CVS,
+        ABOUT,
         "scoring reads what you want and avoid",
         lambda f: has_text(f.preferences),
     ),
@@ -162,7 +154,7 @@ NEEDS: dict[str, Need] = {
 STAGE_NEEDS: dict[str, tuple[str, ...]] = {
     "discover": ("searches", "country"),
     "score": ("name", "location", "work_rights", "masters", "preferences"),
-    "draft": ("name", "email", "location", "skills", "masters"),
+    "draft": ("name", "email", "location", "masters"),
     "cover": ("name", "masters"),
     "apply": ("name", "email", "phone", "location", "work_rights", "sponsorship", "masters"),
 }

@@ -1,4 +1,4 @@
-import { FileCogIcon, FileTextIcon, PlugIcon, RefreshCwIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
+import { FileCogIcon, PlugIcon, RefreshCwIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { getConfig } from '@/api/client'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { hashOf, type SettingsTab, type View } from '@/lib/view'
 import { PageLink } from '@/components/page-link'
 import { ThemeToggle } from '@/components/theme-toggle'
-import { CONFIG_FILES, YOUR_FILES } from './file-groups'
+import { FILES } from './file-groups'
 import { IntegrationsSettings } from './integrations-settings'
 import { ProfileSettings } from './profile-settings'
 
@@ -38,13 +38,7 @@ function Outdated() {
 }
 
 const TABS: { id: SettingsTab; title: string; description: string; icon: React.ReactNode }[] = [
-  { id: 'profile', title: 'Profile', description: 'Your details, work rights and skills: every CV and application form uses them.', icon: <UserIcon /> },
-  {
-    id: 'cvs',
-    title: 'CVs & preferences',
-    description: 'A master CV holds every fact a tailored CV may use. What you want steers scoring and tailoring.',
-    icon: <FileTextIcon />,
-  },
+  { id: 'profile', title: 'About you', description: 'Every CV, cover letter and application form is written from this.', icon: <UserIcon /> },
   { id: 'integrations', title: 'Integrations', description: 'Sign-ins jobbot applies with, and Gmail for replies.', icon: <PlugIcon /> },
   {
     id: 'files',
@@ -58,7 +52,7 @@ interface Props {
   busy: boolean
   view: View
   onGo: (change: Partial<View>) => void
-  file: string // the file open in CVs & preferences or Config files
+  file: string // the file open in Config files
   onFile: (name: string) => void
   onOpenFile: (name: string) => void // opens a file in Config files
   onSaved: () => void // a saved file may finish a setup step
@@ -73,7 +67,7 @@ export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile, onSav
   const data = config.data
   const tab = view.settings
   const current = TABS.find((t) => t.id === tab) ?? TABS[0]
-  const groups = tab === 'cvs' ? YOUR_FILES : tab === 'files' ? CONFIG_FILES : null
+  const groups = tab === 'files' ? FILES : null
 
   return (
     <div className="flex w-full flex-col gap-6 lg:flex-row lg:gap-10">
@@ -125,7 +119,7 @@ export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile, onSav
             <Skeleton className="h-32" />
           </div>
         )}
-        {data && tab === 'profile' && <ProfileSettings values={data.profile} answers={data.answers} onSaved={saved} onOpenFile={() => onOpenFile('profile.yaml')} />}
+        {data && tab === 'profile' && <ProfileSettings values={data.profile} answers={data.answers} cvs={data.files.filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name)} onSaved={saved} onOpenFile={() => onOpenFile('profile.yaml')} />}
         {tab === 'integrations' && <IntegrationsSettings busy={busy} />}
         {data && groups && (
           <Suspense fallback={<Skeleton className="h-96" />}>

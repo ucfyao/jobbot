@@ -36,6 +36,8 @@ MANUAL_PATTERNS = (
     r"\bclearance\b",
 )
 
+NOTICE_QUESTIONS = ("notice period", "when can you start", "earliest start")
+
 
 class AnswerRule(BaseModel):
     match: list[str]
@@ -138,17 +140,20 @@ def from_profile(
     if "email" in lowered and personal.email and not options:
         return Answer(personal.email, "rule", "profile.email")
     notice = profile.availability.get("notice_period")
-    if "notice period" in lowered and notice and (value := _fit(notice, options)):
+    asks_notice = any(phrase in lowered for phrase in NOTICE_QUESTIONS)
+    if asks_notice and notice and (value := _fit(notice, options)):
         return Answer(value, "rule", "profile.availability.notice_period")
     city = personal.location.split(",")[0].strip().lower()
     lives_there = bool(city) and city in lowered and any(w in lowered for w in ("based", "located", "live"))
     if lives_there and (value := _yes_no(options, True)):
         return Answer(value, "rule", "profile.location")
     rights = profile.work_authorization
-    asks_rights = any(p in lowered for p in ("authorized to work", "authorised to work", "work rights"))
-    if asks_rights and rights and (value := _yes_no(options, True)):
-        return Answer(value, "rule", "profile.work_authorization")
     needed = normalized(rights.get("sponsorship_needed", ""))
+    # Yes only when the person wrote their work rights and needs no sponsorship; the rest is theirs to say.
+    settled = bool(rights.get("status", "").strip()) and needed == "no"
+    asks_rights = any(p in lowered for p in ("authorized to work", "authorised to work", "work rights"))
+    if asks_rights and settled and (value := _yes_no(options, True)):
+        return Answer(value, "rule", "profile.work_authorization")
     if "sponsorship" in lowered and needed in ("yes", "no") and (value := _yes_no(options, needed == "yes")):
         return Answer(value, "rule", "profile.work_authorization.sponsorship_needed")
     return None
