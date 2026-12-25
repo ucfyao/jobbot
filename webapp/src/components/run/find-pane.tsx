@@ -1,7 +1,7 @@
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import type { Board, EmployersValues, Overview, SearchQuery, SettingsValues } from '@/api/types'
+import type { Board, EmployersValues, Overview, SearchQuery, SettingsValues, Where } from '@/api/types'
 import { CallsRow, More, NumberRow, Row } from '@/components/run/run-fields'
 import { Problems, Rows, TagInput } from '@/components/settings/form-kit'
 import { Button } from '@/components/ui/button'
@@ -15,11 +15,22 @@ import { cn } from '@/lib/utils'
 // SEEK stays out: it is blocked for automated browsers and finds nothing (settings.yaml can still turn it on).
 export const SITES: { id: string; title: string; description: string }[] = [
   { id: 'linkedin', title: 'LinkedIn', description: 'Public search, no sign-in' },
-  { id: 'jobspy', title: 'Indeed', description: 'Indeed Australia' },
+  { id: 'jobspy', title: 'Indeed', description: 'Indeed, in the country you search' },
   { id: 'ats_boards', title: 'Company boards', description: 'Greenhouse, Lever, Ashby' },
   { id: 'workday', title: 'Workday', description: 'Workday career sites' },
   { id: 'smartextract', title: 'Career pages', description: 'Any other, read by the model' },
 ]
+
+/** Where a search is made: search.where with the parts the search names itself. */
+export function placeOf(where: Where, query: SearchQuery): Where {
+  const own = Object.fromEntries(Object.entries(query.where ?? {}).filter(([, v]) => typeof v === 'string' && v.trim()))
+  return { ...where, ...own }
+}
+const placeText = (w: Where) =>
+  [w.city, w.region, w.country]
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join(', ')
 
 const BOARDS: { id: 'greenhouse' | 'lever' | 'ashby'; title: string; hint: string }[] = [
   { id: 'greenhouse', title: 'Greenhouse', hint: 'board token, as in boards.greenhouse.io/<token>' },
@@ -38,7 +49,16 @@ export function FindPane({ config, settings, overview }: Props) {
   const employers = config.view?.employers ?? null
   const sites = config.view?.sites ?? null
   const save = (path: string, value: unknown) => config.save('settings.yaml', path, value)
-  const places = [...new Set(search.queries.filter((q) => q.enabled).flatMap((q) => q.location.split(',').map((p) => p.trim())).filter(Boolean))]
+  const places = [
+    ...new Set(
+      search.queries
+        .filter((q) => q.enabled)
+        .map((q) => placeOf(search.where, q))
+        .flatMap((w) => [w.city, w.region, w.country])
+        .map((p) => p.trim())
+        .filter(Boolean),
+    ),
+  ]
   const lists = (title: string, path: string, value: string[], placeholder: string) => (
     <Row title={title} wide errors={config.problemsAt(path)}>
       <TagInput aria-label={title} placeholder={placeholder} value={value} onChange={(v) => save(path, v)} />
@@ -47,7 +67,20 @@ export function FindPane({ config, settings, overview }: Props) {
 
   return (
     <div>
-      <Searches config={config} queries={search.queries} />
+      <Row title="Where you look for work" wide errors={config.problemsAt('search.where')}>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {(['country', 'region', 'city'] as const).map((part) => (
+            <Input
+              key={part}
+              aria-label={part === 'region' ? 'State or region' : part === 'country' ? 'Country' : 'City'}
+              placeholder={part === 'country' ? 'Country, e.g. United Kingdom' : part === 'region' ? 'State / region (optional)' : 'City (optional)'}
+              defaultValue={search.where[part]}
+              onBlur={(e) => e.target.value.trim() !== search.where[part] && save(`search.where.${part}`, e.target.value.trim())}
+            />
+          ))}
+        </div>
+      </Row>
+      <Searches config={config} queries={search.queries} where={search.where} />
       <Row title="Sites" wide errors={config.problemsAt('platforms')}>
         <div className="flex flex-wrap gap-2">
           {SITES.map((site) => {
@@ -82,7 +115,7 @@ export function FindPane({ config, settings, overview }: Props) {
 }
 
 /** One line per search; the one that is clicked opens for editing. */
-function Searches({ config, queries }: { config: RunConfig; queries: SearchQuery[] }) {
+function Searches({ config, queries, where }: { config: RunConfig; queries: SearchQuery[]; where: Where }) {
   const [open, setOpen] = useState<number | 'new' | null>(null)
   const save = (next: SearchQuery[]) => config.save('settings.yaml', 'search.queries', next)
   const change = (i: number, part: Partial<SearchQuery>) => save(queries.map((q, j) => (j === i ? { ...q, ...part } : q)))
@@ -124,8 +157,8 @@ function Searches({ config, queries }: { config: RunConfig; queries: SearchQuery
                   className={cn('flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring', !query.enabled && 'text-muted-foreground')}
                 >
                   <span className="min-w-0 flex-1 truncate">{query.keywords}</span>
-                  <span className="max-w-1/2 truncate text-xs text-muted-foreground" title={query.location}>
-                    {[query.location.split(',')[0].trim(), query.remote_ok && 'remote'].filter(Boolean).join(' or ')}
+                  <span className="max-w-1/2 truncate text-xs text-muted-foreground" title={placeText(placeOf(where, query))}>
+                    {[placeOf(where, query).city || placeOf(where, query).region || placeOf(where, query).country, query.remote_ok && 'remote'].filter(Boolean).join(' or ')}
                   </span>
                   <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
                 </button>
@@ -136,7 +169,7 @@ function Searches({ config, queries }: { config: RunConfig; queries: SearchQuery
       </ul>
       {open === 'new' && (
         <SearchFields
-          query={{ keywords: '', location: queries.at(-1)?.location ?? '', remote_ok: true, enabled: true }}
+          query={{ keywords: '', where: null, remote_ok: true, enabled: true }}
           onSave={(next) => {
             setOpen(null)
             save([...queries, next])
@@ -158,13 +191,18 @@ function SearchFields({ query, onSave, onCancel, onDelete }: { query: SearchQuer
       className="my-1 space-y-3 rounded-lg border p-3"
       onSubmit={(e) => {
         e.preventDefault()
-        if (keywords) onSave({ ...draft, keywords, location: draft.location.trim() })
+        if (keywords) onSave({ ...draft, keywords })
       }}
       onKeyDown={(e) => e.key === 'Escape' && onCancel()}
     >
       <div className="grid gap-2 sm:grid-cols-2">
         <Input autoFocus aria-label="Job title" placeholder="Job title" value={draft.keywords} onChange={(e) => setDraft({ ...draft, keywords: e.target.value })} />
-        <Input aria-label="Place" placeholder="Place" value={draft.location} onChange={(e) => setDraft({ ...draft, location: e.target.value })} />
+        <Input
+          aria-label="City for this search"
+          placeholder="City, only for this search (optional)"
+          value={draft.where?.city ?? ''}
+          onChange={(e) => setDraft({ ...draft, where: e.target.value ? { ...draft.where, city: e.target.value } : null })}
+        />
       </div>
       <div className="flex items-center gap-2">
         <Label className="mr-auto cursor-pointer gap-2 font-normal">

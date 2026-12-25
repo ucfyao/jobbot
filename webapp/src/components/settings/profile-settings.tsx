@@ -11,7 +11,7 @@ import { LongInput, Problems, SaveBar, Section, TagInput, useConfigForm } from '
 const KEYS = ['personal', 'work_authorization', 'availability', 'education_level', 'skills_boundary', 'resume_facts'] as const
 
 interface Contact {
-  key: keyof ProfileValues['personal']
+  key: Exclude<keyof ProfileValues['personal'], 'address'>
   label: string
   placeholder?: string
   type?: 'email' | 'tel' | 'url'
@@ -21,7 +21,8 @@ interface Contact {
 }
 
 const CONTACT: Contact[] = [
-  { key: 'full_name', label: 'Full name', autoComplete: 'name' },
+  { key: 'first_name', label: 'First name', autoComplete: 'given-name' },
+  { key: 'last_name', label: 'Last name', autoComplete: 'family-name' },
   {
     key: 'email',
     label: 'Email',
@@ -31,8 +32,17 @@ const CONTACT: Contact[] = [
     looksRight: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
     hint: 'This does not look like an email address.',
   },
-  { key: 'phone', label: 'Phone', placeholder: '+61 400 000 000', type: 'tel', autoComplete: 'tel' },
-  { key: 'location', label: 'Location', placeholder: 'Sydney, NSW' },
+  {
+    key: 'phone_country_code',
+    label: 'Phone country code',
+    placeholder: '+44',
+    type: 'tel',
+    autoComplete: 'tel-country-code',
+    looksRight: /^\+\d{1,3}$/,
+    hint: 'A + and 1 to 3 digits, such as +44.',
+  },
+  { key: 'phone', label: 'Phone number', placeholder: 'without the country code', type: 'tel', autoComplete: 'tel-national' },
+  { key: 'location', label: 'Location', placeholder: 'Where you live' },
   {
     key: 'linkedin_url',
     label: 'LinkedIn',
@@ -216,7 +226,7 @@ function ContactField({ form, contact: { key, label, looksRight, hint, ...input 
   const value = form.draft?.personal[key] ?? ''
   const odd = !editing && looksRight !== undefined && value.trim() !== '' && !looksRight.test(value.trim())
   return (
-    <Field className={key === 'full_name' ? 'sm:col-span-2' : undefined}>
+    <Field>
       <FieldLabel htmlFor={`p-${key}`}>{label}</FieldLabel>
       <Input
         {...input}

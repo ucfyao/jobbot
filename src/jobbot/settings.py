@@ -30,9 +30,17 @@ class Where(BaseModel):
         return ", ".join(self.parts())
 
 
+class WhereOverride(BaseModel):
+    """The parts of search.where one search replaces. A part left unset is not written to the file."""
+
+    country: str | None = None
+    region: str | None = None
+    city: str | None = None
+
+
 class SearchQuery(BaseModel):
     keywords: str
-    where: Where | None = None  # this search only: its non-empty parts replace those of search.where
+    where: WhereOverride | None = None  # this search only: its non-empty parts replace those of search.where
     remote_ok: bool = True
     enabled: bool = True  # off: kept, but not searched
 
@@ -75,7 +83,7 @@ class SearchSettings(BaseModel):
         """Where `query` searches: search.where, with the parts the query names itself."""
         if query.where is None:
             return self.where
-        own = {key: value for key, value in query.where.model_dump().items() if value.strip()}
+        own = {key: value for key, value in query.where.model_dump().items() if value and value.strip()}
         return self.where.model_copy(update=own)
 
     def searches(self) -> list[Search]:

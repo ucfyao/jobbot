@@ -300,15 +300,22 @@ export interface ConfigFileInfo {
   exists: boolean
 }
 
+export interface Where {
+  country: string
+  region: string
+  city: string
+}
+
 export interface SearchQuery {
   keywords: string
-  location: string
+  where: Partial<Where> | null // this search only: its non-empty parts replace search.where's
   remote_ok: boolean
   enabled: boolean
 }
 
 export interface SettingsValues {
   search: {
+    where: Where
     queries: SearchQuery[]
     max_age_days: number
     max_per_query: number
@@ -319,7 +326,7 @@ export interface SettingsValues {
   }
   platforms: Record<string, boolean>
   gate: { match_threshold: number; max_drafts_per_run: number; approve_min_score: number; drop_high_ghost_risk: boolean; baseline_master: string }
-  draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; cover_on_ready: boolean }
+  draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; cover_on_ready: boolean; paper: 'auto' | 'A4' | 'Letter' }
   providers: {
     default: 'claude' | 'codex'
     claude_bin: string | null
@@ -354,13 +361,16 @@ export interface SitesValues {
 
 export interface ProfileValues {
   personal: {
-    full_name: string
+    first_name: string
+    last_name: string
     email: string
+    phone_country_code: string
     phone: string
     location: string
     linkedin_url: string
     github_url: string
     website_url: string
+    address: { street: string; city: string; region: string; postal_code: string; country: string }
   }
   work_authorization: Record<string, string>
   availability: Record<string, string>

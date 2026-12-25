@@ -223,3 +223,16 @@ def test_a_text_that_yaml_reads_as_something_else_stays_text(client: TestClient,
     profile = client.get("/api/config").json()["profile"]
     assert profile["work_authorization"]["sponsorship_needed"] == answer
     assert profile["availability"]["salary"] == answer
+
+
+def test_a_search_with_its_own_city_is_added_without_rewriting_the_file(
+    client: TestClient, config_dir: Path
+) -> None:
+    queries = client.get("/api/config").json()["settings"]["search"]["queries"]
+    added = {"keywords": "Data Engineer", "where": {"city": "Melbourne"}, "remote_ok": True, "enabled": True}
+    body = {"name": "settings.yaml", "values": {"search.queries": [*queries, added]}}
+    assert client.patch("/api/config/values", json=body).status_code == 200
+    text = (config_dir / "settings.yaml").read_text()
+    assert 'keywords: "Software Engineer"' in text and 'country: "Australia"' in text  # quotes stay
+    assert "# Filters applied to every posting found" in text  # comments stay
+    assert "where:\n        city: Melbourne" in text and "region: ''" not in text
