@@ -62,6 +62,23 @@ def test_only_what_the_profile_accepts_is_kept() -> None:
 
 
 @pytest.mark.parametrize(
+    ("key", "written", "address"),
+    [
+        ("linkedin_url", "robin-sample", "linkedin.com/in/robin-sample"),
+        ("linkedin_url", "in/robin-sample/", "linkedin.com/in/robin-sample"),
+        ("linkedin_url", "https://www.linkedin.com/in/robin", "https://www.linkedin.com/in/robin"),
+        ("linkedin_url", "LinkedIn", None),
+        ("github_url", "@robin", "github.com/robin"),
+        ("github_url", "github.com/robin", "github.com/robin"),
+        ("github_url", "GitHub", None),
+        ("website_url", "robin.example", "robin.example"),
+    ],
+)
+def test_a_user_name_becomes_its_address(key: str, written: str, address: str | None) -> None:
+    assert contact_values(Contact.model_validate({**CONTACT, key: written})).get(key) == address
+
+
+@pytest.mark.parametrize(
     ("role", "taken", "name"),
     [
         ("Data Engineer", set(), "main"),

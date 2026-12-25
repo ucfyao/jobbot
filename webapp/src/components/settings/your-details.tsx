@@ -7,8 +7,7 @@ import { COUNTRY_LIST, CountryList } from '@/lib/countries'
 import { joinPhone, type Phone, splitPhone } from '@/lib/phone'
 import { showIn } from '@/lib/show'
 import { useUnsaved } from '@/lib/unsaved'
-import { cn } from '@/lib/utils'
-import { Field, Group, Needed, oneLine, QUIET, Row, SaveBar } from './form-kit'
+import { Field, Group, oneLine, Row, SaveBar } from './form-kit'
 import { FillFromCv } from './read-cv'
 
 // What "Discard your changes?" calls the edits here.
@@ -148,6 +147,7 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
     setCv(null)
   }
 
+  const required = (key: Key) => REQUIRED.some((r) => r.key === key)
   const needed = (key: Key) => REQUIRED.some((r) => r.key === key && needs.has(r.need)) && !now(key).trim()
   const left = REQUIRED.filter((r) => needed(r.key))
   const unread = cv === null && emptyIn(profile).some((r) => r.inCv) // a CV could still fill something in
@@ -177,8 +177,8 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
     id: `p-${key}`,
     label,
     value: now(key),
-    required: needed(key),
-    quiet: !changed(key),
+    required: required(key),
+    quiet: false,
     onChange: (value: string) => set(key, value),
     onEnter: () => void save(),
     onEscape: typed[key] !== undefined ? () => putBack(key) : undefined,
@@ -202,7 +202,7 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
     const value = now(key).trim()
     const odd = looksRight !== undefined && value !== '' && at !== `p-${key}` && !looksRight.test(value)
     return (
-      <Row key={key} title={label} help={config.help(`profile.${key}`)} htmlFor={`p-${key}`} changed={changed(key)} errors={errors} hint={odd ? <Odd>{hint}</Odd> : before(key)}>
+      <Row key={key} title={label} help={config.help(`profile.${key}`)} htmlFor={`p-${key}`} required={required(key)} changed={changed(key)} errors={errors} hint={odd ? <Odd>{hint}</Odd> : before(key)}>
         <Field {...input} {...field(key, label)} list={key === 'country' ? COUNTRY_LIST : undefined} invalid={errors.length > 0} />
       </Row>
     )
@@ -223,15 +223,15 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
       )}
       <div className="grid gap-x-10 sm:grid-cols-2 [&_:is(input,textarea)]:scroll-mb-20" onFocus={(e) => setAt(e.target.id)} onBlur={() => setAt('')}>
         {NAME.map((of) => detail(of))}
-        <Row title="Phone" help={config.help('profile.phone')} htmlFor="p-phone" changed={changed('phone')} errors={phoneErrors} hint={noCode ? <Odd>Start with your country code, such as +44.</Odd> : before('phone')}>
+        <Row title="Phone" help={config.help('profile.phone')} htmlFor="p-phone" required changed={changed('phone')} errors={phoneErrors} hint={noCode ? <Odd>Start with your country code, such as +44.</Odd> : before('phone')}>
           <Field {...field('phone', 'Phone')} type="tel" autoComplete="tel" placeholder="+44 7700 900123" invalid={phoneErrors.length > 0} />
         </Row>
         {LINKS.map((of) => detail(of))}
         <Group title="Right to work" />
         <div className="sm:col-span-2">{detail(RIGHTS)}</div>
-        <Sponsorship config={config} value={now('needs_sponsorship')} required={needed('needs_sponsorship')} changed={changed('needs_sponsorship')} onChange={(value) => set('needs_sponsorship', value)} />
+        <Sponsorship config={config} value={now('needs_sponsorship')} changed={changed('needs_sponsorship')} onChange={(value) => set('needs_sponsorship', value)} />
         {detail(NOTICE)}
-        <Group title="Address, for forms that ask" />
+        <Group title="Address" note="Optional, for forms that ask" />
         {ADDRESS.map((of) => detail(of))}
         <CountryList />
       </div>
@@ -245,13 +245,12 @@ const Odd = ({ children }: { children: React.ReactNode }) => <span className="te
 interface SponsorshipProps {
   config: Config
   value: string
-  required: boolean
   changed: boolean
   onChange: (value: string) => void
 }
 
 /** Yes or no, the only answers jobbot can give on a form; anything else in the file is shown to be replaced. */
-function Sponsorship({ config, value, required, changed, onChange }: SponsorshipProps) {
+function Sponsorship({ config, value, changed, onChange }: SponsorshipProps) {
   const answer = value.trim().toLowerCase()
   const other = answer !== '' && answer !== 'yes' && answer !== 'no'
   return (
@@ -259,22 +258,21 @@ function Sponsorship({ config, value, required, changed, onChange }: Sponsorship
       title="Needs sponsorship"
       help={config.help('profile.needs_sponsorship')}
       htmlFor="p-sponsorship"
+      required
       changed={changed}
       errors={config.problemsAt('needs_sponsorship')}
       hint={other && <Odd>The file says “{value}”. Forms are only answered from Yes or No.</Odd>}
     >
-      <Needed on={required} className="right-8">
-        <Select value={other || !answer ? '' : answer} onValueChange={(v) => onChange(v === 'unset' ? '' : v)}>
-          <SelectTrigger id="p-sponsorship" aria-label="Needs sponsorship" aria-required={required || undefined} className={cn('w-full', !changed && !required && QUIET)}>
-            <SelectValue placeholder="Choose" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="yes">Yes</SelectItem>
-            <SelectItem value="no">No</SelectItem>
-            {answer && <SelectItem value="unset">Not set</SelectItem>}
-          </SelectContent>
-        </Select>
-      </Needed>
+      <Select value={other || !answer ? '' : answer} onValueChange={(v) => onChange(v === 'unset' ? '' : v)}>
+        <SelectTrigger id="p-sponsorship" aria-label="Needs sponsorship" aria-required className="w-full">
+          <SelectValue placeholder="Choose" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="yes">Yes</SelectItem>
+          <SelectItem value="no">No</SelectItem>
+          {answer && <SelectItem value="unset">Not set</SelectItem>}
+        </SelectContent>
+      </Select>
     </Row>
   )
 }
