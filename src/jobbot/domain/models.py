@@ -195,7 +195,8 @@ class ApplyRun(BaseModel):
 
 
 class Personal(BaseModel):
-    full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    # May be empty while the person fills the file in; facts/readiness.py says which stages need it.
+    full_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
     email: str = ""
     phone: str = ""
     location: str = ""
@@ -214,7 +215,7 @@ class ResumeFacts(BaseModel):
 
 
 class CandidateProfile(BaseModel):
-    personal: Personal
+    personal: Personal = Field(default_factory=Personal)
     # Facts a posting's requirements may hinge on (work rights, notice period, salary...): given to scoring.
     work_authorization: dict[str, str] = Field(default_factory=dict)
     availability: dict[str, str] = Field(default_factory=dict)

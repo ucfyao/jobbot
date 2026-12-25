@@ -62,7 +62,7 @@ def test_status_on_empty_database(config_dir: Path) -> None:
     assert "No applications yet" in result.output
 
 
-def test_a_negative_daily_cap_and_an_empty_name_are_refused() -> None:
+def test_a_negative_daily_cap_is_refused_and_an_empty_name_loads() -> None:
     from pydantic import ValidationError
 
     from jobbot.settings import QuotaSettings
@@ -70,5 +70,6 @@ def test_a_negative_daily_cap_and_an_empty_name_are_refused() -> None:
     with pytest.raises(ValidationError, match="greater than or equal to 0"):
         QuotaSettings(daily_calls={"score": -1})
     assert QuotaSettings(daily_calls={"score": 0}).daily_calls["score"] == 0  # 0 turns a stage off
-    with pytest.raises(ValidationError, match="full_name"):
-        CandidateProfile.model_validate({"personal": {"full_name": "  "}})
+    # An empty name loads: the file is filled in step by step, and readiness says what is still missing.
+    assert CandidateProfile.model_validate({"personal": {"full_name": "  "}}).personal.full_name == ""
+    assert CandidateProfile().personal.full_name == ""
