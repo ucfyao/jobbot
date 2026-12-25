@@ -124,8 +124,8 @@ def test_what_to_fill_is_named_with_where_to_fill_it(empty_config_dir: Path) -> 
     assert found_now.errors == []
     assert found_now.message() == "Fill these in first: a search; the country you look for work in"
     assert found_now.lines() == [
-        "search.queries: discover needs something to search for — fill it in under Run… → Find jobs",
-        "search.country: every search is made in a country — fill it in under Run… → Find jobs",
+        "search.queries: discover needs something to search for — fill it in under Run → Find jobs",
+        "search.country: every search is made in a country — fill it in under Run → Find jobs",
     ]
 
 

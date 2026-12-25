@@ -45,7 +45,7 @@ of an id, find the id there first and confirm when more than one matches.
 - Model calls are capped per stage per day (`stages` in settings.yaml). When a run says "stopped early",
   report it; do not rerun to get around it.
 - Settings change in the files under `config/` (or `$JOBBOT_CONFIG_DIR`), the same ones the dashboard's
-  Settings page and Run… edit. Show the change before saving, keep the file's comments, and run
+  Settings page and Run edit. Show the change before saving, keep the file's comments, and run
   `jb config check` after: fix any ✗ line before saying it is done. Leave `submit.auto_submit` alone
   unless the person asks for it in this message.
 - For a posting found elsewhere (email, referral, social media) use the jobbot-add skill; for the

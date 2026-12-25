@@ -84,7 +84,7 @@ flowchart LR
 | apply | Checks the posting is open, fills the form, stops at submit | a few calls per form |
 | track | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
 
-Each stage stops at its own daily cap (set per step in **Run…**), and the stages after it go on with theirs;
+Each stage stops at its own daily cap (set per step in **Run**), and the stages after it go on with theirs;
 what is left carries over to the next run, and the run's summary says how many still wait. When your
 subscription's limit is reached, every model stage pauses until the next day. Jobs you add by hand go
 first. After them, enriching and scoring take the newest postings and tailoring the highest scores. After every run, and after every apply, jobbot writes a **brief**: what
@@ -134,7 +134,7 @@ the details a step needs are in, that step does not start: the Run dialog lists 
 where to fill it in, and `jobbot config check` prints the same list.
 
 Once they are in, a run uses your subscription and can find a lot: often 100 to 200 postings for a few
-searches. For a first look, set lower caps in `config/settings.yaml` (the `</>` mark on a step of **Run…** opens it
+searches. For a first look, set lower caps in `config/settings.yaml` (the `</>` mark on a step of **Run** opens it
 at that step):
 
 | Setting | First look | Why |
@@ -162,7 +162,7 @@ run: here 173 postings to score.
 > [!NOTE]
 > **Nothing to review after the first run?** A job needs a score of at least 70 (Score → *Passing score*)
 > to be tailored, and with a low cap only the newest few postings are scored. The caps count calls per
-> day, so to try again today raise the score cap (say to 30), open **Run…** and tick only *Score* and
+> day, so to try again today raise the score cap (say to 30), open **Run** and tick only *Score* and
 > *Write CV*; each run scores the next postings in line. Or lower the threshold, or let
 > tomorrow's run go on.
 
@@ -173,7 +173,7 @@ run: here 173 postings to score.
 jobbot tailors only from what you give it. Open **Settings → About you** and upload your CV as a PDF:
 jobbot reads it into a master CV and fills in the contact details it found, for you to check and save. Your
 name, email and phone are required; add your work rights too, as scoring and forms use them. With CVs there already, **Fill this in from your CV** reads only the details and adds no CV. Nothing here is saved before you press
-**Save**, and a save has an **Undo**; in **Run…** a change is saved at once, longer texts
+**Save**, and a save has an **Undo**; in **Run** a change is saved at once, longer texts
 apart. Longer texts are Markdown, edited as they will look. Open a CV to see it as a PDF, in the look of the
 tailored CVs jobs get, and to edit it; the buttons beside it replace it with a PDF or delete it.
 The `?` beside a name says what it is for; the files say the same in their comments.
@@ -183,9 +183,9 @@ paste the text instead. A Word file can be saved as a PDF first.
 
 One CV is enough when your roles differ only in emphasis, as each tailored CV picks what fits the job.
 Upload another when a kind of role rests on different jobs or projects, and choose it for that search in
-**Run… → Find jobs**: its jobs are then scored with that CV.
+**Run → Find jobs**: its jobs are then scored with that CV.
 
-The page edits these files. The `</>` mark, here and in **Run…**, shows a YAML file as text in the same
+The page edits these files. The `</>` mark, here and in **Run**, shows a YAML file as text in the same
 place, and a file that does not load opens there by itself at the line to fix. You can also edit them
 yourself or with Claude (see [Claude Code skills](#claude-code-skills)):
 
@@ -193,9 +193,9 @@ yourself or with Claude (see [Claude Code skills](#claude-code-skills)):
 |---|---|---|
 | `config/profile.yaml` | Your name, email and phone. Optional: links, where you live, work rights and sponsorship, notice period | **required** |
 | `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `main.md`, or `analyst.md` and `engineer.md`). Put everything true in them; tailoring only selects and rewords | **required** |
-| `config/preferences.md` | The work you want, on the page in **Run… → Score**. The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
+| `config/preferences.md` | The work you want, on the page in **Run → Score**. The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
 | `config/answers.yaml` | Fixed answers for application forms (Answers for forms: expected salary and others). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
-| `config/cover_template.md` | Instructions for your cover letters: structure, length, tone, what to mention (**Run… → Cover letter**). They are not filled in like a form, and every letter ends with "Kind regards" and your name. `init` does not write it; **Use an example** there gives you one to edit. Without it the model picks the structure | optional |
+| `config/cover_template.md` | Instructions for your cover letters: structure, length, tone, what to mention (**Run → Cover letter**). They are not filled in like a form, and every letter ends with "Kind regards" and your name. `init` does not write it; **Use an example** there gives you one to edit. Without it the model picks the structure | optional |
 
 `jobbot init` writes the YAML files and `preferences.md` with comments that explain every field, with short examples. A master CV
 is plain Markdown in any layout; it must hold your name as in the profile. A common
@@ -217,7 +217,7 @@ email | phone | city
 
 ### 2. What to search for
 
-On the Applications page, in **Run… → Find jobs** (or `config/settings.yaml`):
+In **Run → Find jobs** (or `config/settings.yaml`):
 
 - **Where you look for work:** a country, and optionally a state or region and a city. With none set, the
   address in your details is used. Every search is made there; postings elsewhere are left out unless they are remote. Indeed is searched in
@@ -238,7 +238,7 @@ all the same, and the form is handed to you.
 
 ### 3. Models and limits
 
-The defaults work. In **Run…**, each under the step it belongs to:
+The defaults work. In **Run**, each under the step it belongs to:
 
 - The work you want, in plain words, which every job is scored against with your CV, and the passing score
   (Score). A title or company you never want is better left out in Find jobs: it is then not scored at all.
@@ -314,7 +314,7 @@ each email to an application. The search terms cover the common ATS, plus SEEK, 
 
 ### 7. The daily run (optional)
 
-In **Run… → Daily run**, turn it on, pick a time and its steps, and click **Save**. From a terminal:
+In **Run → Daily run**, turn it on, pick a time and its steps, and click **Save**. From a terminal:
 
 ```bash
 uv run jobbot schedule install --at 08:00      # status, remove
@@ -333,7 +333,7 @@ After upgrading jobbot, run `jobbot schedule install` again so the launch agent 
 
 ## Running
 
-**Run…** opens a dialog and starts nothing by itself. Tick the steps this run should do, from Find jobs to
+**Run** opens a dialog and starts nothing by itself. Tick the steps this run should do, from Find jobs to
 Check replies; the button at the bottom runs them in order. The settings of each step are beside it and
 are saved as you change them.
 
@@ -366,7 +366,7 @@ are saved as you change them.
    - **Fill in the form**, then **Check and send**: the **Form** tab lists the answers, those that are not from
      your files first. Only **Send** there sends it.
    - The **⋯** menu has the rest: try the form without ever sending, record that you sent it yourself, go back.
-   - For several, tick them and use **Run step**, or use the Apply step in **Run…**. Each still waits for you.
+   - For several, tick them and use **Run step**, or use the Apply step in **Run**. Each still waits for you.
    - A form jobbot could not fill stays here, marked **Could not fill**, with the reason and what you need to apply
      yourself: the CV, the letter to copy, the form. Then press **I applied**. jobbot does not try it again by itself;
      **Let jobbot try again** in the **⋯** menu does.
@@ -429,7 +429,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 - **Sending** happens only:
   - on your click on the dashboard;
   - after your yes in the terminal (`apply --live`);
-  - or, if you turn on *Send without asking* in **Run… → Apply** (`submit.auto_submit`, off by default), for applications
+  - or, if you turn on *Send without asking* in **Run → Apply** (`submit.auto_submit`, off by default), for applications
     scoring at least `auto_min_score` (85 by default) with no risk flags.
 
   A dry run never sends.

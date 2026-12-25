@@ -239,7 +239,7 @@ class CandidateProfile(BaseModel):
     city: str = Field(
         default="",
         description=(
-            "The city you live in, for your CV, for scoring and for forms. It is also searched in when Run… "
+            "The city you live in, for your CV, for scoring and for forms. It is also searched in when Run "
             "names no country."
         ),
     )

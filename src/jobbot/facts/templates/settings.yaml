@@ -1,4 +1,4 @@
-# jobbot settings. Every key is optional, and the values here are the defaults. The dashboard's Run… edits
+# jobbot settings. Every key is optional, and the values here are the defaults. The dashboard's Run edits
 # the ones you change often; `</>` there opens this file for the rest.
 
 search:
