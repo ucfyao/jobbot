@@ -1,11 +1,13 @@
-import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, CvImported, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatesView, StatsView, TaskState } from './types'
+import type { Account, AddJob, Added, Answer, Ask, ConfigSaved, ConfigText, ConfigView, CvImported, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatesView, StatsView, TaskState } from './types'
 
 export class ApiError extends Error {
   status: number
   problems: FieldProblem[] // fields at fault, when the server says which
   needsDetails: boolean // adding a job: the link cannot be read, a title and company are needed
-  constructor(status: number, message: string, problems: FieldProblem[] = [], needsDetails = false) {
+  ask: Ask | null // a sensitive change: send it again as confirmed once the person said yes
+  constructor(status: number, message: string, problems: FieldProblem[] = [], needsDetails = false, ask: Ask | null = null) {
     super(message)
+    this.ask = ask
     this.status = status
     this.problems = problems
     this.needsDetails = needsDetails
@@ -17,7 +19,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const detail = await res.json().catch(() => null)
     const d = detail?.detail
-    if (d && typeof d === 'object' && 'errors' in d) throw new ApiError(res.status, d.message, d.errors, Boolean(d.needs_details))
+    if (d && typeof d === 'object' && 'errors' in d) throw new ApiError(res.status, d.message, d.errors, Boolean(d.needs_details), d.confirm ?? null)
     const message = typeof d === 'string' ? d : `${path} responded ${res.status}`
     throw new ApiError(res.status, message)
   }
@@ -93,12 +95,14 @@ export const getStats = (days: number | null) => request<StatsView>(days ? `/api
 
 export const getConfig = () => request<ConfigView>('/api/config')
 export const getConfigFile = (name: string) => request<ConfigText>(`/api/config/file?name=${encodeURIComponent(name)}`)
-export const saveConfigFile = (name: string, text: string) => post<ConfigSaved>('/api/config/file', { name, text }, 'PUT')
+export const saveConfigFile = (name: string, text: string, confirmed = false) => post<ConfigSaved>('/api/config/file', { name, text, confirmed }, 'PUT')
+/** Takes the latest save of a file back; once more, and it is there again. */
+export const undoConfigSave = (name: string, confirmed = false) => post<ConfigSaved>('/api/config/undo', { name, confirmed })
 /** Only a master CV can be deleted. */
 export const deleteMaster = (name: string) => request<void>(`/api/config/file?name=${encodeURIComponent(name)}`, { method: 'DELETE' })
 /** Set single values by path ("gate.match_threshold"); null unsets one. The rest of the file stays as it is. */
-export const saveConfigValues = (name: FormFile, values: Record<string, unknown>) =>
-  post<ConfigSaved>('/api/config/values', { name, values }, 'PATCH')
+export const saveConfigValues = (name: FormFile, values: Record<string, unknown>, confirmed = false) =>
+  post<ConfigSaved>('/api/config/values', { name, values, confirmed }, 'PATCH')
 /** Reads a CV (a PDF, or its text) and saves nothing. One model call. */
 export const importCv = (cv: File | string) =>
   request<CvImported>('/api/cv/import', { method: 'POST', headers: { 'Content-Type': typeof cv === 'string' ? 'text/plain' : 'application/pdf' }, body: cv })

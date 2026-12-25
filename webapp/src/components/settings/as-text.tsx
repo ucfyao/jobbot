@@ -1,12 +1,13 @@
 import { CodeXmlIcon, RefreshCwIcon } from 'lucide-react'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { FormFile } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { leave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 import type { FileEditorProps } from './file-editor'
-import { type Fold, Section } from './form-kit'
+import { Section } from './form-kit'
 
 // The editor (CodeMirror) loads only when a file is opened. A tab opened before an update asks for a file the
 // update removed: say so, as a failed load would otherwise take the whole page down.
@@ -55,37 +56,32 @@ interface FileSectionProps {
   title: string
   description?: string
   file: FormFile
-  broken?: boolean // the file does not load: only its text can be shown
-  open: boolean // shown as text
-  locked: boolean // another block is open as text
-  fold?: Fold
+  broken: boolean // the file does not load: only its text can be shown
   action?: React.ReactNode
-  onToggle: () => void
-  onClose: () => void
+  inside?: (name: string) => boolean // the unsaved edits its form holds, by name
   onSaved: () => void
   children?: React.ReactNode
 }
 
 /** The block of a file: its form, which turns into the text of the file in place. */
-export function FileSection({ id, title, description, file, broken = false, open, locked, fold, action, onToggle, onClose, onSaved, children }: FileSectionProps) {
+export function FileSection({ title, description, broken, action, inside = () => false, onSaved, children, ...section }: FileSectionProps) {
+  const [open, setOpen] = useState(false)
   const text = broken || open
   return (
     <Section
-      id={id}
+      {...section}
       title={title}
-      description={text ? file : description}
-      locked={locked}
-      fold={text ? undefined : fold}
+      description={text ? undefined : description}
       action={
         !broken && (
-          <div className="flex items-center gap-1">
+          <>
             {!text && action}
-            <TextToggle of={title} on={open} onClick={onToggle} />
-          </div>
+            <TextToggle of={title} on={open} onClick={() => leave(() => setOpen(!open), open ? (name) => name === section.file : inside)} />
+          </>
         )
       }
     >
-      {text ? <FileText file={file} at="" onSaved={onSaved} onClose={broken ? undefined : onClose} /> : children}
+      {text ? <FileText file={section.file} at="" onSaved={onSaved} onClose={broken ? undefined : () => setOpen(false)} /> : children}
     </Section>
   )
 }

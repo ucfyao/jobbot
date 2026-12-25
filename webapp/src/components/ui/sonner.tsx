@@ -8,7 +8,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme as ToasterProps["theme"]}
-      className="toaster group"
+      className="toaster group pointer-events-auto" // a dialog turns pointers off outside itself, and Undo is wanted there too
       icons={{
         success: (
           <CircleCheckIcon className="size-4" />

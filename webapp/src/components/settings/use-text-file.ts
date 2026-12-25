@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { getConfigFile, saveConfigFile } from '@/api/client'
-import type { FieldProblem } from '@/api/types'
+import { savedToast } from '@/hooks/useConfig'
 import { errorText } from '@/lib/format'
 import { saysSomething } from '@/lib/markdown'
 import { useUnsaved } from '@/lib/unsaved'
@@ -14,34 +14,40 @@ export function useTextFile(file: string, label: string, onSaved: () => void, { 
   const dirty = saved !== null && text !== saved
   useUnsaved(label, dirty)
 
-  useEffect(() => {
-    let live = true
-    getConfigFile(file)
-      .then((read) => {
-        if (!live) return
-        const shown = notes && !saysSomething(read.text) ? '' : read.text
-        setSaved(shown)
-        setText(shown)
-      })
-      .catch((error) => toast.error(errorText(error)))
-    return () => {
-      live = false
+  const read = useCallback(async () => {
+    try {
+      const { text: found } = await getConfigFile(file)
+      const shown = notes && !saysSomething(found) ? '' : found
+      setSaved(shown)
+      setText(shown)
+    } catch (error) {
+      toast.error(errorText(error))
     }
   }, [file, notes])
 
-  async function save() {
+  useEffect(() => {
+    void read()
+  }, [read])
+
+  async function save(): Promise<boolean> {
     setSaving(true)
     try {
-      await saveConfigFile(file, text)
+      const result = await saveConfigFile(file, text)
       setSaved(text)
-      toast.success('Saved', { id: 'settings-saved' })
+      savedToast(file, () => {
+        void read()
+        onSaved()
+      })
+      for (const warning of result.warnings) toast.warning(warning)
       onSaved()
+      return true
     } catch (error) {
       toast.error(errorText(error))
+      return false
     } finally {
       setSaving(false)
     }
   }
 
-  return { file, loaded: saved !== null, text, setText, dirty, blocked: false, saving, save, reset: () => setText(saved ?? ''), problems: [] as FieldProblem[] }
+  return { loaded: saved !== null, text, setText, dirty, saving, save, reset: () => setText(saved ?? '') }
 }

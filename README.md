@@ -134,14 +134,15 @@ the details a step needs are in, that step does not start: the Run dialog lists 
 where to fill it in, and `jobbot config check` prints the same list.
 
 Once they are in, a run uses your subscription and can find a lot: often 100 to 200 postings for a few
-searches. For a first look, set lower caps in **Run…** (or in `config/settings.yaml`):
+searches. For a first look, set lower caps in `config/settings.yaml` (the `</>` mark on a step of **Run…** opens it
+at that step):
 
 | Setting | First look | Why |
 |---|---|---|
-| Score → More → *Model*, calls a day | 15 | one call per job |
-| Write CV → More → *Writing model*, calls a day | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
-| Write CV → More → *Checking model*, calls a day | 4 | one call per draft that passes the fact check |
-| Write CV → *CVs per run* | 1 | |
+| `stages.score`, `calls_a_day` | 15 | one call per job |
+| `stages.draft`, `calls_a_day` | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
+| `stages.judge`, `calls_a_day` | 4 | one call per draft that passes the fact check |
+| `gate.max_drafts_per_run` (Write CV → *CVs per run*) | 1 | |
 
 A first run then looks something like this (your numbers will differ):
 
@@ -169,10 +170,11 @@ run: here 173 postings to score.
 
 ### 1. Your facts
 
-jobbot tailors only from what you give it. Open **Settings** and upload your CV as a PDF:
-jobbot reads it into a master CV and fills in your contact details. Check both against your own CV, add
-your work rights and the work you want, and save. To update later, press **Replace** beside the CV
-(contact details that differ in the new one are filled in for you to check) or change the field.
+jobbot tailors only from what you give it. Open **Settings → About you** and upload your CV as a PDF:
+jobbot reads it into a master CV and lists the contact details it found, for you to check and save. Then add
+your work rights and the work you want. A field is saved when you leave it, with an **Undo**; longer texts
+have a **Save** button. To update a CV later, choose **Replace with a PDF** in its `⋯` menu, or edit its text.
+The `?` beside a name says what it is for; the files say the same in their comments.
 
 Reading a CV is one model call, and sends the CV to the model you use with jobbot. `codex` takes no PDF:
 paste the text instead. A Word file can be saved as a PDF first.
@@ -181,13 +183,13 @@ One CV is enough when your roles differ only in emphasis, as each tailored CV pi
 Upload another when a kind of role rests on different jobs or projects, and choose it for that search in
 **Run… → Find jobs**: its jobs are then scored with that CV.
 
-The page edits these files. The `</>` mark on a block, here and in **Run…**, shows its file as text in the same
+The page edits these files. The `</>` mark, here and in **Run…**, shows a YAML file as text in the same
 place, and a file that does not load opens there by itself at the line to fix. You can also edit them
 yourself or with Claude (see [Claude Code skills](#claude-code-skills)):
 
 | File | What goes in it | |
 |---|---|---|
-| `config/profile.yaml` | Your name, contact details, work rights and sponsorship, notice period. Optional: an address and your highest degree | **required** |
+| `config/profile.yaml` | Your name, contact details, work rights and sponsorship, notice period. Optional: an address | **required** |
 | `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `main.md`, or `analyst.md` and `engineer.md`). Put everything true in them; tailoring only selects and rewords | **required** |
 | `config/preferences.md` | The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
 | `config/answers.yaml` | Fixed answers for application forms (Answers for forms: expected salary and others). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
@@ -215,28 +217,36 @@ email | phone | city
 
 In **Run… → Find jobs** (or `config/settings.yaml`):
 
-- **Where you look for work:** a country (required), and optionally a state or region and a city. Every
-  search is made there; postings elsewhere are left out unless they are remote. Indeed is searched in
+- **Where you look for work:** a country, and optionally a state or region and a city. With none set, the
+  address in your details is used. Every search is made there; postings elsewhere are left out unless they are remote. Indeed is searched in
   that country when it has an Indeed site there (most do; a run says so when not). LinkedIn reads the
   place as written; the job-board filter matches the parts as written, so a posting that says "NY" is not
-  matched by "New York" — add such spellings under More → *Places to keep*.
+  matched by "New York": add such spellings to `search.keep_places`.
 - **Searches:** a job title each, for example "Registered Nurse" or "Data Analyst". A search can name its
   own city and, when you have several CVs, the one its jobs are scored with. Click a search to edit it; untick it to keep it without using it.
-- **Sites:** turn job sites on or off. Under More → *Companies you follow*, add the ones to watch (Greenhouse,
-  Lever and Ashby board names, Workday tenants, or any careers page URL); they are kept in
-  `config/employers.yaml`.
-- **Posted within** (LinkedIn and Indeed), and **Postings per search** under More. Pick a common value or type your own.
-- **More:** titles, companies and description terms to leave out, places to keep or drop, and sites you apply to
-  yourself: their jobs are found and scored all the same, and the form is handed to you.
+- **Sites:** LinkedIn and Indeed, on or off.
+- **Companies you follow:** Greenhouse, Lever and Ashby board names, Workday tenants, or any careers page URL.
+  Every one listed is searched. They are kept in `config/employers.yaml`.
+- **Posted within** (LinkedIn and Indeed). Pick a common value or type your own.
+- **Leave out** titles or companies.
+
+In `config/settings.yaml` only (`</>` opens it there): postings per search, description terms to leave out,
+places to keep or drop, and `submit.by_hand_sites`, sites you apply to yourself: their jobs are found and scored
+all the same, and the form is handed to you.
 
 ### 3. Models and limits
 
-The defaults work; change them in **Run…**, each under the step it belongs to:
+The defaults work. In **Run…**, each under the step it belongs to:
 
 - The passing score (Score), and how many CVs to tailor per run (Write CV).
-- The provider: `claude` or `codex` (Models, or per step).
-- The model per step, under More. By default, sonnet for scoring and answers, and opus for tailoring.
-- The **calls a day** of each model, under More. Start low, and raise it once you have seen what a run uses.
+- The score from which a job needs no second look (Approve CV). It approves the CV and, if you turn on
+  *Send without asking* (Apply), sends the application too. One with something to check always waits for you.
+- The provider: `claude` or `codex` (Models).
+
+In `config/settings.yaml`, under `stages`:
+
+- The model per step. By default, sonnet for scoring and answers, and opus for tailoring.
+- The calls a day of each step. Start low, and raise it once you have seen what a run uses.
 
 ### 4. Check it
 
@@ -255,7 +265,7 @@ profile, jobbot warns you without blocking.
 ### 5. Sign-ins (to apply on a platform)
 
 Searching needs no sign-in. Applying through LinkedIn Easy Apply, SEEK or Indeed does. Open Settings →
-Sign-ins and Gmail → **Sign in**: a browser window opens, you sign in yourself, and jobbot keeps the session
+Integrations → **Sign in**: a browser window opens, you sign in yourself, and jobbot keeps the session
 cookies. It never sees your password.
 
 ```bash
@@ -277,7 +287,7 @@ party ever holds your access.
 2. Under **Google Auth Platform**, set up the consent screen as **External**, and add your own address
    as a **test user**.
 3. Under **Clients**, create an OAuth client of type **Desktop app** and download its JSON.
-4. In Settings → Sign-ins and Gmail, paste the JSON and click **Connect Gmail**. In the browser tab that
+4. In Settings → Integrations, paste the JSON and click **Connect Gmail**. In the browser tab that
    opens, allow access. Google warns that the app is unverified: it is your own, so continue.
 
 From a terminal instead: `uv run jobbot login gmail --client ~/Downloads/client_secret_….json`.
@@ -434,7 +444,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 
 | Path | What |
 |---|---|
-| `config/settings.yaml` | Searches, platforms, threshold, models and caps per stage, apply rules, tracking, Gmail, the brief and the dashboard port. Every key has a default, shown in the file `jobbot init` writes |
+| `config/settings.yaml` | Searches, sites, threshold, models and caps per stage, apply rules, tracking, Gmail, the brief and the dashboard port. Every key has a default and a comment, shown in the file `jobbot init` writes |
 | `config/employers.yaml` | Companies to watch |
 | `config/profile.yaml` · `masters/` · `answers.yaml` · `preferences.md` | Your facts (see [Your facts](#1-your-facts)) |
 | `data/jobbot.db` | SQLite database: jobs, applications and their full history, emails read, model calls |
@@ -452,7 +462,7 @@ JOBBOT_DATA_DIR=…`.
 <details>
 <summary><b>"LinkedIn jobs are waiting: run <code>jobbot login linkedin</code> first"</b></summary>
 
-Easy Apply needs your LinkedIn session. Sign in once in Settings → Sign-ins and Gmail. The application stays
+Easy Apply needs your LinkedIn session. Sign in once in Settings → Integrations. The application stays
 ready in the meantime. Jobs on company sites apply without it.
 </details>
 
@@ -460,7 +470,7 @@ ready in the meantime. Jobs on company sites apply without it.
 <summary><b>"stopped early: daily cap of N calls for 'draft' reached"</b></summary>
 
 That is the cap working as intended. Only that stage stops; the others go on with their own caps, and
-the rest carries over to the next run. Raise the cap in **Run…**, under that step's More, if you want more per day.
+the rest carries over to the next run. Raise `calls_a_day` under `stages` in `config/settings.yaml` if you want more per day.
 Tailoring takes about 2-3 calls per CV, because of the fabrication check and its retries.
 </details>
 
@@ -497,7 +507,7 @@ The statuses changed and old data is not converted. Move `data/jobbot.db` away (
 <summary><b>Gmail says "access expired: connect it again"</b></summary>
 
 Google drops the access of apps in testing mode after 7 days. Click **Connect again** in Settings →
-Sign-ins and Gmail. No email is missed: the next read looks back 90 days.
+Integrations. No email is missed: the next read looks back 90 days.
 </details>
 
 <details>

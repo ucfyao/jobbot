@@ -355,3 +355,13 @@ def test_a_save_is_taken_back_whole_unless_the_file_was_changed_since(
     path.write_text(after + "# by hand\n")
     assert undo() == 409 and path.read_text().endswith("# by hand\n")
     assert undo("../x") == 409
+
+
+def test_an_added_answer_is_written_like_the_others(client: TestClient, config_dir: Path) -> None:
+    rules = [
+        *client.get("/api/config").json()["answers"]["answers"],
+        {"match": ["first aid"], "answer": "No"},
+    ]
+    body = {"name": "answers.yaml", "values": {"answers": rules}}
+    assert client.patch("/api/config/values", json=body).status_code == 200
+    assert '- match: ["first aid"]\n' in (config_dir / "answers.yaml").read_text()

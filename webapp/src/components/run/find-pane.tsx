@@ -1,33 +1,27 @@
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
-import type { Board, EmployersValues, Overview, SearchQuery, SettingsValues, Where } from '@/api/types'
-import { CallsRow, More, NumberRow, Pick, Row } from '@/components/run/run-fields'
-import { Problems, Rows, TagInput } from '@/components/settings/form-kit'
+import type { Board, EmployersValues, SearchQuery, SettingsValues, Where } from '@/api/types'
+import { NumberRow, Pick, Row } from '@/components/run/run-fields'
+import { Help, Problems, Rows, TagInput, TextField } from '@/components/settings/form-kit'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import type { RunConfig } from '@/hooks/useRunConfig'
+import type { Config } from '@/hooks/useConfig'
 import { COUNTRY_LIST, CountryList } from '@/lib/countries'
+import { useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 
-// SEEK stays out: it is blocked for automated browsers and finds nothing (settings.yaml can still turn it on).
-export const SITES: { id: string; title: string; description: string }[] = [
-  { id: 'linkedin', title: 'LinkedIn', description: 'Public search, no sign-in' },
-  { id: 'jobspy', title: 'Indeed', description: 'Indeed, in the country you search' }, // its title is worked out from the country
-  { id: 'ats_boards', title: 'Company boards', description: 'Greenhouse, Lever, Ashby' },
-  { id: 'workday', title: 'Workday', description: 'Workday career sites' },
-  { id: 'smartextract', title: 'Career pages', description: 'Any other, read by the model' },
+const SITES = [
+  { id: 'linkedin', title: 'LinkedIn' },
+  { id: 'indeed', title: 'Indeed' },
 ]
 
 /** Where a search is made: the usual place, with the parts the search names itself. */
 export function placeOf(where: Where, query: SearchQuery): Where {
   return { country: query.country.trim() || where.country, region: query.region.trim() || where.region, city: query.city.trim() || where.city }
 }
-const indeedText = (country: string, available: boolean | null) =>
-  available === null ? 'Indeed: set the country first' : available ? `Indeed ${country}` : `Indeed: not available in ${country}`
 
 const placeText = (w: Where) =>
   [w.city, w.region, w.country]
@@ -42,107 +36,78 @@ const BOARDS: { id: 'greenhouse' | 'lever' | 'ashby'; title: string; hint: strin
 ]
 
 interface Props {
-  config: RunConfig
+  config: Config
   settings: SettingsValues
-  overview: Overview | null
 }
 
-export function FindPane({ config, settings, overview }: Props) {
-  const { search, platforms } = settings
+export function FindPane({ config, settings }: Props) {
+  const { search } = settings
   const employers = config.view?.employers ?? null
-  const indeedAvailable = config.view?.indeed_available ?? null
   const save = (path: string, value: unknown) => config.save('settings.yaml', path, value)
   const cvs = (config.view?.files ?? []).filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name.slice(8, -3))
-  const places = [
-    ...new Set(
-      search.queries
-        .filter((q) => q.enabled)
-        .map((q) => placeOf(search, q))
-        .flatMap((w) => [w.city, w.region, w.country])
-        .map((p) => p.trim())
-        .filter(Boolean),
-    ),
-  ]
-  const lists = (title: string, path: string, value: string[], placeholder: string) => (
-    <Row title={title} wide errors={config.problemsAt(path)}>
-      <TagInput aria-label={title} placeholder={placeholder} value={value} onChange={(v) => save(path, v)} />
+  const noIndeed = search.sites.includes('indeed') && config.view?.indeed_available === false
+  const leaveOut = (title: string, path: 'exclude_titles' | 'exclude_companies', placeholder: string) => (
+    <Row title={title} help={config.help(`settings.search.${path}`)} wide errors={config.problemsAt(`search.${path}`)}>
+      <TagInput aria-label={title} placeholder={placeholder} value={search[path]} onChange={(v) => void save(`search.${path}`, v)} />
     </Row>
   )
 
   return (
     <div>
-      <Row
-        title="Where you look for work"
-        wide
-        hint="Every search is made here unless it names its own city. Indeed has no site in some countries: a run then says so and skips it."
-        errors={(['country', 'region', 'city'] as const).flatMap((part) => config.problemsAt(`search.${part}`))}
-      >
+      <Row title="Where you look for work" help={config.help('settings.search.country')} wide errors={PLACE.flatMap(({ part }) => config.problemsAt(`search.${part}`))}>
         <div className="grid gap-2 sm:grid-cols-3">
-          {(['country', 'region', 'city'] as const).map((part) => (
-            <Input
-              key={part}
-              aria-label={part === 'region' ? 'State or region' : part === 'country' ? 'Country' : 'City'}
-              placeholder={part === 'country' ? 'Country, e.g. United Kingdom' : part === 'region' ? 'State / region (optional)' : 'City (optional)'}
-              list={part === 'country' ? COUNTRY_LIST : undefined}
-              defaultValue={search[part]}
-              onBlur={(e) => e.target.value.trim() !== search[part] && save(`search.${part}`, e.target.value.trim())}
-            />
+          {PLACE.map(({ part, label, placeholder }) => (
+            <TextField key={part} id={`run-${part}`} label={label} placeholder={placeholder} quiet={false} list={part === 'country' ? COUNTRY_LIST : undefined} value={search[part]} onSave={(v) => save(`search.${part}`, v)} />
           ))}
         </div>
         <CountryList />
       </Row>
       <Searches config={config} queries={search.queries} where={search} cvs={cvs} />
-      <Row
-        title="Sites"
-        wide
-        hint={platforms.jobspy && indeedAvailable === false && indeedText(search.country, false)}
-        errors={config.problemsAt('platforms')}
-      >
+      <Row title="Sites" help={config.help('settings.search.sites')} hint={noIndeed && `Indeed has no site in ${search.country}: a run skips it.`} wide errors={config.problemsAt('search.sites')}>
         <div className="flex flex-wrap gap-2">
-          {SITES.map((site) => {
-            const on = Boolean(platforms[site.id])
+          {SITES.map(({ id, title }) => {
+            const on = search.sites.includes(id)
             return (
-              <Button key={site.id} size="sm" variant={on ? 'secondary' : 'outline'} aria-pressed={on} title={site.id === 'jobspy' ? indeedText(search.country, indeedAvailable) : site.description} className={cn('rounded-full', !on && 'text-muted-foreground')} onClick={() => save(`platforms.${site.id}`, !on)}>
-                {on && <CheckIcon />} {site.title}
+              <Button key={id} size="sm" variant={on ? 'secondary' : 'outline'} aria-pressed={on} className={cn('rounded-full', !on && 'text-muted-foreground')} onClick={() => void save('search.sites', SITES.map((s) => s.id).filter((site) => (site === id) !== search.sites.includes(site)))}>
+                {on && <CheckIcon />} {title}
               </Button>
             )
           })}
         </div>
       </Row>
+      {employers && <Companies config={config} employers={employers} />}
       <NumberRow config={config} path="search.max_age_days" value={search.max_age_days} title="Posted within" options={[1, 3, 7, 14, 30]} min={1} max={90} text={(n) => (n === 1 ? 'Last day' : `Last ${n} days`)} />
-      <More>
-        <NumberRow config={config} path="search.max_per_query" value={search.max_per_query} title="Postings per search" options={[25, 50, 100]} min={1} max={500} text={(n) => `Up to ${n}`} />
-        {employers && <Companies config={config} employers={employers} platforms={platforms} />}
-        {lists('Leave out titles with', 'search.exclude_titles', search.exclude_titles, 'e.g. intern')}
-        {lists('Leave out companies', 'search.exclude_companies', search.exclude_companies, 'e.g. Acme Recruitment')}
-        {lists('Leave out descriptions with', 'search.exclude_description_terms', search.exclude_description_terms, 'e.g. security clearance')}
-        {lists('Places to keep', 'search.keep_places', search.keep_places, places.length ? `From your searches: ${places.join(', ')}` : 'e.g. a nearby town')}
-        {lists('Places to drop', 'search.drop_places', search.drop_places, 'e.g. a place too far to travel')}
-        {lists('Sites you apply to yourself', 'submit.by_hand_sites', settings.submit.by_hand_sites, 'e.g. example-recruiter.com')}
-        <CallsRow config={config} settings={settings} overview={overview} stage="discover" title="Model calls to find" />
-        <CallsRow config={config} settings={settings} overview={overview} stage="enrich" title="Model calls to read" />
-      </More>
+      {leaveOut('Leave out titles with', 'exclude_titles', 'e.g. intern')}
+      {leaveOut('Leave out companies', 'exclude_companies', 'e.g. Acme Recruitment')}
     </div>
   )
 }
 
+const PLACE = [
+  { part: 'country', label: 'Country', placeholder: 'Country' },
+  { part: 'region', label: 'State or region', placeholder: 'State or region (optional)' },
+  { part: 'city', label: 'City', placeholder: 'City (optional)' },
+] as const
+
 /** One line per search; the one that is clicked opens for editing. */
-function Searches({ config, queries, where, cvs }: { config: RunConfig; queries: SearchQuery[]; where: Where; cvs: string[] }) {
+function Searches({ config, queries, where, cvs }: { config: Config; queries: SearchQuery[]; where: Where; cvs: string[] }) {
   const [open, setOpen] = useState<number | 'new' | null>(null)
   const save = (next: SearchQuery[], toFile: unknown = next) => config.save('settings.yaml', 'search.queries', next, toFile)
   const change = (i: number, part: Partial<SearchQuery>) => save(queries.map((q, j) => (j === i ? { ...q, ...part } : q)))
 
   function remove(i: number) {
     setOpen(null)
-    save(queries.filter((_, j) => j !== i))
-    toast(`Deleted “${queries[i].keywords}”`, { duration: 8000, action: { label: 'Undo', onClick: () => save(queries) } })
+    void save(queries.filter((_, j) => j !== i)) // it comes back with Undo
   }
 
   return (
     <div className="py-2">
       <div className="mb-1 flex items-center justify-between">
-        <span className="text-sm">Searches</span>
-        <Button variant="ghost" size="sm" className="-mr-2" onClick={() => setOpen('new')}>
+        <span className="flex items-center gap-1.5 text-sm">
+          Searches
+          <Help of="Searches" text={config.help('settings.search.queries')} />
+        </span>
+        <Button id="run-searches" variant="ghost" size="sm" className="-mr-2" onClick={() => setOpen('new')}>
           <PlusIcon /> Add
         </Button>
       </div>
@@ -167,7 +132,7 @@ function Searches({ config, queries, where, cvs }: { config: RunConfig; queries:
                   type="button"
                   aria-label={`Edit the search ${query.keywords}`}
                   onClick={() => setOpen(i)}
-                  className={cn('flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring', !query.enabled && 'text-muted-foreground')}
+                  className={cn('flex min-h-9 min-w-0 flex-1 cursor-pointer pointer-coarse:min-h-11 items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring', !query.enabled && 'text-muted-foreground')}
                 >
                   <span className="min-w-0 flex-1 truncate">{query.keywords}</span>
                   <span className="max-w-1/2 truncate text-xs text-muted-foreground" title={placeText(placeOf(where, query))}>
@@ -199,6 +164,7 @@ function Searches({ config, queries, where, cvs }: { config: RunConfig; queries:
 
 function SearchFields({ query, cvs, onSave, onCancel, onDelete }: { query: SearchQuery; cvs: string[]; onSave: (q: SearchQuery) => void; onCancel: () => void; onDelete?: () => void }) {
   const [draft, setDraft] = useState(query)
+  useUnsaved('a search', JSON.stringify(draft) !== JSON.stringify(query))
   const keywords = draft.keywords.trim()
   return (
     <form
@@ -251,8 +217,8 @@ function SearchFields({ query, cvs, onSave, onCancel, onDelete }: { query: Searc
   )
 }
 
-/** The companies searched directly, for the sites that are on. */
-function Companies({ config, employers, platforms }: { config: RunConfig; employers: EmployersValues; platforms: Record<string, boolean> }) {
+/** The companies searched directly. */
+function Companies({ config, employers }: { config: Config; employers: EmployersValues }) {
   const [shown, setShown] = useState(false)
   const count = BOARDS.reduce((n, b) => n + employers[b.id].length, 0) + employers.workday.length + employers.career_pages.length
   const saveBoards = (id: 'greenhouse' | 'lever' | 'ashby', slugs: string[]) => {
@@ -260,10 +226,9 @@ function Companies({ config, employers, platforms }: { config: RunConfig; employ
     // A board without a display name is written as its bare slug, as people write it by hand.
     config.save('employers.yaml', id, boards, boards.map((b) => (b.name ? b : b.slug)))
   }
-  const off = (id: string) => !platforms[id] && <FieldDescription>Not searched: the site is off above.</FieldDescription>
   return (
     <>
-      <Row title="Companies you follow">
+      <Row title="Companies you follow" help="Their own job boards are searched directly, whatever sites are on.">
         <Button variant="outline" className="w-full" aria-expanded={shown} onClick={() => setShown(!shown)}>
           {shown ? 'Done' : `Edit ${count}`}
         </Button>
@@ -274,7 +239,6 @@ function Companies({ config, employers, platforms }: { config: RunConfig; employ
             <Field key={b.id}>
               <FieldLabel htmlFor={`board-${b.id}`}>{b.title}</FieldLabel>
               <TagInput id={`board-${b.id}`} placeholder={b.hint} value={employers[b.id].map((board) => board.slug)} onChange={(slugs) => saveBoards(b.id, slugs)} />
-              {off('ats_boards')}
               <Problems errors={config.problemsAt(b.id)} />
             </Field>
           ))}
@@ -294,7 +258,6 @@ function Companies({ config, employers, platforms }: { config: RunConfig; employ
               blank={{ name: '', tenant: '', site: '', host: 'wd3' }}
               onSave={(rows) => config.save('employers.yaml', 'workday', rows)}
             />
-            {off('workday')}
             <Problems errors={config.problemsAt('workday')} />
           </Field>
           <Field>
@@ -308,7 +271,6 @@ function Companies({ config, employers, platforms }: { config: RunConfig; employ
               blank={{ name: '', url: '' }}
               onSave={(rows) => config.save('employers.yaml', 'career_pages', rows)}
             />
-            {off('smartextract')}
             <Problems errors={config.problemsAt('career_pages')} />
           </Field>
         </div>
@@ -322,6 +284,7 @@ function SavedRows<T extends Record<string, string>>({ rows, columns, blank, onS
   const [draft, setDraft] = useState(rows)
   const saved = JSON.stringify(rows)
   useEffect(() => setDraft(JSON.parse(saved) as T[]), [saved])
+  useUnsaved('a company', JSON.stringify(draft) !== saved)
   const unfinished = draft.some((row) => columns.some(([key]) => !row[key].trim()))
 
   function save(next: T[]) {
@@ -334,7 +297,6 @@ function SavedRows<T extends Record<string, string>>({ rows, columns, blank, onS
         rows={draft}
         columns={columns}
         blank={blank}
-        invalid={() => false}
         onChange={(next) => {
           setDraft(next)
           if (next.length < draft.length) save(next) // a row was removed

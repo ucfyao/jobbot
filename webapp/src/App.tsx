@@ -12,6 +12,7 @@ import { RunButton } from '@/components/run/run-button'
 import { RunConsole } from '@/components/run/run-console'
 import { RunDialog, type RunPane } from '@/components/run/run-dialog'
 import { SegmentTabs } from '@/components/segment-tabs'
+import { fieldOf } from '@/components/settings/about-you'
 import { SettingsPage } from '@/components/settings/settings-page'
 import { ConfigErrors, SetupChecklist } from '@/components/setup-checklist'
 import { SiteHeader } from '@/components/site-header'
@@ -29,9 +30,11 @@ import { errorText, plainSummary, sentence } from '@/lib/format'
 import { PAGE_X } from '@/lib/layout'
 import { liveRows } from '@/lib/live'
 import { countOf, type Segment, segmentInfo } from '@/lib/segments'
+import { ConfirmDialog } from '@/lib/confirm'
 import { ROUNDS } from '@/lib/sent'
 import { DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
 import { cn } from '@/lib/utils'
+import { leave } from '@/lib/unsaved'
 import { viewAt } from '@/lib/view'
 import { STATES } from '@/lib/states'
 import type { TabId } from '@/lib/workbench'
@@ -48,7 +51,8 @@ export default function App() {
   const [consoleOpen, setConsoleOpen] = useState(false)
   const [runOpen, setRunOpen] = useState(false)
   const [runPane, setRunPane] = useState<RunPane>('find')
-  const [settingsAt, setSettingsAt] = useState<{ id: string } | null>(null) // the block of Settings to show
+  const [settingsAt, setSettingsAt] = useState<{ id: string } | null>(null) // the field or block of Settings to go to
+  const [discards, setDiscards] = useState(0) // counted, as Settings starts again from the files after each
   const [storedChoice, setChoice] = useLocalStorageState<RunChoice>('jobbot-run', DEFAULT_CHOICE)
   const choice = { ...DEFAULT_CHOICE, ...storedChoice }
   const wide = useWide() // the list and the open application side by side, or one at a time
@@ -82,7 +86,7 @@ export default function App() {
   useEffect(() => {
     main.current?.scrollTo(0, 0) // another page starts at its top. Not returned: newer browsers give a promise, which React would call
     if (tab !== 'settings') setSettingsAt(null) // the next visit starts at its top
-  }, [tab])
+  }, [tab, view.settings])
 
   function changeFilters(change: Partial<Filters>) {
     // Any change but paging starts again from page 1 with nothing selected.
@@ -206,9 +210,12 @@ export default function App() {
 
   function openCheck() {
     if (checkId === null) return
-    if (openId !== checkId && !go({ tab: 'applications', segment: 'ready', open: checkId })) return
-    setPart('form')
-    setPartFor(checkId)
+    const showForm = () => {
+      setPart('form')
+      setPartFor(checkId)
+    }
+    if (openId === checkId) showForm()
+    else go({ tab: 'applications', segment: 'ready', open: checkId }, false, showForm)
   }
 
   const openCheckRef = useRef(openCheck)
@@ -376,24 +383,27 @@ export default function App() {
     else decide([openId], decision)
   }
 
-  /** Settings, at one of its blocks. */
+  /** Settings → About you, at a field or a block. */
   function openSettings(id: string | null = null) {
-    if (go({ tab: 'settings' })) setSettingsAt(id === null ? null : { id })
+    go({ tab: 'settings', settings: 'profile' }, false, () => setSettingsAt(id === null ? null : { id }))
   }
 
-  function openRun(pane: RunPane) {
-    setRunPane(pane)
-    setRunOpen(true)
-    setup.refresh() // what is still missing, as of now: it may have been filled in a moment ago
+  function openRun(pane: RunPane = runPane) {
+    leave((discarded) => {
+      if (discarded) setDiscards((n) => n + 1)
+      setRunPane(pane)
+      setRunOpen(true)
+      setup.refresh() // what is still missing, as of now: it may have been filled in a moment ago
+    })
   }
 
   function goSetup(id: SetupId) {
-    if (id === 'profile' || id === 'masters') openSettings() // the first blocks, under what is still needed
+    if (id === 'profile' || id === 'masters') openSettings() // the top, where what is still needed is listed
     else if (id === 'preferences') openSettings('p-wants')
     else if (id === 'answers') openSettings(BLOCK_OF['answers.yaml'])
     else if (id === 'searches' || id === 'first_run') openRun('find')
     else if (id === 'schedule') openRun('daily')
-    else openSettings('sign-ins')
+    else go({ tab: 'settings', settings: 'integrations' })
   }
 
   /** To the block that shows the first file that does not load, as text. */
@@ -578,7 +588,7 @@ export default function App() {
   const settings = config.data?.settings
   const letters = settings?.draft.cover_on_ready ?? false
   const submit = settings?.submit
-  const sendsItself = Boolean(submit?.auto_submit && (open?.score ?? 0) >= submit.auto_min_score && !(submit.auto_require_no_risk_flags && open?.risk_flags.length))
+  const sendsItself = Boolean(submit?.auto_submit && (open?.score ?? 0) >= submit.auto_min_score && !open?.risk_flags.length)
 
   // Keys while an application is open: J/K or up and down to move, left and right through its tabs, Space to read on,
   // R to apply, S to skip, Esc back to the list on a narrow screen.
@@ -611,10 +621,7 @@ export default function App() {
   const runButton = (
     <RunButton
       task={task.data}
-      onOpen={() => {
-        setRunOpen(true)
-        setup.refresh()
-      }}
+      onOpen={() => openRun()}
       onShowConsole={() => (check ? openCheck() : setConsoleOpen(true))}
       onStopped={task.refresh}
       onError={(m) => toast.error(m)}
@@ -736,8 +743,11 @@ export default function App() {
           {tab === 'stats' && <StatsPage />}
           {tab === 'settings' && (
             <SettingsPage
+              key={discards}
               busy={running}
-              setup={setup.data?.items ?? []}
+              view={view}
+              onGo={(change) => go(change, false, () => setSettingsAt(null))}
+              missing={setup.data?.missing ?? []}
               at={settingsAt}
               runOpen={runOpen}
               onSaved={() => {
@@ -745,7 +755,6 @@ export default function App() {
                 config.refresh()
               }}
               onRun={() => openRun('find')}
-              onNext={setup.data?.items.some((item) => item.id === 'searches' && !item.done) ? () => openRun('find') : null}
             />
           )}
         </main>
@@ -784,7 +793,7 @@ export default function App() {
         onFill={(item) => {
           if (item.where.startsWith('Run')) return setRunPane('find') // filled in here, in Find jobs
           setRunOpen(false)
-          openSettings(item.key === 'preferences' ? 'p-wants' : null)
+          openSettings(fieldOf(item.key))
         }}
         onFixConfig={() => {
           setRunOpen(false)
@@ -800,15 +809,17 @@ export default function App() {
         }}
         onError={(m) => toast.error(m)}
       />
+      <ConfirmDialog />
       <AddJobDialog
         open={addOpen}
         onOpenChange={setAddOpen}
         onAdded={(id) => {
-          if (id !== null && go({ tab: 'applications', segment: 'all', open: id })) {
-            // A new job is not scored yet, so the usual segments and filters would hide it: show it under All.
-            changeFilters({ status: [], platform: [], minScore: null, search: '' })
-            repick.current = false // the new one stays open even when it is on a later page
-          }
+          if (id !== null)
+            go({ tab: 'applications', segment: 'all', open: id }, false, () => {
+              // A new job is not scored yet, so the usual segments and filters would hide it: show it under All.
+              changeFilters({ status: [], platform: [], minScore: null, search: '' })
+              repick.current = false // the new one stays open even when it is on a later page
+            })
           refreshAll()
         }}
       />

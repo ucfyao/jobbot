@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, ValidationError
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.representer import RoundTripRepresenter
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
 from jobbot.apply.answers import AnswerRule
 from jobbot.domain.models import CandidateProfile
@@ -399,6 +400,18 @@ def _drop_none(value: Any) -> Any:
     return value
 
 
+def _new_row(item: Any) -> Any:
+    """A row added to a list, its own short lists on one line, as in the templates."""
+    if not isinstance(item, dict):
+        return item
+    row = CommentedMap(item)
+    for key, value in item.items():
+        if isinstance(value, list) and all(isinstance(v, str) for v in value):
+            row[key] = CommentedSeq(DoubleQuotedScalarString(v) for v in value)
+            row[key].fa.set_flow_style()
+    return row
+
+
 def _merge(raw: Any, loaded: Any, new: Any) -> Any:
     """`new` laid over the file's text `raw` (whose validated value is `loaded`), changing as little
     text as possible: what did not change keeps its quoting, flow style and comments, and a key the
@@ -428,7 +441,7 @@ def _merge(raw: Any, loaded: Any, new: Any) -> Any:
                 unused.remove(at)  # an edited row: laid over the row it was, so only the edited field changes
                 items.append(_merge(raw[at], full[at], item))
             else:
-                items.append(item)
+                items.append(_new_row(item))
         seq = CommentedSeq(items)
         if raw.fa.flow_style():
             seq.fa.set_flow_style()

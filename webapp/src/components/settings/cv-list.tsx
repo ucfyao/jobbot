@@ -1,25 +1,28 @@
-import { Loader2Icon, UploadIcon } from 'lucide-react'
+import { EllipsisIcon, Loader2Icon, UploadIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { deleteMaster, getConfigFile, importCv, saveConfigFile } from '@/api/client'
-import type { CvImported } from '@/api/types'
+import type { CvImported, SearchQuery } from '@/api/types'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Textarea } from '@/components/ui/textarea'
+import { savedToast } from '@/hooks/useConfig'
+import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
 import { useUnsaved } from '@/lib/unsaved'
-import { Section } from './form-kit'
+import { Help, Section } from './form-kit'
 
 const titleOf = (file: string) => file.slice('masters/'.length, -'.md'.length)
 
 interface Props {
   files: string[] // "masters/main.md", …
+  queries: SearchQuery[] // to say which searches use each
   onSaved: () => void
   onContact: (contact: CvImported['contact'], replaced: boolean) => void // the contact details a CV gives
-  locked: boolean
 }
 
 /** The person's CVs. Upload always adds one and Replace always replaces one; both are saved at once. */
-export function YourCv({ files, onSaved, onContact, locked }: Props) {
+export function YourCv({ files, queries, onSaved, onContact }: Props) {
   const [reading, setReading] = useState<string | null>(null) // the file being replaced, or 'new'
   const [error, setError] = useState('')
   const [pasted, setPasted] = useState<string | null>(null) // null: the box is closed
@@ -28,12 +31,21 @@ export function YourCv({ files, onSaved, onContact, locked }: Props) {
   const replacing = useRef<string | null>(null) // what the file being picked is for
   const busy = reading !== null
 
+  const names = files.map(titleOf)
+  const usual = names.includes('main') ? 'main' : names[0] // the same rule as the server's (pipeline/score.py baseline)
+  /** Which searches score their jobs with a CV. */
+  function usedFor(name: string): string {
+    const searches = queries.filter((q) => q.enabled && (names.includes(q.master) ? q.master : usual) === name).map((q) => q.keywords)
+    if (name === usual) return ['Default', ...searches].join(' · ')
+    return searches.join(' · ') || 'Not used by a search'
+  }
+
   function pick(file: string | null) {
     replacing.current = file
     picker.current?.click()
   }
 
-  function picked(input: HTMLInputElement) {
+  async function picked(input: HTMLInputElement) {
     const file = input.files?.[0]
     input.value = '' // so that the same file can be picked again
     if (!file) return
@@ -41,7 +53,9 @@ export function YourCv({ files, onSaved, onContact, locked }: Props) {
       setError('Only a PDF can be uploaded. Save it as a PDF, or paste its text.')
       return
     }
-    void read(file, replacing.current)
+    const old = replacing.current
+    if (old && !(await confirmed({ title: `Replace ${titleOf(old)}?`, text: `Its text, with every edit you made, gives way to what ${file.name} says.`, action: 'Replace CV' }))) return
+    void read(file, old)
   }
 
   async function read(cv: File | string, replace: string | null) {
@@ -78,6 +92,8 @@ export function YourCv({ files, onSaved, onContact, locked }: Props) {
   }
 
   async function remove(file: string) {
+    const used = queries.some((q) => q.master === titleOf(file))
+    if (!(await confirmed({ title: `Delete ${titleOf(file)}?`, text: used ? 'The searches that use it go back to your default CV.' : 'jobbot no longer writes CVs from it. CVs already written stay.', action: 'Delete CV' }))) return
     await change(async () => {
       const before = (await getConfigFile(file)).text
       await deleteMaster(file)
@@ -86,25 +102,35 @@ export function YourCv({ files, onSaved, onContact, locked }: Props) {
   }
 
   return (
-    <Section id="your-cv" title="Your CV" description="Your experience, skills and education come from here. One is enough for most people; add another for a different kind of role." locked={locked}>
+    <Section id="your-cv" title="Your CV" file="masters/" description="Your experience, skills and education come from here. Add another for a different kind of role.">
       {files.length > 0 && (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y">
           {files.map((file) => (
-            <li key={file} className="p-2 pl-3">
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="mr-auto min-w-0 truncate text-sm font-medium">{titleOf(file)}</span>
+            <li key={file}>
+              <div className="flex min-h-9 items-center gap-2">
+                <span className="shrink-0 text-sm font-medium">{titleOf(file)}</span>
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
                 {reading === file && <Loader2Icon className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />}
                 <Button variant="ghost" size="sm" aria-label={`Edit ${titleOf(file)}`} disabled={busy || editing !== null} onClick={() => setEditing(file)}>
                   Edit
                 </Button>
-                <Button variant="ghost" size="sm" aria-label={`Replace ${titleOf(file)} with a PDF`} disabled={busy || editing === file} onClick={() => pick(file)}>
-                  Replace
-                </Button>
-                {files.length > 1 && (
-                  <Button variant="ghost" size="sm" aria-label={`Delete ${titleOf(file)}`} disabled={busy || editing === file} onClick={() => void remove(file)}>
-                    Delete
-                  </Button>
-                )}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" className="pointer-coarse:size-11" aria-label={`More for ${titleOf(file)}`} disabled={busy || editing === file}>
+                      <EllipsisIcon />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem className="pointer-coarse:min-h-11" onSelect={() => pick(file)}>
+                      Replace with a PDF…
+                    </DropdownMenuItem>
+                    {files.length > 1 && (
+                      <DropdownMenuItem className="pointer-coarse:min-h-11" variant="destructive" onSelect={() => void remove(file)}>
+                        Delete…
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
               {editing === file && <EditCv file={file} onClose={() => setEditing(null)} onSaved={onSaved} />}
             </li>
@@ -112,36 +138,39 @@ export function YourCv({ files, onSaved, onContact, locked }: Props) {
         </ul>
       )}
 
-      <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => picked(e.currentTarget)} />
-      <div className="flex flex-wrap items-center gap-2">
+      <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => void picked(e.currentTarget)} />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button variant={files.length > 0 ? 'outline' : 'default'} disabled={busy} onClick={() => pick(null)}>
           {reading === 'new' ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}
-          {files.length > 0 ? 'Upload another CV (PDF)' : 'Upload a CV (PDF)'}
+          {files.length > 0 ? 'Upload another' : 'Upload a CV (PDF)'}
         </Button>
         {pasted === null && (
           <Button variant="ghost" disabled={busy} onClick={() => setPasted('')}>
-            or paste the text
+            Paste the text
           </Button>
+        )}
+        <Help of="uploading a CV" text="Your CV is sent to the model you use with jobbot, in one call. It is kept as text you can edit." />
+        {busy && (
+          <span role="status" className="text-sm text-muted-foreground">
+            Reading your CV…
+          </span>
         )}
       </div>
       {pasted !== null && (
-        <div className="space-y-2">
+        <div className="mt-2 space-y-2">
           <Textarea autoFocus aria-label="The text of your CV" placeholder="Paste the text of your CV" className="max-h-80" value={pasted} disabled={busy} onChange={(e) => setPasted(e.target.value)} />
-          <div className="flex gap-2">
-            <Button size="sm" disabled={busy || !pasted.trim()} onClick={() => void read(pasted, null)}>
-              Read it
-            </Button>
+          <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setPasted(null)}>
               Cancel
+            </Button>
+            <Button size="sm" disabled={busy || !pasted.trim()} onClick={() => void read(pasted, null)}>
+              Read it
             </Button>
           </div>
         </div>
       )}
-      <p role="status" className="text-sm text-muted-foreground">
-        {busy ? 'Reading your CV. You can go on filling in the rest.' : 'Your CV is sent to the model you use with jobbot, in one call.'}
-      </p>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="mt-2 text-sm text-destructive">
           {error}
         </p>
       )}
@@ -174,7 +203,7 @@ function EditCv({ file, onClose, onSaved }: { file: string; onClose: () => void;
     setSaving(true)
     try {
       const result = await saveConfigFile(file, text)
-      toast.success('Saved', { id: 'settings-saved' })
+      savedToast(file, onSaved)
       for (const warning of result.warnings) toast.warning(warning)
       onSaved()
       onClose()
@@ -187,12 +216,12 @@ function EditCv({ file, onClose, onSaved }: { file: string; onClose: () => void;
   return (
     <div className="space-y-2 py-2">
       <Textarea aria-label={`Text of ${titleOf(file)}`} className="max-h-[60vh] min-h-60 font-mono text-[13px]" disabled={saved === null} value={text} onChange={(e) => setText(e.target.value)} />
-      <div className="flex gap-2">
-        <Button size="sm" disabled={saving || saved === null || text === saved || !text.trim()} onClick={() => void save()}>
-          {saving && <Loader2Icon className="animate-spin motion-reduce:animate-none" />} Save this CV
-        </Button>
+      <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" disabled={saving} onClick={onClose}>
           Cancel
+        </Button>
+        <Button size="sm" disabled={saving || saved === null || text === saved || !text.trim()} onClick={() => void save()}>
+          {saving && <Loader2Icon className="animate-spin motion-reduce:animate-none" />} Save
         </Button>
       </div>
     </div>

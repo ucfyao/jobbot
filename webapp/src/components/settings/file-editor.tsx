@@ -8,7 +8,9 @@ import { ApiError, getConfigFile, saveConfigFile } from '@/api/client'
 import type { FieldProblem, FormFile } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { savedToast } from '@/hooks/useConfig'
 import { lineOf } from '@/lib/config-files'
+import { savedOnceConfirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
 import { useUnsaved } from '@/lib/unsaved'
 
@@ -66,9 +68,10 @@ export function FileEditor({ file, at, onSaved, onClose, height = 'min(50vh, 28r
     setSaving(true)
     setProblems([])
     try {
-      const result = await saveConfigFile(file, text)
+      const result = await savedOnceConfirmed((confirmed) => saveConfigFile(file, text, confirmed))
+      if (result === null) return
       setSaved(text)
-      toast.success('Saved', { id: 'settings-saved' })
+      savedToast(file, onSaved)
       for (const warning of result.warnings) toast.warning(warning)
       onSaved()
       onClose?.()
@@ -86,11 +89,15 @@ export function FileEditor({ file, at, onSaved, onClose, height = 'min(50vh, 28r
     <div ref={all} className="scroll-mt-20 space-y-3" data-escape="own">
       {problems.length > 0 && (
         <div role="alert" className="text-sm text-destructive">
-          <p>{dirty ? 'Not saved: jobbot could not load it like this.' : 'jobbot cannot load this file. Fix it here and save.'}</p>
+          <p>{dirty ? `Not saved: jobbot could not load ${file} like this.` : `jobbot cannot load ${file}. Fix it here and save.`}</p>
           <ul className="list-disc pl-4">
             {problems.map((p, i) => (
               <li key={i} className="break-words">
-                {p.line !== null && `Line ${p.line}, or just above it: `}
+                {p.line !== null && (
+                  <button type="button" className="mr-1 cursor-pointer underline underline-offset-2" onClick={() => goTo(p.line ?? 1)}>
+                    {p.loc ? `Line ${p.line}` : `Line ${p.line}, or just above it`}:
+                  </button>
+                )}
                 {p.loc && <code className="text-xs">{p.loc}</code>} {p.message}
               </li>
             ))}

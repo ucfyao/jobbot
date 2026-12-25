@@ -63,7 +63,7 @@ export function IntegrationsSettings({ busy }: { busy: boolean }) {
       <div className="space-y-3">
         <div>
           <h3 className="font-medium">Sign-ins</h3>
-          <p className="text-muted-foreground">Sessions are kept on this computer only. You sign in yourself in a visible browser window; jobbot never sees the password.</p>
+          <p className="text-sm text-muted-foreground">You sign in yourself in a browser window; jobbot never sees the password.</p>
         </div>
         <div className="divide-y rounded-lg border">
           {!accounts.data &&
