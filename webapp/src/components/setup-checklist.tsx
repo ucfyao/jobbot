@@ -56,12 +56,12 @@ export function SetupChecklist({ setup, onGo, className }: { setup: SetupView | 
 
   return (
     <div className={cn('rounded-lg border bg-card text-sm', className)}>
-      <button
-        type="button"
-        aria-expanded={expanded}
+      {/* A click anywhere on the row opens the steps, except on the next step's name, which goes to it.
+          The arrow is the row's button for the keyboard: its click reaches the row. */}
+      <div
         onClick={() => setExpanded((v) => !v)}
         className={cn(
-          'flex w-full cursor-pointer items-center gap-4 rounded-lg px-4 py-2.5 text-left transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none pointer-coarse:min-h-11',
+          'flex cursor-pointer items-center gap-4 rounded-lg px-4 py-2.5 transition-colors hover:bg-muted/50 pointer-coarse:min-h-11',
           expanded && 'rounded-b-none',
         )}
       >
@@ -76,11 +76,28 @@ export function SetupChecklist({ setup, onGo, className }: { setup: SetupView | 
         </span>
         <span className="min-w-0 flex-1 truncate">
           <span className="text-muted-foreground">Next: </span>
-          <span className="font-medium">{TITLES[next.id]}</span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onGo(next.id)
+            }}
+            className="cursor-pointer rounded-sm font-medium underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset"
+          >
+            {TITLES[next.id]}
+            <ArrowRightIcon className="ml-1 inline size-3.5 align-[-2px] text-muted-foreground" />
+          </button>
           {next.detail && <span className="text-muted-foreground"> · {next.detail}</span>}
         </span>
-        <ChevronDownIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', expanded && 'rotate-180')} />
-      </button>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label="All setup steps"
+          className="shrink-0 cursor-pointer rounded-sm text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+          <ChevronDownIcon className={cn('size-4 transition-transform duration-200', expanded && 'rotate-180')} />
+        </button>
+      </div>
       {expanded && (
         <div className="grid gap-x-6 gap-y-3 border-t px-4 py-3 md:grid-cols-2">
           <StepGroup label="Required" items={required} onGo={onGo} />
