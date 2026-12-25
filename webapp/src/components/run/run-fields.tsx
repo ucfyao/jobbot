@@ -37,7 +37,7 @@ export function Row({ title, help, hint, wide, errors = [], children }: RowProps
 const CUSTOM = 'custom'
 
 /** A number picked from common values, or typed: Enter or leaving the field saves it, Esc does not. */
-export function NumberPick({ label, value, options, min, max, text, disabled, onChange }: { label: string; value: number; options: number[]; min: number; max: number; text: (n: number) => string; disabled?: boolean; onChange: (n: number) => void }) {
+export function NumberPick({ label, value, options, min, max, text, disabled, tight, onChange }: { label: string; value: number; options: number[]; min: number; max: number; text: (n: number) => string; disabled?: boolean; tight?: boolean /* no room for the range beside it */; onChange: (n: number) => void }) {
   const [typing, setTyping] = useState(false)
   const done = useRef(false) // Enter and Esc also take the focus away: the field is read once
 
@@ -71,9 +71,11 @@ export function NumberPick({ label, value, options, min, max, text, disabled, on
           }}
           onBlur={(e) => finish(e.target.value)}
         />
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {min}–{max}
-        </span>
+        {!tight && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {min}–{max}
+          </span>
+        )}
       </div>
     )
   return (

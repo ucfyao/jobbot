@@ -15,6 +15,9 @@ export function formatTime(value: string): string {
   })
 }
 
+/** 950, 12k, 1.3M: a count at a glance. */
+export const compact = (n: number) => (n < 1000 ? String(n) : n < 999_500 ? `${n < 9950 ? Number((n / 1000).toFixed(1)) : Math.round(n / 1000)}k` : `${(n / 1_000_000).toFixed(1)}M`)
+
 export const label = (value: string) => value.replaceAll('_', ' ')
 
 /** "gated_out" -> "Gated out" */
