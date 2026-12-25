@@ -34,8 +34,9 @@ export function SettingsPage({ busy, view, onGo, missing, at, runOpen, onSaved, 
   // A file that does not load says so in its own block.
   const problems = (config.view?.problems ?? []).filter((p) => !brokenFile([p]))
 
+  // On a wide window the tabs (11rem), the gap (2.5rem) and the content (56rem) sit in the middle together.
   return (
-    <div className={cn('flex w-full flex-col gap-6 lg:flex-row lg:gap-10', TOUCH)}>
+    <div className={cn('flex w-full flex-col gap-6 lg:mx-auto lg:max-w-[69.5rem] lg:flex-row lg:gap-10', TOUCH)}>
       {/* On a narrow screen the tabs come first and the theme last. */}
       <div className="contents lg:sticky lg:top-0 lg:block lg:w-44 lg:shrink-0 lg:self-start">
         <nav aria-label="Settings" className="-mx-1 flex gap-1 lg:mx-0 lg:flex-col">
