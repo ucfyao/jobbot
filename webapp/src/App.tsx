@@ -22,6 +22,7 @@ import { useRefreshable } from '@/hooks/useRefreshable'
 import { useUnseen } from '@/hooks/useUnseen'
 import { useView } from '@/hooks/useView'
 import { useWide } from '@/hooks/useWide'
+import { brokenFile } from '@/lib/config-files'
 import { type Filters, sortKey } from '@/lib/filters'
 import { type Handled, whereIs, withHandled } from '@/lib/handled'
 import { errorText, plainSummary, sentence } from '@/lib/format'
@@ -30,7 +31,6 @@ import { liveRows } from '@/lib/live'
 import { countOf, type Segment, segmentInfo } from '@/lib/segments'
 import { ROUNDS } from '@/lib/sent'
 import { DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
-import { mayLeave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 import { type SettingsTab, viewAt } from '@/lib/view'
 import { STATES } from '@/lib/states'
@@ -101,7 +101,6 @@ export default function App() {
   const mail = useRefreshable(getMail)
   const board = useRefreshable(getBoard)
   const config = useRefreshable(getConfig)
-  const [settingsFile, setSettingsFile] = useState('profile.yaml')
   const task = useRefreshable(getTask)
 
   // Opened afresh, it starts at the first list with something in it. A reload or a link stays where it says.
@@ -375,10 +374,8 @@ export default function App() {
     else decide([openId], decision)
   }
 
-  function openSettings(settings: SettingsTab, file?: string) {
-    const here = tab === 'settings' && view.settings === settings
-    if (here && file && file !== settingsFile && !mayLeave()) return // another file replaces the open one
-    if (go({ tab: 'settings', settings }) && file) setSettingsFile(file)
+  function openSettings(settings: SettingsTab) {
+    go({ tab: 'settings', settings })
   }
 
   /** About you, at one of its blocks (opened when it is folded away). */
@@ -399,7 +396,7 @@ export default function App() {
 
   function goSetup(id: SetupId) {
     if (id === 'profile') openSettings('profile')
-    else if (id === 'masters') openAbout('your-cv')
+    else if (id === 'masters') openSettings('profile') // the first block, under what is still needed
     else if (id === 'preferences') openAbout('p-wants')
     else if (id === 'answers') openAbout('fixed-answers')
     else if (id === 'searches' || id === 'first_run') openRun('find')
@@ -407,9 +404,11 @@ export default function App() {
     else openSettings('integrations') // sign-ins and Gmail
   }
 
-  // A file that does not load opens in the editor.
+  /** To the block that shows the first file that does not load, as text. */
   function openBrokenFile(errors: string[]) {
-    openSettings('files', errors[0]?.split(':')[0] || 'settings.yaml')
+    const broken = brokenFile(errors)
+    if (broken?.page === 'run') openRun('find')
+    else if (broken) openAbout(broken.file === 'answers.yaml' ? 'fixed-answers' : 'contact')
   }
 
   /** What opens when these leave the list: the next one, or the one before when there is none after. */
@@ -745,7 +744,7 @@ export default function App() {
           )}
           {tab === 'stats' && <StatsPage />}
           {tab === 'settings' && (
-            <SettingsPage busy={running} view={view} onGo={go} file={settingsFile} onFile={setSettingsFile} onOpenFile={(name) => openSettings('files', name)} onSaved={setup.refresh} />
+            <SettingsPage busy={running} view={view} onGo={go} onSaved={setup.refresh} onFix={() => openRun('find')} onNext={setup.data?.items.some((item) => item.id === 'searches' && !item.done) ? () => openRun('find') : null} />
           )}
         </main>
         <RunConsole
@@ -783,8 +782,7 @@ export default function App() {
         onFill={(item) => {
           if (item.where.startsWith('Run')) return setRunPane('find') // filled in here, in Find jobs
           setRunOpen(false)
-          if (item.key === 'masters') openAbout('your-cv')
-          else if (item.key === 'preferences') openAbout('p-wants')
+          if (item.key === 'preferences') openAbout('p-wants')
           else openSettings('profile')
         }}
         onFixConfig={() => {

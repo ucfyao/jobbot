@@ -799,7 +799,13 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             text = config.read(name)
         except KeyError as error:
             raise HTTPException(404, f"{name} is not a config file") from error
-        return ConfigText(name=name, kind="markdown" if name.endswith(".md") else "yaml", text=text)
+        try:
+            config.check(name, text)
+            problems = []
+        except Invalid as error:
+            problems = error.errors
+        kind = "markdown" if name.endswith(".md") else "yaml"
+        return ConfigText(name=name, kind=kind, text=text, problems=problems)
 
     @api.put("/api/config/file")
     def save_config_file(body: ConfigSave) -> ConfigSaved:

@@ -121,7 +121,7 @@ class GateSettings(BaseModel):
     max_drafts_per_run: int = 15
     drop_high_ghost_risk: bool = True
     approve_min_score: int = Field(default=85, ge=0, le=100)  # what the `approve` stage lets through
-    baseline_master: str = ""  # the master CV that stands for the candidate when scoring; empty: the first
+    baseline_master: str = ""  # the master CV scoring compares jobs with; empty: main, else the first
 
 
 class DraftSettings(BaseModel):

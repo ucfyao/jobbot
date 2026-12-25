@@ -3,6 +3,7 @@ import { useState } from 'react'
 import type { SetupId, SetupItem, SetupView } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { brokenFile } from '@/lib/config-files'
 import { cn } from '@/lib/utils'
 
 const ITEMS: Record<SetupId, { title: string; action: string }> = {
@@ -30,9 +31,11 @@ export function ConfigErrors({ errors, onFix }: { errors: string[]; onFix: () =>
             <li key={e}>{e}</li>
           ))}
         </ul>
-        <Button size="sm" variant="outline" className="mt-2" onClick={onFix}>
-          Open the files <ArrowRightIcon />
-        </Button>
+        {brokenFile(errors) && (
+          <Button size="sm" variant="outline" className="mt-2" onClick={onFix}>
+            Fix it <ArrowRightIcon />
+          </Button>
+        )}
       </AlertDescription>
     </Alert>
   )

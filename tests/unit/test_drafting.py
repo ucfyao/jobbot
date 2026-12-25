@@ -36,7 +36,7 @@ from jobbot.pipeline.draft import (
     redraft,
     tailor_prompt,
 )
-from jobbot.pipeline.score import master_for, parse_assessment, score
+from jobbot.pipeline.score import baseline, master_for, parse_assessment, score
 from jobbot.render.pdf import build_resume_html, parse_entries, parse_resume
 from jobbot.settings import DraftSettings, GateSettings, SearchQuery, Settings
 from tests.fakes import FakeProvider
@@ -677,3 +677,12 @@ def test_the_cv_title_falls_back_to_the_job_title_not_a_profession() -> None:
     untitled = resume().model_copy(update={"title": ""})
     text = assemble_resume_text(untitled, PROFILE, "Registered Nurse")
     assert text.splitlines()[1] == "Registered Nurse"
+
+
+def test_a_second_cv_does_not_take_over_as_the_default_one() -> None:
+    def material(*names: str) -> Material:
+        return Material(CandidateProfile(), {name: f"{name} CV" for name in names})
+
+    assert baseline(material("data-analyst", "main"), "") == "main CV"  # not the first by name
+    assert baseline(material("data-analyst", "main"), "data-analyst") == "data-analyst CV"
+    assert baseline(material("analyst", "engineer"), "") == "analyst CV"

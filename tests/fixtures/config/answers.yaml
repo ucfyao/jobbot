@@ -1,5 +1,5 @@
 # Fixed answers to common application questions. Matched before any rule or model.
-# Questions are matched by keywords; `sensitive: true` answers are never inferred, only taken from here.
+# Questions are matched by keywords.
 # A rule's answer must match one of a question's options when it has options (e.g. "Yes" / "No").
 
 # Password for candidate accounts the form agent creates on ATS sites that need one (Workday, iCIMS).
@@ -13,12 +13,10 @@ answers:
     answer: "2 weeks"
   - match: ["right to work", "work rights", "authorized to work", "visa"]
     answer: "Yes"
-    sensitive: true
+    sensitive: true   # older files have it; it is ignored
   - match: ["require sponsorship", "need sponsorship"]
     answer: "No"
-    sensitive: true
   - match: ["years of experience"]
     answer: "6"
   - match: ["gender", "ethnicity", "disability", "veteran", "indigenous"]
     answer: "Prefer not to say"
-    sensitive: true

@@ -196,7 +196,7 @@ async def test_a_question_only_the_person_answers_stops_a_dry_run(page: Any, tmp
 
 async def test_a_fixed_answer_from_answers_yaml_is_used(page: Any, tmp_path: Path) -> None:
     ctx = context(tmp_path, flow(tmp_path, GENDER), dry_run=True)
-    book = AnswerBook(rules=[AnswerRule(match=["gender"], answer="Female", sensitive=True)])
+    book = AnswerBook(rules=[AnswerRule(match=["gender"], answer="Female")])
     easy = EasyApplyApplier(page, Answerer(PROFILE, book, FakeLLM()).for_job(ctx.job, ""), pause=0)  # type: ignore[arg-type]
     outcome = await easy.apply(ctx, never)
     assert outcome.kind == OutcomeKind.DRY_RUN

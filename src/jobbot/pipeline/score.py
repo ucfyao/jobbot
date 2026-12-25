@@ -75,8 +75,10 @@ def parse_assessment(reply: str, masters: list[str]) -> Assessment:
 
 
 def baseline(material: Material, preferred: str) -> str:
-    """The master standing for the candidate (configured, else the first)."""
-    return material.masters.get(preferred) or next(iter(material.masters.values()))
+    """The master standing for the candidate: the one configured, else "main" (the first one added), else the
+    first by name."""
+    masters = material.masters
+    return masters.get(preferred) or masters.get("main") or next(iter(masters.values()))
 
 
 def master_for(

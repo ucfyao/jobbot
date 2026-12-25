@@ -28,6 +28,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from jobbot.domain.models import Ats, Event, GhostRisk, Note, Platform, Status
+from jobbot.server.config import FieldError
 
 
 class JobSummary(BaseModel):
@@ -321,6 +322,7 @@ class ConfigText(BaseModel):
     name: str
     kind: Literal["yaml", "markdown"]
     text: str
+    problems: list[FieldError] = Field(default_factory=list)  # why it does not load, if it does not
 
 
 class ConfigSave(BaseModel):

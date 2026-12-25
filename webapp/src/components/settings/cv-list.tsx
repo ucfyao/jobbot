@@ -14,11 +14,12 @@ const titleOf = (file: string) => file.slice('masters/'.length, -'.md'.length)
 interface Props {
   files: string[] // "masters/main.md", …
   onSaved: () => void
-  onContact: (contact: CvImported['contact']) => void // the contact details a CV gives
+  onContact: (contact: CvImported['contact'], replaced: boolean) => void // the contact details a CV gives
+  locked: boolean
 }
 
 /** The person's CVs. Upload always adds one and Replace always replaces one; both are saved at once. */
-export function YourCv({ files, onSaved, onContact }: Props) {
+export function YourCv({ files, onSaved, onContact, locked }: Props) {
   const [reading, setReading] = useState<string | null>(null) // the file being replaced, or 'new'
   const [error, setError] = useState('')
   const [pasted, setPasted] = useState<string | null>(null) // null: the box is closed
@@ -58,7 +59,7 @@ export function YourCv({ files, onSaved, onContact }: Props) {
         action: undo ? { label: 'Undo', onClick: () => void change(undo) } : undefined,
       })
       for (const warning of saved.warnings) toast.warning(warning)
-      onContact(found.contact)
+      onContact(found.contact, replace !== null)
       onSaved()
     } catch (e) {
       setError(errorText(e))
@@ -86,7 +87,7 @@ export function YourCv({ files, onSaved, onContact }: Props) {
 
   return (
     <div id="your-cv">
-      <Section title="Your CV" description="Your experience, skills and education come from here. One is enough for most people; add another for a different kind of role.">
+      <Section title="Your CV" description="Your experience, skills and education come from here. One is enough for most people; add another for a different kind of role." locked={locked}>
         {files.length > 0 && (
           <ul className="divide-y rounded-lg border">
             {files.map((file) => (

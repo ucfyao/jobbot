@@ -400,6 +400,7 @@ export interface ConfigText {
   name: string
   kind: 'yaml' | 'markdown'
   text: string
+  problems: FieldProblem[] // why it does not load, if it does not
 }
 
 /** What a CV says (POST /api/cv/import); nothing is saved yet. */
@@ -425,7 +426,6 @@ export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml' | 'prof
 export interface AnswerRule {
   match: string[]
   answer: string // empty: off, the form asks the person
-  sensitive: boolean
 }
 
 export interface AnswersValues {

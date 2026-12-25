@@ -42,7 +42,7 @@ gate:
   max_drafts_per_run: 15
   approve_min_score: 85   # the `approve` stage marks CVs ready from this score, if they have no risk flags
   drop_high_ghost_risk: true
-  # baseline_master: main   # the master CV that stands for you when scoring (default: the first)
+  # baseline_master: main   # the master CV that stands for you when scoring (default: main, else the first)
 
 draft:
   validation_mode: normal   # strict | normal | lenient (lenient skips the judge)
