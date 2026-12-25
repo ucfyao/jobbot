@@ -43,7 +43,7 @@ def _describe(error: FieldError) -> str:
 
 
 def _line_of(text: str, loc: str) -> int | None:
-    """The line of the setting at `loc` ("search.queries.0.keywords"), or of the deepest part of it there is."""
+    """The line of the setting at `loc` ("search.queries.0.keywords"), or of the deepest part there is."""
     node, line = yaml.compose(text), None
     for key in loc.split("."):
         if isinstance(node, yaml.MappingNode):
@@ -148,6 +148,7 @@ class ConfigDir:
         self.folder = folder
         self.on_saved = on_saved or (lambda _name: None)
         self._writing = threading.Lock()  # requests run on several threads
+        self._last: dict[str, tuple[str, str]] = {}  # each file's text before and after its latest save
 
     def path(self, name: str) -> Path:
         if not allowed(name):
@@ -203,7 +204,7 @@ class ConfigDir:
                 return
             raise Sensitive(
                 "Send applications without asking you?",
-                f"Apply sends every application with a score of {score} and up and nothing to check, at once. "
+                f"Apply sends every application that scores {score} and up with nothing to check, at once. "
                 "A sent application cannot be taken back.",
                 "Send without asking",
             )
@@ -273,12 +274,24 @@ class ConfigDir:
             self._ask_first(name, wanted)
         path = self.path(name)
         path.parent.mkdir(parents=True, exist_ok=True)
+        before = self.read(name)
         if path.is_file():
-            path.with_name(path.name + ".bak").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+            path.with_name(path.name + ".bak").write_text(before, encoding="utf-8")
         tmp = path.with_name(f".{path.name}.tmp")
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
+        self._last[name] = (before, text)
         self.on_saved(name)
+
+    def undo(self, name: str, *, confirmed: bool = False) -> None:
+        """Take the latest save of a file back, comments and all. Raises InUse when there is none, or when
+        the file was changed by hand since."""
+        before, after = self._last.get(name, (None, None))
+        if before is None:
+            raise InUse("there is nothing to undo")
+        if self.read(name) != after:
+            raise InUse(f"{name} was changed since: nothing was undone")
+        self.write(name, before, confirmed=confirmed)
 
     def delete_master(self, name: str) -> None:
         """Remove a master CV; its text stays beside the others as <file>.bak. Raises InUse for the last

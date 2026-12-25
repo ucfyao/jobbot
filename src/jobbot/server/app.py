@@ -41,6 +41,7 @@ from jobbot.server.contracts import (
     ConfigSave,
     ConfigSaved,
     ConfigText,
+    ConfigUndo,
     ConfigView,
     CoverSave,
     CvImported,
@@ -831,6 +832,18 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise HTTPException(404, f"{name} is not a master CV") from error
         except InUse as error:
             raise HTTPException(409, str(error)) from error
+
+    @api.post("/api/config/undo")
+    def undo_config_save(body: ConfigUndo) -> ConfigSaved:
+        try:
+            config.undo(body.name, confirmed=body.confirmed)
+        except InUse as error:
+            raise HTTPException(409, str(error)) from error
+        except Invalid as error:  # what it held before did not load either
+            raise _invalid(error) from error
+        except Sensitive as error:
+            raise _to_confirm(error) from error
+        return _saved(config, body.name)
 
     @api.patch("/api/config/values")
     def save_config_values(body: ValueSave) -> ConfigSaved:

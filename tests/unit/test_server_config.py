@@ -335,3 +335,23 @@ def test_the_password_for_job_sites_is_changed_only_once_confirmed(client: TestC
     assert save("made-up-1") == 200  # the first one takes nothing away
     assert save("made-up-2") == 409 and save("") == 409
     assert save("made-up-2", confirmed=True) == 200
+
+
+def test_a_save_is_taken_back_whole_unless_the_file_was_changed_since(
+    client: TestClient, config_dir: Path
+) -> None:
+    path = config_dir / "settings.yaml"
+    before = path.read_text()
+
+    def undo(name: str = "settings.yaml") -> int:
+        return client.post("/api/config/undo", json={"name": name}).status_code
+
+    assert undo() == 409  # nothing was saved yet
+    body = {"name": "settings.yaml", "values": {"search.queries": []}}
+    assert client.patch("/api/config/values", json=body).status_code == 200
+    after = path.read_text()
+    assert undo() == 200 and path.read_text() == before  # the searches are back with their quotes
+    assert undo() == 200 and path.read_text() == after  # and the undo can be undone
+    path.write_text(after + "# by hand\n")
+    assert undo() == 409 and path.read_text().endswith("# by hand\n")
+    assert undo("../x") == 409

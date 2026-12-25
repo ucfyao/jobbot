@@ -217,7 +217,7 @@ class CandidateProfile(BaseModel):
     )
     location: str = Field(
         default="",
-        description="Where you live, as your CV header shows it, such as Manchester, UK. Scoring reads it too.",
+        description="Where you live, as your CV shows it, such as Manchester, UK. Scoring reads it too.",
     )
     linkedin_url: str = Field(
         default="", description="Your LinkedIn profile, for the CV header and for forms."
@@ -227,7 +227,7 @@ class CandidateProfile(BaseModel):
     # Facts a posting's requirements may hinge on: given to scoring.
     work_rights: str = Field(
         default="",
-        description="Your right to work, in your own words: citizen, or a visa with its subclass and end date.",
+        description="Your right to work, in your own words: citizen, or a visa with its type and end date.",
     )
     needs_sponsorship: str = Field(
         default="", description="Whether you need visa sponsorship: yes or no, in quotes. Forms ask."

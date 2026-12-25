@@ -331,6 +331,11 @@ class ConfigSave(BaseModel):
     confirmed: bool = False  # the person said yes to what a sensitive change does
 
 
+class ConfigUndo(BaseModel):
+    name: str
+    confirmed: bool = False
+
+
 class ValueSave(BaseModel):
     """The values a form changed ("gate.match_threshold": 73), saved together in one write."""
 

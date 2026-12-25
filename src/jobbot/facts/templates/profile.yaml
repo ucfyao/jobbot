@@ -13,7 +13,7 @@ email: ""
 phone_country_code: ""
 # Your number without the country code and its leading 0, such as 7700 900123.
 phone: ""
-# Where you live, as your CV header shows it, such as Manchester, UK. Scoring reads it too.
+# Where you live, as your CV shows it, such as Manchester, UK. Scoring reads it too.
 location: ""
 # Your LinkedIn profile, for the CV header and for forms.
 linkedin_url: ""
@@ -24,7 +24,7 @@ website_url: ""
 
 # ── What jobs may hinge on. Scoring reads these, and forms are answered from them. ──
 
-# Your right to work, in your own words: citizen, or a visa with its subclass and end date.
+# Your right to work, in your own words: citizen, or a visa with its type and end date.
 work_rights: ""
 # Whether you need visa sponsorship: yes or no, in quotes. Forms ask.
 needs_sponsorship: ""
