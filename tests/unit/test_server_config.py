@@ -164,7 +164,7 @@ def test_one_step_can_be_set_in_a_file_that_names_none(client: TestClient, confi
     body = {"name": "settings.yaml", "values": {"stages.score.calls_a_day": 40}}
     assert client.patch("/api/config/values", json=body).status_code == 200
     caps = load_settings(config_dir).daily_calls
-    assert caps["score"] == 40 and caps["draft"] == 20
+    assert caps["score"] == 40 and caps["draft"] == 50
     assert "draft" not in path.read_text()  # what stays at its default is not written
 
 

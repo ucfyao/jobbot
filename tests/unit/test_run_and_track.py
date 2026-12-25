@@ -184,7 +184,7 @@ def test_brief_counts_model_calls_per_stage(conn: sqlite3.Connection, tmp_path: 
     repo.quota_add(conn, day, "score", "claude")
     repo.quota_add(conn, day, "draft", "claude", limit_hit=True)
     text, _ = brief(conn, Settings(), now=NOW)
-    assert "- draft: 1/20 (subscription limit hit)\n- score: 2/80" in text
+    assert "- draft: 1/50 (subscription limit hit)\n- score: 2/200" in text
 
 
 def test_a_failing_channel_is_reported_not_raised(tmp_path: Path) -> None:

@@ -199,17 +199,18 @@ StageName = Literal[
     "discover", "enrich", "score", "draft", "judge", "cover", "answer", "apply", "mail", "import"
 ]
 # Model calls a day where settings.yaml says nothing. "import" has no cap: reading a CV, and drafting a
-# text of the person, are started by hand.
+# text of the person, are started by hand. The others leave room for a full run or two: a few searches find
+# 100 to 200 postings, and a CV takes 2-3 calls.
 CALLS_A_DAY: dict[StageName, int] = {
-    "discover": 10,
-    "enrich": 50,
-    "score": 80,
-    "draft": 20,
-    "judge": 30,
-    "cover": 20,
-    "answer": 60,
-    "apply": 15,
-    "mail": 50,
+    "discover": 20,
+    "enrich": 200,
+    "score": 200,
+    "draft": 50,
+    "judge": 50,
+    "cover": 50,
+    "answer": 100,
+    "apply": 30,
+    "mail": 100,
 }
 # What Claude uses where a step names no model; a step that is not here gets the program's own default.
 RECOMMENDED_MODELS: dict[StageName, str] = {
