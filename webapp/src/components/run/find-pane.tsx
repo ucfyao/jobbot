@@ -2,7 +2,8 @@ import { PencilIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { suggestSearches } from '@/api/client'
-import type { Board, EmployersValues, SearchQuery, SearchSuggestion, SettingsValues, Where } from '@/api/types'
+import type { Board, EmployersValues, SearchQuery, SearchSuggestion, SettingsValues, UsageView, Where } from '@/api/types'
+import { CallRows } from '@/components/models/model-rows'
 import { FromCv } from '@/components/run/from-cv'
 import { ButtonRow, NumberRow, Pick, Row, TagsRow, TICK, Ticks } from '@/components/run/run-fields'
 import { Rows, TagInput, TextField } from '@/components/settings/form-kit'
@@ -43,9 +44,10 @@ const BOARDS: { id: 'greenhouse' | 'lever' | 'ashby'; title: string; hint: strin
 interface Props {
   config: Config
   settings: SettingsValues
+  usage: UsageView | null
 }
 
-export function FindPane({ config, settings }: Props) {
+export function FindPane({ config, settings, usage }: Props) {
   const { search } = settings
   const employers = config.view?.employers ?? null
   const save = (path: string, value: unknown) => config.save('settings.yaml', path, value)
@@ -74,6 +76,7 @@ export function FindPane({ config, settings }: Props) {
       <TagsRow config={config} path="search.exclude_titles" value={search.exclude_titles} title="Leave out titles with" placeholder="e.g. intern" />
       <TagsRow config={config} path="search.exclude_companies" value={search.exclude_companies} title="Leave out companies" placeholder="e.g. Acme Recruitment" />
       <TagsRow config={config} path="search.exclude_description_terms" value={search.exclude_description_terms} title="Leave out descriptions with" placeholder="e.g. security clearance" />
+      <CallRows calls={['read_career_pages', 'read_postings']} config={config} usage={usage} />
     </div>
   )
 }

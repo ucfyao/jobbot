@@ -259,8 +259,8 @@ The defaults work. In **Run**, each under the step it belongs to:
   *Write cover letters* set to Off, Apply does not wait for one.
 - Sites you apply on yourself (Apply to jobs): their jobs are found and scored all the same, and the form is handed to you.
 - The password for job sites that need an account (Apply to jobs).
-- The program (`claude` or `codex`), the model and the calls a day of the step, under *Models and limits* at the
-  end of it. Write CVs and Apply to jobs say so when the calls a day are fewer than what you ask of one run.
+- The program (`claude` or `codex`), the model and the calls a day of each thing the step asks a model for, among its
+  other settings. Write CVs and Apply to jobs say so when the calls a day are fewer than what you ask of one run.
 
 **Settings → Models and limits** has the same choices for every step on one page, the default model that the others follow, how much of
 your subscriptions is used and when they reset, and the calls and tokens of the last 14 days. Failed calls and
