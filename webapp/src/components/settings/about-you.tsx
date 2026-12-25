@@ -8,7 +8,7 @@ import { useUnsaved } from '@/lib/unsaved'
 import { FileSection } from './as-text'
 import { YourCv } from './cv-list'
 import { FixedAnswers, PASSWORD } from './fixed-answers'
-import { DETAILS, firstEmpty, FROM_CV, type ReadCv, YourDetails } from './your-details'
+import { DETAILS, firstEmpty, FROM_CV, type Contact, YourDetails } from './your-details'
 
 // Where each fact a run needs (facts/readiness.py) is filled in on this page.
 const FIELD_OF: Record<string, string> = {
@@ -31,7 +31,7 @@ interface Props {
 export function AboutYou({ config, view, missing, at, guide }: Props) {
   const { profile, answers, settings, employers } = view
   const cvs = view.files.filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name)
-  const [read, setRead] = useState<ReadCv | null>(null) // a CV just read, until the form below has taken its details
+  const [read, setRead] = useState<Contact | null>(null) // a CV just read, until the form below has taken its details
   useUnsaved(FROM_CV, read !== null)
   const empty = useRef<string | undefined>(undefined) // where to start in the details
   empty.current = profile ? firstEmpty(profile, cvs.length === 0) : undefined
@@ -53,7 +53,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
       {settings === null && <FileSection title="Search and run settings" {...block('settings.yaml')} />}
       {employers === null && <FileSection title="Companies you follow" {...block('employers.yaml')} />}
 
-      <YourCv files={cvs} queries={settings?.search.queries ?? []} who={who} onSaved={config.reload} onContact={(contact, replaced) => setRead({ contact, replaced })} />
+      <YourCv files={cvs} queries={settings?.search.queries ?? []} who={who} onSaved={config.reload} onContact={setRead} />
 
       <FileSection title="Your details" description="Who you are and how to reach you." inside={(name) => name === DETAILS || name === FROM_CV} {...block('profile.yaml')}>
         {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} noCv={cvs.length === 0} />}

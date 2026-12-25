@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { Config } from '@/hooks/useConfig'
 import { BLOCK_OF } from '@/lib/config-files'
 import { COUNTRY_LIST, CountryList } from '@/lib/countries'
-import { joinPhone, type Phone, splitPhone } from '@/lib/phone'
+import { joinPhone, splitPhone } from '@/lib/phone'
 import { showIn } from '@/lib/show'
 import { useUnsaved } from '@/lib/unsaved'
 import { Field, Group, oneLine, Row, SaveBar } from './form-kit'
@@ -48,38 +48,22 @@ const ADDRESS: Detail[] = [
 ]
 const PLACE = ['city', 'region', 'country'] as const // what a CV says of it
 
-/** Whether a CV says the same as the page, written another way (an address without https). */
-function sameDetail(now: string, given: string): boolean {
-  const plain = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
-  return plain(now) === plain(given)
-}
+/** The contact details a CV gives. */
+export type Contact = CvImported['contact']
 
-/** A CV just read; `replaced`: it took the place of another. */
-export interface ReadCv {
-  contact: CvImported['contact']
-  replaced: boolean
-}
-
-/** What a CV would change in the details; `typing`: the fields being changed by hand, which stay. */
-function whatIsNew(profile: ProfileValues, { contact, replaced }: ReadCv, typing: (key: Key) => boolean): { key: Key; now: string; given: string }[] {
-  const found: { key: Key; now: string; given: string }[] = []
-  for (const { key } of [...NAME, ...LINKS]) {
-    const given = contact[key]
-    const now = profile[key]
-    // A new CV fills in what is empty; one that replaces another also changes what it says differently.
-    if (given && (!now.trim() || (replaced && !sameDetail(now, given)))) found.push({ key, now, given })
+/** What a CV fills in: only details that are still empty. `typing`: the fields being changed by hand, which stay. */
+function whatIsNew(profile: ProfileValues, contact: Contact, typing: (key: Key) => boolean): { key: Key; given: string }[] {
+  const found: { key: Key; given: string }[] = []
+  const fill = (key: TextKey) => {
+    const given = contact[key as keyof Contact]
+    if (given) found.push({ key, given })
   }
+  for (const { key } of [...NAME, ...LINKS]) if (!profile[key].trim()) fill(key)
   // The parts of a place belong together: a city from one is never put beside a country from another.
-  const says = PLACE.filter((key) => contact[key])
-  const lives = PLACE.some((key) => profile[key].trim())
-  const moved = replaced && says.some((key) => !sameDetail(profile[key], contact[key] ?? ''))
-  if (says.length > 0 && (!lives || moved) && !PLACE.some(typing))
-    for (const key of PLACE) if ((contact[key] ?? '') !== profile[key]) found.push({ key, now: profile[key], given: contact[key] ?? '' })
+  if (!PLACE.some((key) => profile[key].trim() || typing(key))) PLACE.forEach(fill)
   // A number and its code belong together.
   const { phone = '', phone_country_code = '' } = contact
-  const digits = (p: Phone) => joinPhone(p).replace(/\D/g, '')
-  const given = { phone, phone_country_code }
-  if (phone && (!digits(profile) || (replaced && !digits(profile).endsWith(digits(given))))) found.push({ key: 'phone', now: joinPhone(profile), given: joinPhone(given) })
+  if (phone && !/\d/.test(joinPhone(profile))) found.push({ key: 'phone', given: joinPhone({ phone, phone_country_code }) })
   return found.filter((f) => !typing(f.key))
 }
 
@@ -105,7 +89,7 @@ interface Props {
   config: Config
   profile: ProfileValues
   needs: Set<string> // the facts a run still misses
-  read: ReadCv | null // from the CVs above, to be filled in here
+  read: Contact | null // from the CVs above, to be filled in here
   onRead: () => void // it is
   noCv: boolean // the first one is added above, which fills this in as well
 }
@@ -116,7 +100,6 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
   const [saving, setSaving] = useState(false)
   const [at, setAt] = useState('') // the field being typed in: a half-written address is not odd yet
   const [cv, setCv] = useState<number | 'saved' | null>(null) // how many details the CV just read filled in; null: none was read
-  const [was, setWas] = useState<Partial<Record<Key, string>>>({}) // what a CV put something else in place of
   const saved = (key: Key) => valueOf(profile, key)
   const changed = (key: Key) => typed[key] !== undefined && oneLine(typed[key]) !== saved(key)
   const changes = (Object.keys(typed) as Key[]).filter(changed)
@@ -137,7 +120,6 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
     setSaving(true)
     if (await config.saveAll('profile.yaml', values)) {
       setTyped({})
-      setWas({})
       if (cv !== null) setCv('saved')
     }
     setSaving(false)
@@ -145,7 +127,6 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
 
   function cancel() {
     setTyped({})
-    setWas({})
     setCv(null)
   }
 
@@ -158,13 +139,12 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
   const page = useRef({ profile, typed, changed, unread })
   page.current = { profile, typed, changed, unread }
   /** Puts what a CV says in the fields, to be checked and saved. What is being typed stays. */
-  const take = useCallback((from: ReadCv) => {
+  const take = useCallback((from: Contact) => {
     const { profile, typed, changed, unread } = page.current
     const found = whatIsNew(profile, from, changed)
     if (found.length === 0 && !unread) return // nothing new, and nothing was asked for
     const filled = { ...typed, ...Object.fromEntries(found.map((f) => [f.key, f.given])) }
     setTyped(filled)
-    setWas(Object.fromEntries(found.filter((f) => f.now).map((f) => [f.key, f.now])))
     setCv(found.length)
     showIn(BLOCK_OF['profile.yaml'], REQUIRED.find((r) => !(filled[r.key] ?? valueOf(profile, r.key)).trim())?.id)
   }, [])
@@ -186,25 +166,13 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
     onEscape: typed[key] !== undefined ? () => putBack(key) : undefined,
   })
 
-  /** What the CV replaced here, with the way back. */
-  const before = (key: Key) =>
-    was[key] !== undefined &&
-    changed(key) && (
-      <>
-        Was {was[key]}{' '}
-        <button type="button" className="cursor-pointer rounded-sm text-foreground underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:py-2.5" onClick={() => putBack(key)}>
-          Put back
-        </button>
-      </>
-    )
-
   /** One detail. What it should look like is a hint only: it is saved all the same. */
   function detail({ key, label, looksRight, hint, ...input }: Detail) {
     const errors = config.problemsAt(key)
     const value = now(key).trim()
     const odd = looksRight !== undefined && value !== '' && at !== `p-${key}` && !looksRight.test(value)
     return (
-      <Row key={key} title={label} help={config.help(`profile.${key}`)} htmlFor={`p-${key}`} required={required(key)} changed={changed(key)} errors={errors} hint={odd ? <Odd>{hint}</Odd> : before(key)}>
+      <Row key={key} title={label} help={config.help(`profile.${key}`)} htmlFor={`p-${key}`} required={required(key)} changed={changed(key)} errors={errors} hint={odd ? <Odd>{hint}</Odd> : undefined}>
         <Field {...input} {...field(key, label)} list={key === 'country' ? COUNTRY_LIST : undefined} invalid={errors.length > 0} />
       </Row>
     )
@@ -216,7 +184,7 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
   const noCode = phone.phone !== '' && !phone.phone_country_code && at !== 'p-phone'
   return (
     <>
-      {unread && !noCv && <FillFromCv onContact={(contact) => take({ contact, replaced: false })} />}
+      {unread && !noCv && <FillFromCv onContact={take} />}
       {typeof cv === 'number' && (cv === 0 || changes.length > 0) && (
         <div role="status" className="mb-3 rounded-lg bg-muted/60 p-3 text-sm">
           <p className="font-medium">{cv === 0 ? 'Your CV gives no contact details' : `Filled in ${cv === 1 ? '1 detail' : `${cv} details`} from your CV. Check ${cv === 1 ? 'it' : 'them'}, then save.`}</p>
@@ -225,7 +193,7 @@ export function YourDetails({ config, profile, needs, read, onRead, noCv }: Prop
       )}
       <div className="grid gap-x-10 sm:grid-cols-2 [&_:is(input,textarea)]:scroll-mb-20" onFocus={(e) => setAt(e.target.id)} onBlur={() => setAt('')}>
         {NAME.map((of) => detail(of))}
-        <Row title="Phone" help={config.help('profile.phone')} htmlFor="p-phone" required changed={changed('phone')} errors={phoneErrors} hint={noCode ? <Odd>Start with your country code, such as +44.</Odd> : before('phone')}>
+        <Row title="Phone" help={config.help('profile.phone')} htmlFor="p-phone" required changed={changed('phone')} errors={phoneErrors} hint={noCode ? <Odd>Start with your country code, such as +44.</Odd> : undefined}>
           <Field {...field('phone', 'Phone')} type="tel" autoComplete="tel" placeholder="+44 7700 900123" invalid={phoneErrors.length > 0} />
         </Row>
         <Group title="Links" />
