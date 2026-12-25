@@ -910,8 +910,18 @@ def _config_view(config: ConfigDir) -> ConfigView:
         employers=values("employers.yaml"),
         sites=values("sites.yaml"),
         profile=values("profile.yaml"),
+        answers=values("answers.yaml"),
+        indeed_available=_indeed_available(values("settings.yaml")),
         problems=[*review.errors, *review.warnings],
     )
+
+
+def _indeed_available(settings: dict | None) -> bool | None:
+    """Whether Indeed has a site in the country searched, or None before a country is set."""
+    from jobbot.sources.jobspy import indeed_country
+
+    country = ((settings or {}).get("search") or {}).get("where", {}).get("country", "").strip()
+    return indeed_country(country) is not None if country else None
 
 
 def _saved(config: ConfigDir, name: str) -> ConfigSaved:

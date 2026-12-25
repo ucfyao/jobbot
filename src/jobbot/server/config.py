@@ -93,6 +93,7 @@ FORM_KEYS = {
         "skills_boundary",
         "resume_facts",
     },
+    "answers.yaml": {"answers", "account_password"},
 }
 
 

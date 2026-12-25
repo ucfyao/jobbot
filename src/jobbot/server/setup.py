@@ -13,7 +13,7 @@ from jobbot import schedule
 from jobbot.apply.answers import AnswerBook
 from jobbot.browser.login import session_info
 from jobbot.browser.session import state_file
-from jobbot.facts.readiness import CHECKED_STAGES, Missing, missing
+from jobbot.facts.readiness import CHECKED_STAGES, STAGE_NEEDS, Missing, missing
 from jobbot.server.config import ConfigDir
 from jobbot.server.contracts import MissingItem, SetupItem, SetupView
 from jobbot.settings import ConfigError, Settings
@@ -82,5 +82,9 @@ def setup_view(settings: Settings, config: ConfigDir, conn: sqlite3.Connection) 
         SetupItem(id="answers", done=bool(answered), optional=True, detail="" if answered else answers_detail)
     )
 
-    left_items = [MissingItem(**asdict(item)) for item in left]
-    return SetupView(errors=review.errors, items=items, missing=left_items)
+    return SetupView(
+        errors=review.errors,
+        items=items,
+        missing=[MissingItem(**asdict(item)) for item in left],
+        stage_needs={stage: list(keys) for stage, keys in STAGE_NEEDS.items()},
+    )

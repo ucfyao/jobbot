@@ -92,3 +92,10 @@ def test_the_cli_run_stops_before_any_stage_and_says_why(config_dir: Path, tmp_p
     assert result.exit_code == 1
     brief = (tmp_path / "data" / "brief.md").read_text()
     assert "run not started" in brief and "profile.yaml" in brief
+
+
+def test_the_setup_says_what_each_step_needs(client: TestClient) -> None:
+    needs = client.get("/api/setup").json()["stage_needs"]
+    assert needs["discover"] == ["searches", "country"]
+    assert "phone" in needs["apply"] and "phone" not in needs["score"]
+    assert "track" not in needs

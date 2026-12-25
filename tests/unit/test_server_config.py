@@ -236,3 +236,31 @@ def test_a_search_with_its_own_city_is_added_without_rewriting_the_file(
     assert 'keywords: "Software Engineer"' in text and 'country: "Australia"' in text  # quotes stay
     assert "# Filters applied to every posting found" in text  # comments stay
     assert "where:\n        city: Melbourne" in text and "region: ''" not in text
+
+
+def test_fixed_answers_are_a_form_and_keep_the_file_comments(client: TestClient, config_dir: Path) -> None:
+    view = client.get("/api/config").json()
+    rules = view["answers"]["answers"]
+    assert rules and {"match", "answer", "sensitive"} <= set(rules[0])
+    path = config_dir / "answers.yaml"
+    path.write_text("# my own note\n" + path.read_text())
+    new = [{"match": ["notice period"], "answer": "1 month", "sensitive": False}]
+    saved = client.patch("/api/config/values", json={"name": "answers.yaml", "values": {"answers": new}})
+    assert saved.status_code == 200, saved.text
+    text = path.read_text()
+    assert "# my own note" in text and "1 month" in text
+    assert client.get("/api/config").json()["answers"]["answers"] == new
+
+
+def test_the_config_says_whether_indeed_works_in_the_country(client: TestClient, config_dir: Path) -> None:
+    assert client.get("/api/config").json()["indeed_available"] is True  # the fixture searches in Australia
+    path = config_dir / "settings.yaml"
+    path.write_text(path.read_text().replace('country: "Australia"', 'country: "Narnia"'))
+    assert client.get("/api/config").json()["indeed_available"] is False
+
+
+def test_a_fixed_answer_without_keywords_is_refused(client: TestClient) -> None:
+    bad = [{"match": [" "], "answer": "Yes", "sensitive": False}]
+    refused = client.patch("/api/config/values", json={"name": "answers.yaml", "values": {"answers": bad}})
+    assert refused.status_code == 422
+    assert "at least one keyword" in refused.text
