@@ -616,26 +616,19 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }) // re-bound each render: it reads the current list and open application
 
-  // Run is in the row above the list. A run in progress must stay in reach to be stopped, so away from that row,
-  // or where the row is too narrow for it, it shows in the top bar.
-  const runInRow = tab === 'applications' && wide
-  const runButton = (
-    <RunButton
-      task={task.data}
-      onOpen={() => openRun()}
-      onShowConsole={() => (check ? openCheck() : setConsoleOpen(true))}
-      onStopped={task.refresh}
-      onError={(m) => toast.error(m)}
-    />
-  )
-
   return (
     <>
       {/* Flat layout: only the content scrolls; the top bar and the run console stay put.
           In Applications the list and the open application each scroll on their own. */}
       <div className="flex h-svh flex-col overflow-hidden">
         <SiteHeader view={view} onGo={go}>
-          {running && !runInRow && runButton}
+          <RunButton
+            task={task.data}
+            onOpen={() => openRun()}
+            onShowConsole={() => (check ? openCheck() : setConsoleOpen(true))}
+            onStopped={task.refresh}
+            onError={(m) => toast.error(m)}
+          />
         </SiteHeader>
         <main ref={main} className={cn('flex min-h-0 flex-1 flex-col overflow-y-auto py-4 lg:py-6', PAGE_X)}>
           {tab !== 'settings' && <ConfigErrors errors={setup.data?.errors ?? []} onFix={() => openBrokenFile(setup.data?.errors ?? [])} />}
@@ -656,7 +649,6 @@ export default function App() {
                       <PlusIcon />
                       <span className="hidden sm:inline">Add job</span>
                     </Button>
-                    {(!running || runInRow) && runButton}
                   </div>
                 </div>
                 {onSent && <MailBanner mail={mail.data} busy={running} onChange={refreshAll} />}

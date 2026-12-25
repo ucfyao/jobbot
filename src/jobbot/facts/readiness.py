@@ -21,8 +21,8 @@ from jobbot.facts.profile import load_masters
 from jobbot.settings import ConfigError, Settings, load_settings, load_yaml
 
 ABOUT = "Settings → About you"
-SCORE = "Run… → Score"
-FIND = "Run… → Find jobs"
+SCORE = "Run → Score"
+FIND = "Run → Find jobs"
 
 
 @dataclass(frozen=True)

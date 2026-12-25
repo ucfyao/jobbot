@@ -49,7 +49,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
     <div className="space-y-5">
       {guide}
 
-      {/* Run… has the forms of these two; a file that does not load is put right here. */}
+      {/* Run has the forms of these two; a file that does not load is put right here. */}
       {settings === null && <FileSection title="Search and run settings" {...block('settings.yaml')} />}
       {employers === null && <FileSection title="Companies you follow" {...block('employers.yaml')} />}
 
