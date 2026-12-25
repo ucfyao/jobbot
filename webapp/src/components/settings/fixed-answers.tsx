@@ -1,4 +1,4 @@
-import { PlusIcon, Trash2Icon } from 'lucide-react'
+import { ChevronDownIcon, ChevronUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { AnswerRule, AnswersValues } from '@/api/types'
 import { Button } from '@/components/ui/button'
@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import type { Config } from '@/hooks/useConfig'
 import { useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
-import { Help, Problems, Row, TagInput, TextField } from './form-kit'
+import { Group, Help, Problems, Row, TagInput, TextField } from './form-kit'
 
 // Questions the profile answers (apply/answers.py from_profile): a fixed answer would win over it.
 const PROFILE_OWNS = ['work right', 'authorized to work', 'authorised to work', 'sponsor', 'visa', 'notice period', 'when can you start', 'earliest start', 'first name', 'given name', 'last name', 'surname', 'family name', 'full name', 'email', 'phone', 'mobile']
@@ -91,14 +91,19 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
       </ul>
       {wanted && listed.length === 0 && <p className="py-2 text-sm text-muted-foreground">No answer mentions “{find.trim()}”.</p>}
       {!wanted && rules.length > SHOWN && (
-        <Button variant="ghost" size="sm" className="-ml-2.5" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? 'Show fewer' : `Show all ${rules.length}`}
+        <Button variant="secondary" className="mt-2 w-full" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${rules.length} answers`}
+          {all ? <ChevronUpIcon /> : <ChevronDownIcon />}
         </Button>
       )}
       <Problems errors={config.problemsAt('answers')} />
-      <Row title="Job site password" help={config.help('answers.account_password')} htmlFor="a-password" errors={config.problemsAt('account_password')} className="mt-2">
-        <TextField id="a-password" label="Job site password" type="password" autoComplete="new-password" placeholder="Not set: you fill in forms that need an account" value={answers.account_password} onSave={(v) => config.save('answers.yaml', 'account_password', v)} />
-      </Row>
+      {/* Not an answer: a line across the whole card and its own name set it apart from the list. */}
+      <div className="-mx-3 mt-4 border-t px-3 sm:-mx-4 sm:px-4">
+        <Group title="Accounts on job sites" />
+        <Row title="Job site password" help={config.help('answers.account_password')} htmlFor="a-password" errors={config.problemsAt('account_password')} className="max-w-xl">
+          <TextField id="a-password" quiet={false} label="Job site password" type="password" autoComplete="new-password" placeholder="Not set: you fill in forms that need an account" value={answers.account_password} onSave={(v) => config.save('answers.yaml', 'account_password', v)} />
+        </Row>
+      </div>
     </div>
   )
 }

@@ -12,6 +12,7 @@ Routes (all under /api):
   GET  /task                                -> TaskState | null  (the one background run, with its decisions)
   POST /runs                                -> TaskState        body: RunRequest
   POST /task/stop                           -> TaskState
+  GET  /cv/preview?name=                    -> the PDF          (a master CV, printed from its text)
   PATCH /config/values                      -> ConfigSaved      body: ValueSave
   POST /decisions/{id}                      -> TaskState        body: DecisionAnswer
   GET  /decisions/{id}/screenshot           -> the PNG

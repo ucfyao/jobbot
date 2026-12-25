@@ -857,6 +857,28 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise _to_confirm(error) from error
         return _saved(config, body.name)
 
+    @api.get("/api/cv/preview")
+    async def preview_cv(name: str) -> Response:
+        """A master CV as a PDF, printed from its text as it is saved now. Nothing is kept."""
+        from tempfile import TemporaryDirectory
+
+        from jobbot.render.pdf import build_master_html, render_pdf
+
+        if not name.startswith("masters/"):
+            raise HTTPException(404, f"{name} is not a master CV")
+        try:
+            text = config.read(name)
+        except KeyError as error:
+            raise HTTPException(404, f"{name} is not a master CV") from error
+        if not text.strip():
+            raise HTTPException(404, "this CV has no text yet")
+        slug = Path(name).stem
+        with TemporaryDirectory() as folder:
+            html = build_master_html(text, slug, settings.paper)
+            pdf = (await render_pdf(html, Path(folder) / "cv.pdf")).read_bytes()
+        headers = {"Content-Disposition": f'inline; filename="{slug}.pdf"', "Cache-Control": "no-store"}
+        return Response(pdf, media_type="application/pdf", headers=headers)
+
     @api.post("/api/cv/import")
     async def import_cv(request: Request) -> CvImported:
         """Read a CV sent as the request's body (a PDF, or plain text). Writes no file and logs none of it."""

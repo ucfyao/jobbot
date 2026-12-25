@@ -103,6 +103,8 @@ export const deleteMaster = (name: string) => request<void>(`/api/config/file?na
 /** Set single values by path ("gate.match_threshold"); null unsets one. The rest of the file stays as it is. */
 export const saveConfigValues = (name: FormFile, values: Record<string, unknown>, confirmed = false) =>
   post<ConfigSaved>('/api/config/values', { name, values, confirmed }, 'PATCH')
+/** A master CV as a PDF, printed from its saved text. */
+export const masterUrl = (name: string) => `/api/cv/preview?name=${encodeURIComponent(name)}`
 /** Reads a CV (a PDF, or its text) and saves nothing. One model call. */
 export const importCv = (cv: File | string) =>
   request<CvImported>('/api/cv/import', { method: 'POST', headers: { 'Content-Type': typeof cv === 'string' ? 'text/plain' : 'application/pdf' }, body: cv })

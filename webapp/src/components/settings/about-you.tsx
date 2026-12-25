@@ -11,7 +11,7 @@ import { useUnsaved } from '@/lib/unsaved'
 import { FileSection } from './as-text'
 import { YourCv } from './cv-list'
 import { FixedAnswers } from './fixed-answers'
-import { QUIET, Row, TextField } from './form-kit'
+import { Group, QUIET, Row, TextField } from './form-kit'
 import { TextBlock } from './text-block'
 
 type TextKey = Exclude<keyof ProfileValues, 'phone' | 'phone_country_code' | 'needs_sponsorship'>
@@ -209,6 +209,7 @@ export function AboutYou({ config, view, missing, at, onRun }: Props) {
         file="cover_template.md"
         description="Every cover letter follows this. Empty: jobbot decides."
         placeholder="How your letters should read: their structure, length and tone, and how you sign off."
+        example={letterExample([profile?.first_name, profile?.last_name].filter(Boolean).join(' '))}
         onSaved={config.reload}
       />
 
@@ -230,12 +231,22 @@ export function AboutYou({ config, view, missing, at, onRun }: Props) {
 }
 
 const PASSWORD = 'Job site password'
+
+const letterExample = (name: string) => `Dear Hiring Manager,
+
+Paragraph 1: the role, and the one piece of your work closest to it.
+
+Paragraph 2: two concrete results from your CV that match the job's main requirements.
+
+Paragraph 3: why this company, in one or two specific sentences.
+
+Kind regards,
+${name || '<your name>'}
+`
 const DETAIL_NAMES = new Set([...CONTACT, RIGHTS, NOTICE, ...ADDRESS].map((of) => of.label).concat('Phone', 'the details from your CV'))
 
 // Where the config view holds the values of each file.
 const VALUES = { 'profile.yaml': 'profile', 'answers.yaml': 'answers', 'settings.yaml': 'settings', 'employers.yaml': 'employers' } as const
-
-const Group = ({ title }: { title: string }) => <h3 className="mt-4 mb-1 text-sm font-medium sm:col-span-2">{title}</h3>
 
 const Odd = ({ children }: { children: React.ReactNode }) => <span className="text-amber-700 dark:text-amber-400">{children}</span>
 

@@ -173,7 +173,8 @@ run: here 173 postings to score.
 jobbot tailors only from what you give it. Open **Settings → About you** and upload your CV as a PDF:
 jobbot reads it into a master CV and lists the contact details it found, for you to check and save. Then add
 your work rights and the work you want. A field is saved when you leave it, with an **Undo**; longer texts
-have a **Save** button. To update a CV later, choose **Replace with a PDF** in its `⋯` menu, or edit its text.
+have a **Save** button. The buttons beside a CV preview it as a PDF (its
+text as jobbot has it, not the tailored CV a job gets), edit its text, replace it with a PDF, or delete it.
 The `?` beside a name says what it is for; the files say the same in their comments.
 
 Reading a CV is one model call, and sends the CV to the model you use with jobbot. `codex` takes no PDF:
@@ -193,9 +194,9 @@ yourself or with Claude (see [Claude Code skills](#claude-code-skills)):
 | `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `main.md`, or `analyst.md` and `engineer.md`). Put everything true in them; tailoring only selects and rewords | **required** |
 | `config/preferences.md` | The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
 | `config/answers.yaml` | Fixed answers for application forms (Answers for forms: expected salary and others). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
-| `config/cover_template.md` | How your cover letters should read (Cover letter style). Without it the model picks the structure | optional |
+| `config/cover_template.md` | How your cover letters should read (Cover letter style). `init` does not write it; **Use an example** on the page gives you one to edit. Without it the model picks the structure | optional |
 
-`jobbot init` writes each file with comments that explain every field, with short examples. A master CV
+`jobbot init` writes the YAML files and `preferences.md` with comments that explain every field, with short examples. A master CV
 is plain Markdown in any layout; it must hold your name as in the profile. A common
 shape:
 

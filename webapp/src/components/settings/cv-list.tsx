@@ -1,7 +1,7 @@
-import { FileUpIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { EyeIcon, FileUpIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { deleteMaster, getConfigFile, importCv, saveConfigFile } from '@/api/client'
+import { deleteMaster, getConfigFile, importCv, masterUrl, saveConfigFile } from '@/api/client'
 import type { CvImported, SearchQuery } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -109,10 +109,13 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
           {files.map((file) => (
             <li key={file}>
               <div className="flex min-h-9 items-center gap-2">
-                <span className="shrink-0 text-sm font-medium">{titleOf(file)}</span>
-                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
+                <div className="flex min-w-0 flex-1 gap-x-2 max-sm:flex-col max-sm:py-1.5 sm:items-center">
+                  <span className="truncate text-sm font-medium sm:shrink-0">{titleOf(file)}</span>
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
+                </div>
                 {reading === file && <Loader2Icon className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />}
                 <div className="flex shrink-0 items-center">
+                  <IconAction label="Preview as a PDF" of={titleOf(file)} icon={<EyeIcon />} href={masterUrl(file)} />
                   <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy || editing !== null} onClick={() => setEditing(file)} />
                   <IconAction label="Replace with a PDF" of={titleOf(file)} icon={<FileUpIcon />} disabled={busy || editing === file} onClick={() => pick(file)} />
                   {files.length > 1 && <IconAction label="Delete" of={titleOf(file)} icon={<Trash2Icon />} danger disabled={busy || editing === file} onClick={() => void remove(file)} />}
@@ -169,16 +172,23 @@ interface IconActionProps {
   of: string // which CV, for a screen reader
   icon: React.ReactNode
   danger?: boolean
-  disabled: boolean
-  onClick: () => void
+  href?: string // opens in a new tab
+  disabled?: boolean
+  onClick?: () => void
 }
 
-function IconAction({ label, of, icon, danger, disabled, onClick }: IconActionProps) {
+function IconAction({ label, of, icon, danger, href, disabled, onClick }: IconActionProps) {
   return (
     <Tooltip disableHoverableContent>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={`${label}: ${of}`} className={cn('text-muted-foreground pointer-coarse:size-11', danger && 'hover:bg-destructive/10 hover:text-destructive')} disabled={disabled} onClick={onClick}>
-          {icon}
+        <Button variant="ghost" size="icon-sm" aria-label={`${label}: ${of}`} className={cn('text-muted-foreground pointer-coarse:size-11', danger && 'hover:bg-destructive/10 hover:text-destructive')} disabled={disabled} onClick={onClick} asChild={href !== undefined}>
+          {href !== undefined ? (
+            <a href={href} target="_blank" rel="noreferrer">
+              {icon}
+            </a>
+          ) : (
+            icon
+          )}
         </Button>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
