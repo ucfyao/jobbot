@@ -6,6 +6,7 @@ hooks, plugins and CLAUDE.md are not loaded and the model cannot touch files: a 
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 from typing import Any, TypeVar
@@ -19,6 +20,25 @@ from jobbot.llm.schema import json_schema
 T = TypeVar("T", bound=BaseModel)
 
 DEFAULT_SYSTEM = "You are a precise assistant. Follow the instructions exactly."
+
+
+def _with_pdf(prompt: str, pdf: bytes) -> str:
+    """One user message for --input-format stream-json: the PDF, then the prompt."""
+    source = {"type": "base64", "media_type": "application/pdf", "data": base64.b64encode(pdf).decode()}
+    content = [{"type": "document", "source": source}, {"type": "text", "text": prompt}]
+    return json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+
+
+def _answer(stdout: str) -> dict[str, Any]:
+    """The result: the whole output, or the last result line of a stream."""
+    for text in (stdout, *reversed(stdout.splitlines())):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict) and (text is stdout or data.get("type") == "result"):
+            return data
+    raise ProviderError(f"claude returned non-JSON output: {stdout[:300]!r}")
 
 
 class ClaudeCLI(CLIProvider):
@@ -48,10 +68,7 @@ class ClaudeCLI(CLIProvider):
 
     async def _call(self, command: list[str], prompt: str) -> dict[str, Any]:
         done = await self.run(command, prompt)
-        try:
-            data = json.loads(done.stdout)
-        except json.JSONDecodeError as error:
-            raise ProviderError(f"claude returned non-JSON output: {done.stdout[:300]!r}") from error
+        data = _answer(done.stdout)
         if data.get("is_error") or data.get("subtype") not in (None, "success"):
             message = str(data.get("result") or data.get("subtype") or "unknown error")
             if is_usage_limit(message):
@@ -64,15 +81,22 @@ class ClaudeCLI(CLIProvider):
         return str(data.get("result", "")).strip()
 
     async def complete(
-        self, prompt: str, schema: type[T], *, system: str = "", model: str | None = None
+        self,
+        prompt: str,
+        schema: type[T],
+        *,
+        system: str = "",
+        model: str | None = None,
+        pdf: bytes | None = None,
     ) -> T:
-        command = [
-            *self._base(system, model),
-            "--tools",
-            "",
-            "--json-schema",
-            json.dumps(json_schema(schema)),
-        ]
+        command = self._base(system, model)
+        if (
+            pdf is not None
+        ):  # a document only goes in through the streaming input, which needs streaming output
+            command[command.index("--output-format") + 1] = "stream-json"
+            command += ["--input-format", "stream-json", "--verbose"]
+            prompt = _with_pdf(prompt, pdf)
+        command += ["--tools", "", "--json-schema", json.dumps(json_schema(schema))]
         data = await self._call(command, prompt)
         payload = data.get("structured_output")
         try:

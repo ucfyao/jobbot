@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
@@ -127,3 +128,28 @@ async def test_missing_binary_explains(monkeypatch: pytest.MonkeyPatch, tmp_path
     provider = ClaudeCLI(str(tmp_path / "nope"), runner=ScriptedRunner([]))
     with pytest.raises(ProviderError, match="claude CLI not found"):
         await provider.complete_text("hi")
+
+
+async def test_a_pdf_goes_in_as_a_document_without_any_tool(tmp_path: Path) -> None:
+    lines = [
+        json.dumps({"type": "system", "subtype": "init"}),
+        result(result="{}", structured_output={"score": 7, "reason": "r"}),
+    ]
+    runner = ScriptedRunner([ok("\n".join(lines) + "\n")])
+    answer = await claude(runner, tmp_path).complete("read it", Score, system="s", pdf=b"%PDF-1.7 x")
+    assert answer.score == 7
+    call = runner.calls[0]
+    assert flag(call.command, "--input-format") == "stream-json"
+    assert flag(call.command, "--output-format") == "stream-json"
+    assert "--verbose" in call.command and flag(call.command, "--tools") == ""
+    document, text = json.loads(call.stdin)["message"]["content"]
+    assert document["source"]["media_type"] == "application/pdf"
+    assert base64.b64decode(document["source"]["data"]) == b"%PDF-1.7 x"
+    assert text == {"type": "text", "text": "read it"}
+
+
+async def test_a_usage_limit_in_a_stream_is_raised(tmp_path: Path) -> None:
+    line = json.dumps({"type": "result", "is_error": True, "result": "Usage limit reached"})
+    runner = ScriptedRunner([ok('{"type": "system"}\n' + line)])
+    with pytest.raises(UsageLimitError):
+        await claude(runner, tmp_path).complete("x", Score, pdf=b"%PDF-")
