@@ -20,7 +20,7 @@ import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
 import { programName, resetText, stoppedFor } from '@/lib/models'
 import { show as goTo } from '@/lib/show'
-import { RUN_STEPS, type RunChoice, STEPS, type StepId, waiting } from '@/lib/steps'
+import { type RunChoice, STEPS, type StepId, waiting } from '@/lib/steps'
 import { leave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 
@@ -30,7 +30,6 @@ const NOTHING = { count: 0, text: '' }
 export type RunPane = StepId | 'daily'
 
 const DAILY = { id: 'daily', title: 'Daily run' } as const
-const REPLIES = { id: 'track', title: 'Check replies' } as const // not a step to tick
 
 // Where in settings.yaml the settings of a pane are. The daily run is not in a file.
 const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find: 'search', score: 'gate', draft: 'draft', apply: 'submit', track: 'track' }
@@ -107,13 +106,11 @@ export function RunDialog({
   const [starting, setStarting] = useState(false)
   const [asText, setAsText] = useState(false) // the pane shown as the text of settings.yaml
   const settings = config.view?.settings ?? null
-  const ticked = RUN_STEPS.filter((step) => choice.steps.includes(step.id))
+  const ticked = STEPS.filter((step) => choice.steps.includes(step.id))
   const stages = ticked.flatMap((step) => step.stages)
   const blocking = missing.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key)))
   const companies = Object.values(config.view?.employers ?? {}).some((list) => list.length > 0)
   const nowhere = settings !== null && choice.steps.includes('find') && settings.search.sites.length === 0 && !companies
-  const daily = schedule.data
-  const repliesDaily = daily?.installed && (daily.stages.length > 0 ? daily.stages : daily.default_stages).includes('track')
   const current = STEPS.find((step) => step.id === pane) ?? DAILY
 
   /** The first thing a step still needs. */
@@ -125,7 +122,6 @@ export function RunDialog({
   /** What stands beside a name on the left: only what matters without opening it. */
   function note(id: RunPane): string {
     if (id === 'daily') return schedule.data?.installed ? (schedule.data.at ?? 'On') : 'Off'
-    if (id === 'track') return repliesDaily ? 'Daily' : 'Off'
     if (id === 'apply' && settings) return howItSends(settings.submit.auto_submit, choice.dryRun)
     return ''
   }
@@ -149,7 +145,7 @@ export function RunDialog({
     }
   }
 
-  /** Checks for replies now, outside a run of the ticked steps. */
+  /** Checks for replies now, without the other ticked steps. */
   async function check() {
     setStarting(true)
     try {
@@ -251,7 +247,7 @@ export function RunDialog({
         <div className="grid min-h-0 flex-1 md:grid-cols-[13rem_minmax(0,1fr)]">
           <nav aria-label="Steps" className={cn('min-h-0 overflow-y-auto p-2 md:border-r', inPane && 'max-md:hidden')}>
             <ol>
-              {RUN_STEPS.map((step) =>
+              {STEPS.map((step) =>
                 entry(
                   step.id,
                   step.title,
@@ -259,15 +255,12 @@ export function RunDialog({
                     className="ml-2.5"
                     aria-label={`Run ${step.title}`}
                     checked={choice.steps.includes(step.id)}
-                    onCheckedChange={() => onChoice({ steps: RUN_STEPS.map((s) => s.id).filter((id) => (id === step.id) !== choice.steps.includes(id)) })}
+                    onCheckedChange={() => onChoice({ steps: STEPS.map((s) => s.id).filter((id) => (id === step.id) !== choice.steps.includes(id)) })}
                   />,
                 ),
               )}
             </ol>
-            <ul className="mt-2 border-t pt-2">
-              {entry(DAILY.id, DAILY.title)}
-              {entry(REPLIES.id, REPLIES.title)}
-            </ul>
+            <ul className="mt-2 border-t pt-2">{entry(DAILY.id, DAILY.title)}</ul>
           </nav>
 
           <section key={pane} aria-label={current.title} className={cn('min-h-0 overflow-y-auto px-5 py-4', !inPane && 'max-md:hidden')}>
