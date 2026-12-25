@@ -17,6 +17,7 @@ import { useRefreshable } from '@/hooks/useRefreshable'
 import { brokenFile } from '@/lib/config-files'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
+import { programName, resetText, stoppedFor } from '@/lib/models'
 import { show as goTo } from '@/lib/show'
 import { type RunChoice, STEPS, type StepId, waiting } from '@/lib/steps'
 import { leave } from '@/lib/unsaved'
@@ -224,7 +225,12 @@ export function RunDialog({
             <Help of="running" text={ABOUT} />
           </div>
           <DialogDescription className="sr-only">{ABOUT}</DialogDescription>
-          {overview?.limit_hit && <p className="text-sm text-destructive">The subscription limit was reached today: steps that use a model stop early.</p>}
+          {settings &&
+            stoppedFor(choice.steps, settings, overview?.stopped ?? []).map(({ program, until }) => (
+              <p key={program} className="text-sm text-destructive">
+                {programName(program)} limit reached, back at {resetText(until)}
+              </p>
+            ))}
         </div>
 
         <div className="grid min-h-0 flex-1 md:grid-cols-[13rem_minmax(0,1fr)]">

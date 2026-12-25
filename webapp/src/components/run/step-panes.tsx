@@ -12,7 +12,8 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import type { Config } from '@/hooks/useConfig'
 import { errorText, sentence } from '@/lib/format'
-import { MODEL_STAGES, modelFor, type RunChoice } from '@/lib/steps'
+import { modelFor } from '@/lib/models'
+import { MODEL_STAGES, type RunChoice } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
 // What people change here often. Every other setting of a step is a click away, as text with its explanation.

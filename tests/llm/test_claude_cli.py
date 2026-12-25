@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
 from jobbot.llm.claude_cli import DEFAULT_SYSTEM, ClaudeCLI
+from jobbot.llm.cli_base import Completed
 from jobbot.llm.provider import ProviderError, UsageLimitError
-from tests.llm.conftest import ScriptedRunner, fail, flag, ok
+from jobbot.llm.usage import Attempt, Usage
+from tests.llm.conftest import ScriptedRunner, fail, flag, ok, reporter
 
 
 class Score(BaseModel):
@@ -38,7 +42,7 @@ async def test_text_call_is_isolated_from_user_setup(tmp_path: Path, monkeypatch
     assert flag(call.command, "--tools") == ""
     assert flag(call.command, "--system-prompt") == "be brief"
     assert flag(call.command, "--model") == "haiku"
-    assert flag(call.command, "--output-format") == "json"
+    assert flag(call.command, "--output-format") == "stream-json" and "--verbose" in call.command
     assert "--no-session-persistence" in call.command
     assert "ANTHROPIC_API_KEY" not in call.env
     assert call.cwd == tmp_path / "cwd"
@@ -74,7 +78,18 @@ async def test_wrong_shape_is_a_provider_error(tmp_path: Path) -> None:
 
 async def test_usage_limit_in_result_is_not_retried(tmp_path: Path) -> None:
     runner = ScriptedRunner(
-        [ok(json.dumps({"is_error": True, "subtype": "success", "result": "Usage limit reached"}))]
+        [
+            ok(
+                json.dumps(
+                    {
+                        "type": "result",
+                        "is_error": True,
+                        "subtype": "success",
+                        "result": "Usage limit reached",
+                    }
+                )
+            )
+        ]
     )
     with pytest.raises(UsageLimitError):
         await claude(runner, tmp_path).complete_text("hi")
@@ -100,7 +115,7 @@ async def test_failures_are_retried_then_raised(tmp_path: Path) -> None:
 
 async def test_non_json_output(tmp_path: Path) -> None:
     runner = ScriptedRunner([ok("not json")])
-    with pytest.raises(ProviderError, match="non-JSON"):
+    with pytest.raises(ProviderError, match="no result"):
         await claude(runner, tmp_path).complete_text("hi")
 
 
@@ -153,3 +168,104 @@ async def test_a_usage_limit_in_a_stream_is_raised(tmp_path: Path) -> None:
     runner = ScriptedRunner([ok('{"type": "system"}\n' + line)])
     with pytest.raises(UsageLimitError):
         await claude(runner, tmp_path).complete("x", Score, pdf=b"%PDF-")
+
+
+LIMITS = {
+    "type": "rate_limit_event",
+    "rate_limit_info": {
+        "status": "allowed",
+        "resetsAt": 1798208400,
+        "rateLimitType": "five_hour",
+        "unifiedWindows": {
+            "five_hour": {"utilization": 0.6, "resetsAt": 1798208400, "status": "allowed"},
+            "seven_day": {"utilization": 0.22, "resetsAt": 1798718400, "status": "allowed"},
+        },
+    },
+}  # as claude 2.1.358 said it
+TOKENS = {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 641,
+    "cache_read_input_tokens": 30,
+    "output_tokens": 4,
+}
+
+
+def stream(*events: object) -> str:
+    return "\n".join(event if isinstance(event, str) else json.dumps(event) for event in events) + "\n"
+
+
+async def test_a_call_says_what_it_used(tmp_path: Path) -> None:
+    seen: list[Attempt] = []
+    out = stream({"type": "system"}, LIMITS, result(result="hi", usage=TOKENS))
+    await claude(ScriptedRunner([ok(out)]), tmp_path).complete_text("x", report=reporter(seen))
+    [done] = seen
+    assert done.outcome == "ok" and done.usage == Usage(643, 30, 4, 1)
+    assert [(w.minutes, w.used_percent) for w in done.windows] == [(300, 60), (10080, 22)]
+    assert done.windows[0].resets_at == datetime.fromtimestamp(1798208400, UTC)
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        [],
+        [{"type": "rate_limit_event"}],
+        [{"type": "rate_limit_event", "rate_limit_info": "soon"}],
+        [{"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"five_hour": {"resetsAt": 1}}}}],
+    ],
+)
+async def test_what_is_left_out_is_unknown_and_the_call_goes_on(tmp_path: Path, odd: list[object]) -> None:
+    seen: list[Attempt] = []
+    line = json.dumps({"type": "result", "result": "hi", "usage": {"input_tokens": "many"}})
+    provider = claude(ScriptedRunner([ok(stream(*odd, line))]), tmp_path)
+    assert await provider.complete_text("x", report=reporter(seen)) == "hi"
+    assert seen[0].usage == Usage() and list(seen[0].windows) == []
+
+
+async def test_an_answer_may_hold_any_line_separator(tmp_path: Path) -> None:
+    line = json.dumps({"type": "result", "result": "one\u2028two\x85three"}, ensure_ascii=False)
+    assert (
+        await claude(ScriptedRunner([ok(line + "\r\n")]), tmp_path).complete_text("x")
+        == "one\u2028two\x85three"
+    )
+
+
+async def test_a_refused_call_says_when_it_is_back(tmp_path: Path) -> None:
+    refused = {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 1798208400}}
+    error = {"type": "result", "is_error": True, "result": "You've hit your session cap"}
+    with pytest.raises(UsageLimitError) as raised:
+        await claude(ScriptedRunner([fail(stdout=stream(refused, error))]), tmp_path).complete_text("x")
+    assert raised.value.resets_at == datetime.fromtimestamp(1798208400, UTC)
+
+
+async def test_a_posting_about_rate_limits_is_not_a_usage_limit(tmp_path: Path) -> None:
+    said = {"type": "assistant", "message": {"content": "You will own our rate limit and usage limit work"}}
+    error = {"type": "result", "is_error": True, "result": "API Error: 529 Overloaded"}
+    seen: list[Attempt] = []
+    runner = ScriptedRunner([fail(stdout=stream(said, LIMITS)), fail(stdout=stream(said, error)), ok("{}")])
+    with pytest.raises(ProviderError, match="no result") as raised:
+        await claude(runner, tmp_path).complete_text("x", report=reporter(seen))
+    assert not isinstance(raised.value, UsageLimitError)
+    assert [(a.outcome, a.error) for a in seen] == [
+        ("error", "Exited 1"),
+        ("error", "API Error: 529 Overloaded"),
+        ("error", "Unreadable output"),
+    ]
+
+
+async def test_a_wrong_answer_is_one_failed_call_with_its_tokens(tmp_path: Path) -> None:
+    seen: list[Attempt] = []
+    runner = ScriptedRunner([ok(result(structured_output={"score": "private words"}, usage=TOKENS))])
+    with pytest.raises(ProviderError):
+        await claude(runner, tmp_path).complete("rate", Score, report=reporter(seen))
+    assert [(a.outcome, a.error, a.usage.output_tokens) for a in seen] == [("error", "Wrong format", 4)]
+
+
+async def test_a_stopped_call_is_reported(tmp_path: Path) -> None:
+    seen: list[Attempt] = []
+
+    def stop(command: list[str]) -> Completed:
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await claude(ScriptedRunner([stop]), tmp_path).complete_text("x", report=reporter(seen))
+    assert [(a.outcome, a.error) for a in seen] == [("error", "Stopped")]

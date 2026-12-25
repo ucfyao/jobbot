@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS apply_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_apply_runs_application ON apply_runs(application_id);
 
--- Subscription usage per day, stage and provider.
+-- Model calls per day, stage and provider: what the daily limits count.
 CREATE TABLE IF NOT EXISTS quota_ledger (
     day       TEXT    NOT NULL,
     stage     TEXT    NOT NULL,
@@ -118,6 +118,36 @@ CREATE TABLE IF NOT EXISTS quota_ledger (
     turns     INTEGER NOT NULL DEFAULT 0,
     limit_hit INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (day, stage, provider)
+);
+
+-- Every run of a model CLI, failed ones and retries too (llm/usage.py), kept for 90 days. Never what was
+-- asked or answered. A number the CLI did not give is NULL.
+CREATE TABLE IF NOT EXISTS model_calls (
+    id             INTEGER PRIMARY KEY,
+    at             TEXT    NOT NULL,
+    stage          TEXT    NOT NULL,
+    provider       TEXT    NOT NULL,
+    model          TEXT,                     -- NULL: the program's own default
+    application_id INTEGER REFERENCES applications(id) ON DELETE SET NULL,
+    outcome        TEXT    NOT NULL,         -- ok | error | limit
+    input_tokens   INTEGER,                  -- without the cached ones
+    cached_tokens  INTEGER,
+    output_tokens  INTEGER,
+    turns          INTEGER,
+    seconds        REAL    NOT NULL DEFAULT 0,
+    error          TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_model_calls_at ON model_calls(at);
+
+-- The latest known use of each subscription, a row for each window (300 minutes is 5 hours). The row with
+-- minutes 0 is there while the provider is stopped: no call is made before its resets_at.
+CREATE TABLE IF NOT EXISTS provider_limits (
+    provider     TEXT    NOT NULL,
+    minutes      INTEGER NOT NULL,
+    used_percent REAL    NOT NULL,
+    resets_at    TEXT,
+    read_at      TEXT    NOT NULL,
+    PRIMARY KEY (provider, minutes)
 );
 
 -- Emails read from Gmail for tracking (mail/sync.py): each is classified once, then kept so it is

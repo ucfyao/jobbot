@@ -29,6 +29,7 @@ from jobbot.llm import prompts
 from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
+from jobbot.llm.usage import calls_for
 from jobbot.pipeline import progress
 from jobbot.pipeline.approve import approve_one, second_look
 from jobbot.render.pdf import build_resume_html, parse_resume, render_pdf
@@ -241,7 +242,8 @@ async def draft(
         label = progress.job_label(job.company, job.title)
         progress.item("draft", "busy", f"tailoring from {master}", application_id=app.id, label=label)
         try:
-            tailored = await tailor_resume(llm, material, master, job, cfg)
+            with calls_for(app.id):
+                tailored = await tailor_resume(llm, material, master, job, cfg)
         except (UsageLimitError, QuotaExceeded) as error:
             report.stopped = str(error)
             break
@@ -367,7 +369,8 @@ async def redraft(
         raise NotEditable(f"no master CV called {master!r}")
     job = repo.get_job(conn, app.job_id)
     assert job is not None
-    tailored = await tailor_resume(llm, material, master, job, cfg, requests)
+    with calls_for(app_id):
+        tailored = await tailor_resume(llm, material, master, job, cfg, requests)
     if not tailored.text:
         raise NotEditable(f"no usable CV after {tailored.attempts} attempts: {'; '.join(tailored.errors)}")
     await _save(conn, app_id, folder, master, tailored, render or render_pdf, paper)

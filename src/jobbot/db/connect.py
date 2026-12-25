@@ -5,9 +5,11 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from importlib import resources
 from pathlib import Path
+
+KEEP_CALLS_DAYS = 90  # of model_calls
 
 
 def now() -> str:
@@ -17,8 +19,9 @@ def now() -> str:
 def connect(path: Path | str, *, migrate: bool = True) -> sqlite3.Connection:
     """Open the database in autocommit mode. Use `transaction()` to group writes.
 
-    `migrate` brings the schema up to date first. A CLI command does that on its one connection; the server
-    does it once when it starts and opens each request's connection with migrate=False."""
+    `migrate` brings the schema up to date first, and lets go of old model calls. A CLI command does that on
+    its one connection; the server does it once when it starts and opens each request's connection with
+    migrate=False."""
     if str(path) != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, isolation_level=None, timeout=30, check_same_thread=False)
@@ -29,6 +32,8 @@ def connect(path: Path | str, *, migrate: bool = True) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode = WAL")
     if migrate:
         create_schema(conn)
+        oldest = datetime.now(UTC) - timedelta(days=KEEP_CALLS_DAYS)
+        conn.execute("DELETE FROM model_calls WHERE at < ?", (oldest.isoformat(timespec="seconds"),))
     return conn
 
 

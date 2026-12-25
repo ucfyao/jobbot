@@ -39,18 +39,15 @@ PROFILE = CandidateProfile.model_validate(
 Script = Callable[[FormTools, str], Awaitable[None]]
 
 
-class Quota:
-    def check(self, stage: str) -> None:
-        assert stage == "apply"
-
-
 class ScriptedAgent:
     """Stands in for LLM.run_agent: each call plays the next script on the real tools."""
 
     def __init__(self, *scripts: Script) -> None:
         self.scripts = list(scripts)
         self.calls: list[dict[str, Any]] = []
-        self.quota = Quota()
+
+    def check(self, stage: str) -> None:
+        assert stage == "apply"
 
     async def run_agent(
         self, stage: str, task: str, *, system: str, mcp_config: Path, allowed_tools: list[str]

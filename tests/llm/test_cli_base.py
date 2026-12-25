@@ -48,7 +48,7 @@ async def test_on_windows_a_cli_is_ended_with_everything_it_started(monkeypatch:
     monkeypatch.setattr(cli_base, "WINDOWS", True)
     monkeypatch.setattr(cli_base.asyncio, "create_subprocess_exec", start)
     cli = Cli()
-    await cli_base._kill(cli)  # pyright: ignore[reportPrivateUsage, reportArgumentType]
+    await cli_base.kill(cli)  # pyright: ignore[reportArgumentType]
     assert started == [("taskkill", "/T", "/F", "/PID", "4321")] and cli.killed
 
 

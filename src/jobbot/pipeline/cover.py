@@ -23,6 +23,7 @@ from jobbot.llm import prompts
 from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
+from jobbot.llm.usage import calls_for
 from jobbot.pipeline import progress
 from jobbot.pipeline.draft import NotEditable, PdfRenderer, editable
 from jobbot.render.pdf import build_cover_html, render_pdf
@@ -148,7 +149,8 @@ async def cover(
         )
         prompt, system = cover_prompt(job, material, cv_text, master)
         try:
-            letter = normalize_cover(await llm.complete_text(STAGE, prompt, system=system), name)
+            with calls_for(app.id):
+                letter = normalize_cover(await llm.complete_text(STAGE, prompt, system=system), name)
         except (UsageLimitError, QuotaExceeded) as error:
             report.stopped = str(error)
             break

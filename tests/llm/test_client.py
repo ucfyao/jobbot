@@ -1,20 +1,24 @@
 from __future__ import annotations
 
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
-from jobbot.db import repo
+from jobbot.db import repo, usage
+from jobbot.domain.models import Platform, RawJob
 from jobbot.llm.cache import Cache
 from jobbot.llm.claude_cli import ClaudeCLI
 from jobbot.llm.client import LLM, build_providers, model_for
 from jobbot.llm.codex_cli import CodexCLI
-from jobbot.llm.provider import AgentResult, UsageLimitError
+from jobbot.llm.provider import AgentResult, ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
+from jobbot.llm.usage import LimitWindow, calls_for
 from jobbot.settings import ProviderSettings, Settings, StageSettings
 from tests.fakes import FakeProvider, usage_limit
+from tests.llm.conftest import ScriptedRunner, fail
 
 
 class Score(BaseModel):
@@ -142,7 +146,7 @@ async def test_usage_limit_is_recorded_and_pauses_the_day(conn: sqlite3.Connecti
     with pytest.raises(UsageLimitError):
         await llm.complete("score", "rate", Score)
     assert repo.quota_used(conn, llm.quota.day)["limit_hit"] == 1
-    with pytest.raises(QuotaExceeded, match="usage limit"):
+    with pytest.raises(QuotaExceeded, match="Fake limit reached, back at"):
         await llm.complete_text("cover", "anything")
 
 
@@ -175,3 +179,69 @@ async def test_a_pdf_reaches_the_provider_and_is_never_cached(
     assert (await llm.complete("import", "p", Score, pdf=b"%PDF-1")).score == 2
     assert claude.calls[0].extra["pdf"] == b"%PDF-1"
     assert not list((tmp_path / "cache").rglob("*.json"))
+
+
+def limited(conn: sqlite3.Connection, tmp_path: Path, claude: FakeProvider, codex: FakeProvider) -> LLM:
+    """`score` on claude, `draft` on codex, under their own names."""
+    claude.name, codex.name = "claude", "codex"
+    return make(conn, tmp_path, claude, codex)
+
+
+async def test_a_limit_of_one_program_leaves_the_other(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    llm = limited(conn, tmp_path, FakeProvider([usage_limit()]), FakeProvider(["a cv"]))
+    with pytest.raises(UsageLimitError):
+        await llm.complete_text("score", "rate")
+    with pytest.raises(QuotaExceeded, match="Claude limit reached"):
+        llm.check("apply")
+    assert await llm.complete_text("draft", "write") == "a cv"
+
+
+async def test_a_program_at_its_limit_is_asked_when_it_is_back(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    codex = FakeProvider([usage_limit()])
+    back = datetime.now(UTC).replace(microsecond=0) + timedelta(days=9)
+    codex.windows = [LimitWindow(43200, 100, back)]
+    llm = limited(conn, tmp_path, FakeProvider(), codex)
+    with pytest.raises(UsageLimitError):
+        await llm.complete_text("draft", "write")
+    assert usage.stopped_until(conn, "codex", datetime.now(UTC)) == back
+
+
+async def test_every_real_call_is_kept_without_its_words(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    replies = [ProviderError("secret answer", short="Wrong format"), "secret answer"]
+    llm = limited(conn, tmp_path, FakeProvider(replies), FakeProvider())
+    with pytest.raises(ProviderError):
+        await llm.complete_text("score", "secret prompt")
+    for _ in range(2):  # the second time from the cache
+        await llm.complete_text("score", "secret prompt")
+    rows = [dict(row) for row in usage.recent_calls(conn)]
+    assert [(r["outcome"], r["error"], r["model"]) for r in rows] == [
+        ("ok", "", "sonnet"),
+        ("error", "Wrong format", "sonnet"),
+    ]
+    assert "secret" not in str(rows) and calls_today(llm, "score") == 2
+
+
+async def test_retries_count_and_stop_at_the_cap(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    binary = tmp_path / "claude"
+    binary.write_text("")
+    runner = ScriptedRunner([fail(), fail(), fail()])
+    cli = ClaudeCLI(str(binary), runner=runner, retry_wait=0, workdir=tmp_path / "cwd")
+    llm = make(conn, tmp_path, cli, cap=2)  # type: ignore[arg-type]
+    with pytest.raises(ProviderError, match="exited 1"):
+        await llm.complete_text("score", "rate")
+    assert len(runner.calls) == 2 and calls_today(llm, "score") == 2
+
+
+async def test_a_call_is_kept_with_its_application(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    job, _ = repo.add_discovered(
+        conn, RawJob(source="s", source_id="1", platform=Platform.MANUAL, url="u", title="t", company="c")
+    )
+    app = repo.application_for_job(conn, job.id)
+    assert app is not None
+    llm = make(conn, tmp_path, FakeProvider(["a", "b"]))
+    with calls_for(app.id):
+        await llm.complete_text("score", "1")
+    await llm.complete_text("score", "2")
+    assert [row["application_id"] for row in usage.recent_calls(conn)] == [None, app.id]

@@ -9,15 +9,23 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
+import re
 import shutil
 import signal
 import sys
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from typing import Any, TypeVar
 
 from jobbot.llm.provider import ProviderError, UsageLimitError
+from jobbot.llm.usage import Attempt, LimitWindow, Report, Usage, moment, unreported
+
+T = TypeVar("T")
 
 _CANDIDATES: dict[str, list[Path]] = {
     "claude": [
@@ -63,11 +71,33 @@ def is_usage_limit(text: str) -> bool:
     return any(phrase in lowered for phrase in _LIMIT_PHRASES)
 
 
+def installed(name: str, override: str | None = None) -> bool:
+    """Whether the CLI is there; not whether it is signed in."""
+    try:
+        return bool(resolve_bin(name, override))
+    except ProviderError:
+        return False
+
+
 @dataclass(frozen=True)
 class Completed:
     returncode: int
     stdout: str
     stderr: str
+
+    def events(self) -> list[dict[str, Any]]:
+        """The JSON objects among the lines of the output, in order."""
+        found = []
+        for line in self.stdout.split("\n"):  # splitlines() would also cut at a U+2028 inside a string
+            if line.startswith("{"):
+                with contextlib.suppress(json.JSONDecodeError):
+                    found.append(json.loads(line))
+        return found
+
+    def plain(self) -> str:
+        """What it said besides those: an error of the program itself, never an answer in a stream."""
+        lines = [line for line in self.stdout.split("\n") if not line.startswith("{")]
+        return "\n".join([self.stderr.strip(), *lines]).strip()
 
 
 Runner = Callable[[list[str], str, dict[str, str], Path, float], Awaitable[Completed]]
@@ -76,7 +106,12 @@ Runner = Callable[[list[str], str, dict[str, str], Path, float], Awaitable[Compl
 WINDOWS = sys.platform == "win32"
 
 
-async def _kill(process: asyncio.subprocess.Process) -> None:
+def own_group() -> dict[str, Any]:
+    """Options that start a CLI in a group of its own, so that ending it also ends what it started."""
+    return {} if WINDOWS else {"process_group": 0}
+
+
+async def kill(process: asyncio.subprocess.Process) -> None:
     """End a CLI and everything it started: a child left behind would hold its output open, and the wait."""
     if WINDOWS:  # no process groups: taskkill ends the tree under it
         ending = await asyncio.create_subprocess_exec(
@@ -103,15 +138,17 @@ async def run_process(
         stderr=asyncio.subprocess.PIPE,
         env=env,
         cwd=cwd,
-        process_group=None if WINDOWS else 0,  # its own group, so that ending it also ends what it started
+        **own_group(),
     )
     try:
         out, err = await asyncio.wait_for(process.communicate(stdin.encode()), timeout=timeout)
     except TimeoutError as error:
-        await _kill(process)
-        raise ProviderError(f"{Path(command[0]).name} timed out after {timeout:.0f}s") from error
+        await kill(process)
+        raise ProviderError(
+            f"{Path(command[0]).name} timed out after {timeout:.0f}s", short="Timed out"
+        ) from error
     except asyncio.CancelledError:  # the run was stopped: do not leave the model working
-        await _kill(process)
+        await kill(process)
         raise
     return Completed(process.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace"))
 
@@ -151,23 +188,68 @@ class CLIProvider:
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 
-    async def run(self, command: list[str], stdin: str) -> Completed:
-        """Run with retries. A usage limit is raised at once; other failures are retried."""
-        last: ProviderError | None = None
+    def said(self, done: Completed) -> str:
+        """The error in the output of a call that failed, or nothing. Subclasses know where it is."""
+        raise NotImplementedError
+
+    def spent(self, done: Completed) -> tuple[Usage, list[LimitWindow]]:
+        """What the call cost and what is used of the subscription, as far as the output says."""
+        raise NotImplementedError
+
+    def limit_reached(self, done: Completed) -> tuple[bool, datetime | None]:
+        """Whether the output says outright that the subscription refused the call, and until when."""
+        return False, None
+
+    def failure(self, done: Completed) -> ProviderError:
+        """Why the call failed. Only an error is looked at for a usage limit: the rest of a stream holds
+        postings and answers, which may well speak of rate limits."""
+        said = self.said(done)
+        text = said or done.plain()
+        refused, resets_at = self.limit_reached(done)
+        if refused or is_usage_limit(text):
+            stamp = re.search(r"\|(\d{10})\b", text)
+            resets_at = resets_at or (moment(int(stamp[1])) if stamp else None)
+            return UsageLimitError(text[:500] or f"{self.name} usage limit reached", resets_at=resets_at)
+        how = f"exited {done.returncode}" if done.returncode else "reported an error"
+        short = said.splitlines()[0][:120] if said else how.capitalize()
+        return ProviderError(f"{self.name} {how}: {text[:300]}", short=short)
+
+    async def run(
+        self, command: list[str], stdin: str, read: Callable[[Completed], T], report: Report = unreported
+    ) -> T:
+        """Run the CLI and `read` its answer, telling `report` of every try. A usage limit and an answer that
+        cannot be read are raised at once; other failures are retried."""
         for attempt in range(self.retries + 1):
+            began = time.monotonic()
+            done: Completed | None = None
+            again = True
             try:
                 done = await self.runner(command, stdin, self.env(), self.cwd(), self.timeout)
+                if done.returncode != 0:
+                    raise self.failure(done)
+                again = False
+                answer = read(done)
+            except asyncio.CancelledError:  # it was asked all the same
+                report(Attempt("error", time.monotonic() - began, "Stopped"))
+                raise
             except ProviderError as error:
-                last = error
+                limit = isinstance(error, UsageLimitError)
+                usage, windows = self.spent(done) if done else (Usage(), [])
+                more = report(
+                    Attempt(
+                        "limit" if limit else "error",
+                        time.monotonic() - began,
+                        error.short,
+                        usage,
+                        windows,
+                        error.resets_at if isinstance(error, UsageLimitError) else None,
+                    )
+                )
+                if limit or not again or not more or attempt == self.retries:
+                    raise
             else:
-                if done.returncode == 0:
-                    return done
-                combined = done.stdout + done.stderr
-                if is_usage_limit(combined):
-                    raise UsageLimitError(combined.strip()[:500])
-                detail = done.stderr.strip()[:300] or done.stdout.strip()[:300]
-                last = ProviderError(f"{self.name} exited {done.returncode}: {detail}")
-            if attempt < self.retries:
-                await asyncio.sleep(self.retry_wait * (attempt + 1))
-        assert last is not None
-        raise last
+                usage, windows = self.spent(done)
+                report(Attempt("ok", time.monotonic() - began, "", usage, windows))
+                return answer
+            await asyncio.sleep(self.retry_wait * (attempt + 1))
+        raise AssertionError("the last try returns or raises")

@@ -4,6 +4,7 @@ import asyncio
 import threading
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,9 @@ from jobbot.domain import state
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import Actor, ApplyRun, Evaluation, GhostRisk, Platform, RawJob, Status
 from jobbot.domain.state import InvalidTransition
+from jobbot.llm.provider import ProviderError
+from jobbot.llm.quota import QuotaGuard
+from jobbot.llm.usage import Attempt, LimitWindow, Usage
 from jobbot.pipeline.apply import ApplyReport
 from jobbot.pipeline.cover import CoverReport
 from jobbot.server import app as server
@@ -672,6 +676,62 @@ def test_forms_wait_for_the_letter_unless_the_person_says_otherwise(
     task = settle(client)
     assert [s["stage"] for s in task["stages"]] == stages and asked == [needs]
     assert task["label"] == "apply (dry run)" and task["summary"].startswith("applied 0, filled in 1")
+
+
+def test_usage_before_and_after_the_first_call(
+    client: TestClient,
+    db,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,  # noqa: ANN001
+) -> None:
+    binary = tmp_path / "claude"
+    binary.write_text("")
+    monkeypatch.setenv("JOBBOT_CLAUDE_BIN", str(binary))
+    monkeypatch.setattr("jobbot.llm.cli_base._CANDIDATES", {})
+    monkeypatch.setattr("jobbot.llm.cli_base.shutil.which", lambda name: None)
+    empty = client.get("/api/usage").json()
+    assert [(p["id"], p["installed"], p["windows"]) for p in empty["programs"]] == [
+        ("claude", True, []),
+        ("codex", False, []),
+    ]
+    assert empty["days"] == [] and empty["recent"] == []
+
+    now = datetime.now(UTC)
+    guard = QuotaGuard(db, {})
+    gone, later = (
+        LimitWindow(300, 90, now - timedelta(minutes=1)),
+        LimitWindow(10080, 18, now + timedelta(days=2)),
+    )
+    guard.record(
+        "score", "claude", Attempt("ok", 6, "", Usage(1000, 3000, 90), [gone, later]), model="sonnet"
+    )
+    guard.record("draft", "codex", Attempt("limit", 2, "Limit reached", resets_at=now + timedelta(hours=1)))
+    seen = client.get("/api/usage").json()
+    claude, codex = seen["programs"]
+    assert [(w["minutes"], w["used_percent"]) for w in claude["windows"]] == [(300, None), (10080, 18)]
+    assert claude["stopped_until"] is None and codex["stopped_until"]
+    assert len(seen["days"]) == 14 and seen["days"][-1]["calls"] == {"claude": 1, "codex": 1}
+    assert seen["days"][-1]["tokens"]["claude"] == 4090 and seen["calls_today"] == {"score": 1, "draft": 1}
+    assert [(c["stage"], c["input_tokens"], c["error"]) for c in seen["recent"]] == [
+        ("draft", None, "Limit reached"),
+        ("score", 4000, ""),
+    ]
+    assert [s["program"] for s in client.get("/api/status").json()["stopped"]] == ["codex"]
+
+
+def test_refreshing_asks_codex_for_its_limits(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def limits(self) -> list[LimitWindow]:  # noqa: ANN001
+        return [LimitWindow(43200, 16, datetime.now(UTC) + timedelta(days=9))]
+
+    async def refuse(self) -> list[LimitWindow]:  # noqa: ANN001
+        raise ProviderError("not signed in")
+
+    monkeypatch.setattr("jobbot.llm.codex_cli.CodexCLI.limits", limits)
+    codex = client.post("/api/usage/refresh").json()["programs"][1]
+    assert [(w["minutes"], w["used_percent"]) for w in codex["windows"]] == [(43200, 16)]
+    monkeypatch.setattr("jobbot.llm.codex_cli.CodexCLI.limits", refuse)
+    refused = client.post("/api/usage/refresh")
+    assert refused.status_code == 502 and "not signed in" in refused.json()["detail"]
 
 
 def test_apply_does_not_wait_for_letters_whose_calls_are_off(

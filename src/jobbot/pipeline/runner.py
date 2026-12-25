@@ -2,8 +2,8 @@
 
 Stages are put in STAGE_ORDER whatever order they are named in. A stage that fails is recorded and the
 next one runs. A stage that reaches its own daily cap stops alone: the stages after it
-still use their own caps. When the subscription limit is hit, the quota guard pauses every stage for the
-day, so each one stops before calling the model.
+still use their own caps. When a program reaches its subscription limit, the stages that use it stop before
+calling it until it is back; those that use the other program go on (llm/quota.py).
 
 A run is given the steps it is to do; `complete` adds the stages those need to be whole on their own, so
 that any step can be run alone and the settings, not the caller, say what comes with it.

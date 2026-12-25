@@ -157,11 +157,19 @@ export interface JobDetail extends JobSummary {
   tries: ApplyTry[] // goes at the application form, newest first
 }
 
+export type Program = 'claude' | 'codex'
+
+/** A program at its subscription limit. */
+export interface Stopped {
+  program: Program
+  until: string
+}
+
 export interface Overview {
   by_status: Partial<Record<Status, number>>
   calls_today: Record<string, number>
   caps: Record<string, number>
-  limit_hit: boolean
+  stopped: Stopped[]
   waiting: Record<string, number> // applications waiting for each stage
 }
 
@@ -329,12 +337,12 @@ export interface SettingsValues {
   gate: { match_threshold: number; max_drafts_per_run: number; drop_high_ghost_risk: boolean }
   draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; skip_review: boolean; add_skills: boolean; cover_on_ready: boolean; paper: 'auto' | 'A4' | 'Letter' }
   providers: {
-    default: 'claude' | 'codex'
+    default: Program
     claude_bin: string | null
     codex_bin: string | null
     timeout_s: number
   }
-  stages: Record<string, { provider: 'claude' | 'codex' | null; model: string | null; calls_a_day: number | null }>
+  stages: Record<string, { provider: Program | null; model: string | null; calls_a_day: number | null }>
   submit: { auto_submit: boolean; auto_min_score: number; max_per_run: number; agent_max_steps: number; by_hand_sites: string[] }
   track: { follow_up_days: number; ghost_days: number }
   mail: { search_days: number; max_messages: number; auto_confidence: number }
@@ -382,6 +390,36 @@ export interface ConfigView {
   indeed_available: boolean | null // null: no country set yet
   problems: string[]
   help: Record<string, string> // what each setting is for: "settings.gate.match_threshold"
+  recommended_models: Record<string, string> // by stage: what Claude uses when none is set
+}
+
+/** What the model calls used (GET /api/usage). */
+export interface UsageView {
+  programs: ProgramUsage[]
+  calls_today: Record<string, number> // by stage
+  days: { day: string; calls: Partial<Record<Program, number>>; tokens: Partial<Record<Program, number>> }[] // the last 14, today last; empty before the first call
+  recent: ModelCall[] // newest first
+}
+
+export interface ProgramUsage {
+  id: Program
+  installed: boolean
+  windows: { minutes: number; used_percent: number | null; resets_at: string | null }[] // null: it has reset since it was read
+  read_at: string | null
+  stopped_until: string | null
+}
+
+export interface ModelCall {
+  id: number
+  at: string
+  stage: string
+  provider: Program
+  model: string | null
+  outcome: 'ok' | 'error' | 'limit'
+  input_tokens: number | null
+  output_tokens: number | null
+  seconds: number
+  error: string
 }
 
 export interface ConfigText {
