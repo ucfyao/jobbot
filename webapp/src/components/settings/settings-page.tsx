@@ -120,7 +120,7 @@ export function SettingsPage({ busy, view, onGo, file, onFile, onOpenFile }: Pro
             <Skeleton className="h-32" />
           </div>
         )}
-        {data && tab === 'profile' && <ProfileSettings values={data.profile} onSaved={config.refresh} onOpenFile={() => onOpenFile('profile.yaml')} />}
+        {data && tab === 'profile' && <ProfileSettings values={data.profile} answers={data.answers} onSaved={config.refresh} onOpenFile={() => onOpenFile('profile.yaml')} />}
         {tab === 'integrations' && <IntegrationsSettings busy={busy} />}
         {data && groups && (
           <Suspense fallback={<Skeleton className="h-96" />}>

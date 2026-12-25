@@ -390,7 +390,10 @@ export default function App() {
     if (id === 'profile') openSettings('profile')
     else if (id === 'masters') openSettings('cvs', 'masters/')
     else if (id === 'preferences') openSettings('cvs', 'preferences.md')
-    else if (id === 'answers') openSettings('files', 'answers.yaml') // until the Profile page has a form for them
+    else if (id === 'answers') {
+      openSettings('profile')
+      window.setTimeout(() => document.getElementById('fixed-answers')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
+    }
     else if (id === 'searches' || id === 'first_run') openRun('find')
     else if (id === 'schedule') openRun('daily')
     else openSettings('integrations') // sign-ins and Gmail

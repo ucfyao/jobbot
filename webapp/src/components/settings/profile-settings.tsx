@@ -1,11 +1,12 @@
 import { PlusIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import type { FieldProblem, ProfileValues } from '@/api/types'
+import type { AnswersValues, FieldProblem, ProfileValues } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ANSWER_KEYS, FixedAnswers, answerProblems } from './fixed-answers'
 import { LongInput, Problems, SaveBar, Section, TagInput, useConfigForm } from './form-kit'
 
 const KEYS = ['personal', 'work_authorization', 'availability', 'education_level', 'skills_boundary', 'resume_facts'] as const
@@ -129,13 +130,15 @@ const nameProblems = (draft: Pick<Draft, (typeof ROWS)[number]>): FieldProblem[]
 
 interface Props {
   values: ProfileValues | null
+  answers: AnswersValues | null
   onSaved: () => void
   onOpenFile: () => void // the raw profile.yaml, when it does not load
 }
 
-export function ProfileSettings({ values, onSaved, onOpenFile }: Props) {
+export function ProfileSettings({ values, answers, onSaved, onOpenFile }: Props) {
   const rows = useMemo(() => values && toDraft(values), [values])
   const form = useConfigForm('profile.yaml', rows, [...KEYS], onSaved, toFile, nameProblems)
+  const answersForm = useConfigForm('answers.yaml', answers, [...ANSWER_KEYS], onSaved, undefined, answerProblems)
   const d = form.draft
   if (!values || !d)
     return (
@@ -213,7 +216,14 @@ export function ProfileSettings({ values, onSaved, onOpenFile }: Props) {
         </FieldGroup>
       </Section>
 
-      <SaveBar forms={[{ ...form, file: 'profile.yaml' }]} />
+      {answers && <FixedAnswers form={answersForm} />}
+
+      <SaveBar
+        forms={[
+          { ...form, file: 'profile.yaml' },
+          { ...answersForm, file: 'answers.yaml' },
+        ]}
+      />
     </div>
   )
 }
