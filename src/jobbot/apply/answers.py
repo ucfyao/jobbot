@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from jobbot.domain.models import CandidateProfile, Job
 from jobbot.llm import prompts
@@ -39,8 +39,16 @@ MANUAL_PATTERNS = (
 
 class AnswerRule(BaseModel):
     match: list[str]
-    answer: str
+    answer: str = ""  # empty: the rule is off, the question goes to the person
     sensitive: bool = False
+
+    @field_validator("match")
+    @classmethod
+    def _some_keyword(cls, value: list[str]) -> list[str]:
+        words = [word.strip() for word in value if word.strip()]
+        if not words:
+            raise ValueError("give at least one keyword")
+        return words
 
 
 class AnswerBook(BaseModel):
@@ -49,9 +57,11 @@ class AnswerBook(BaseModel):
 
     @classmethod
     def load(cls, path: Path) -> AnswerBook:
+        """The rules that have an answer: one left empty is off (an empty answer would match any option)."""
         data = load_yaml(path) if path.is_file() else {}
+        rules = [AnswerRule.model_validate(item) for item in data.get("answers") or []]
         return cls(
-            rules=[AnswerRule.model_validate(item) for item in data.get("answers") or []],
+            rules=[rule for rule in rules if rule.answer.strip()],
             account_password=str(data.get("account_password") or ""),
         )
 
