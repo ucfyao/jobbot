@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import type { Config } from '@/hooks/useConfig'
 import { errorText } from '@/lib/format'
-import { DEFAULT_CHOICE, STEPS, type StepId } from '@/lib/steps'
+import { STEPS, type StepId } from '@/lib/steps'
 
 const DAILY = STEPS.filter((step) => step.id !== 'apply') // it never applies
 
@@ -25,7 +25,7 @@ interface Draft {
 
 function draftOf(s: ScheduleView): Draft {
   const stages = s.stages.length ? s.stages : s.default_stages
-  const steps = s.installed ? DAILY.filter((step) => step.stages.some((stage) => stages.includes(stage))).map((step) => step.id) : DEFAULT_CHOICE.steps
+  const steps = s.installed ? DAILY.filter((step) => step.stages.some((stage) => stages.includes(stage))).map((step) => step.id) : DAILY.map((step) => step.id)
   return { on: s.installed, at: s.at ?? '08:00', steps }
 }
 

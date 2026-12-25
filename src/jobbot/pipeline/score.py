@@ -20,6 +20,7 @@ from jobbot.llm import prompts
 from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
+from jobbot.llm.usage import calls_for
 from jobbot.pipeline import progress
 from jobbot.settings import GateSettings, SearchQuery
 
@@ -137,7 +138,8 @@ async def score(
         progress.item(STAGE, "busy", "scoring", application_id=app.id, label=label)
         preferred = master_for(conn, job.id, queries, material.masters)
         try:
-            reply = await llm.complete_text(STAGE, prompt_for(job, material, preferred))
+            with calls_for(app.id):
+                reply = await llm.complete_text(STAGE, prompt_for(job, material, preferred))
         except (UsageLimitError, QuotaExceeded) as error:
             report.stopped = str(error)
             break

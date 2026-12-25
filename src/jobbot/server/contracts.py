@@ -115,11 +115,16 @@ class JobDetail(JobSummary):
     tries: list[ApplyTry] = Field(default_factory=list)  # goes at the application form, newest first
 
 
+class Stopped(BaseModel):
+    program: str  # claude | codex, at its subscription limit
+    until: datetime
+
+
 class Overview(BaseModel):
     by_status: dict[str, int]
     calls_today: dict[str, int]
     caps: dict[str, int]
-    limit_hit: bool
+    stopped: list[Stopped]
     waiting: dict[str, int]  # applications waiting for each stage
 
 
@@ -318,6 +323,7 @@ class ConfigView(BaseModel):
     indeed_available: bool | None = None  # None: no country set yet
     problems: list[str]  # files that do not load, and masters that disagree with the profile
     help: dict[str, str]  # what each setting is for: "settings.gate.match_threshold"
+    recommended_models: dict[str, str]  # by stage: what Claude uses when none is set
 
 
 class ConfigText(BaseModel):
@@ -499,3 +505,45 @@ class MailClient(BaseModel):
 class MailConfirm(BaseModel):
     application_id: int
     stage: MailStage
+
+
+class UsageWindow(BaseModel):
+    minutes: int  # 300: 5 hours, 10080: a week
+    used_percent: float | None  # None: it has reset since it was read
+    resets_at: datetime | None = None
+
+
+class ProgramUsage(BaseModel):
+    id: str  # claude | codex
+    installed: bool
+    windows: list[UsageWindow]  # the shortest first; empty: not known yet
+    read_at: datetime | None = None
+    stopped_until: datetime | None = None
+
+
+class UsageDay(BaseModel):
+    day: str
+    calls: dict[str, int]  # by program
+    tokens: dict[str, int]
+
+
+class ModelCall(BaseModel):
+    id: int
+    at: datetime
+    stage: str
+    provider: str
+    model: str | None
+    outcome: str  # ok | error | limit
+    input_tokens: int | None  # the cached ones included
+    output_tokens: int | None
+    seconds: float
+    error: str
+
+
+class UsageView(BaseModel):
+    """What the model calls used: of the subscriptions, and of the calls a day."""
+
+    programs: list[ProgramUsage]
+    calls_today: dict[str, int]  # by stage
+    days: list[UsageDay]  # the last 14, today last; empty when there was no call
+    recent: list[ModelCall]  # newest first

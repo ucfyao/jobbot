@@ -2,8 +2,8 @@
 
 Stages are put in STAGE_ORDER whatever order they are named in. A stage that fails is recorded and the
 next one runs. A stage that reaches its own daily cap stops alone: the stages after it
-still use their own caps. When the subscription limit is hit, the quota guard pauses every stage for the
-day, so each one stops before calling the model.
+still use their own caps. When a program reaches its subscription limit, the stages that use it stop before
+calling it until it is back; those that use the other program go on (llm/quota.py).
 
 A run is given the steps it is to do; `complete` adds the stages those need to be whole on their own, so
 that any step can be run alone and the settings, not the caller, say what comes with it.
@@ -82,12 +82,12 @@ def resolve(names: Sequence[str] | None, order: Sequence[str] = STAGE_ORDER) -> 
 
 def complete(names: Sequence[str], settings: Settings, *, letters: bool = True) -> list[str]:
     """The stages in pipeline order, with what they need to be whole on their own: a posting is read before
-    it is scored, and with `draft.cover_on_ready` the letters still missing are written after the CVs and
+    it is scored, and with `settings.writes_letters` the letters still missing are written after the CVs and
     before the forms. `letters=False`: the person wants the forms filled with what there is."""
     wanted = set(names)
     if "score" in wanted:
         wanted.add("enrich")
-    if letters and settings.draft.cover_on_ready and wanted & {"draft", "apply"}:
+    if letters and settings.writes_letters and wanted & {"draft", "apply"}:
         wanted.add("cover")
     return [name for name in DASHBOARD_ORDER if name in wanted]
 

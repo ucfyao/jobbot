@@ -1,4 +1,4 @@
-import type { Account, AddJob, Added, Answer, Ask, ConfigSaved, ConfigText, ConfigView, CvImported, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SearchSuggestion, SetupView, StatesView, StatsView, TaskState, TextDraft } from './types'
+import type { Account, AddJob, Added, Answer, Ask, ConfigSaved, ConfigText, ConfigView, CvImported, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SearchSuggestion, SetupView, StatesView, StatsView, TaskState, TextDraft, UsageView } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -36,6 +36,9 @@ function post<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
 }
 
 export const getStatus = () => request<Overview>('/api/status')
+export const getUsage = () => request<UsageView>('/api/usage')
+/** Asks Codex what is used of its subscription; no model is called. */
+export const refreshUsage = () => post<UsageView>('/api/usage/refresh', {})
 export const getStates = () => request<StatesView>('/api/states')
 
 export function getJobs(query: JobQuery): Promise<JobPage> {

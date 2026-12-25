@@ -78,10 +78,12 @@ from jobbot.server.contracts import (
     StatsView,
     TaskState,
     TextDraft,
+    UsageView,
     ValueSave,
 )
 from jobbot.server.tasks import Busy, Task, Tasks
-from jobbot.settings import ConfigError, Settings, load_settings
+from jobbot.server.usage import stopped, usage_view
+from jobbot.settings import RECOMMENDED_MODELS, ConfigError, Settings, load_settings
 
 if TYPE_CHECKING:
     from jobbot.facts.readiness import Facts
@@ -152,14 +154,34 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         with db() as conn:
             counts = repo.count_by_status(conn)
             calls = repo.calls_by_stage(conn, date.today().isoformat())
+            limits = stopped(conn)
             waiting = {stage.value: repo.count_pending(conn, stage) for stage in repo.Stage}
         return Overview(
             by_status={str(s): n for s, n in counts.items()},
             calls_today={stage: n for stage, (n, _) in calls.items()},
             caps=settings.daily_calls,
-            limit_hit=any(hit for _, hit in calls.values()),
+            stopped=limits,
             waiting=waiting,
         )
+
+    @api.get("/api/usage")
+    def model_usage() -> UsageView:
+        with db() as conn:
+            return usage_view(settings, conn)
+
+    @api.post("/api/usage/refresh")
+    async def refresh_usage() -> UsageView:
+        """Ask Codex what is used of its subscription, which calls no model. Claude says so with its calls."""
+        from jobbot.llm.client import LLM
+        from jobbot.llm.provider import ProviderError
+
+        with db() as conn:
+            llm = LLM(settings, conn)
+            try:
+                llm.quota.learn("codex", await llm.providers["codex"].limits())
+            except ProviderError as error:
+                raise HTTPException(502, f"Codex did not say: {str(error)[:200]}") from error
+            return usage_view(settings, conn)
 
     @api.get("/api/jobs")
     def jobs(
@@ -421,7 +443,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         done = [m.application_id for m in moved if m.status]
         # What they need next is made now, or once the current run has ended: a cover letter for one to
         # apply to (as `jobbot review --ready` does), a CV for one that was not a match.
-        if done and target == Status.READY and settings.draft.cover_on_ready:
+        if done and target == Status.READY and settings.writes_letters:
             tasks.follow(
                 "cover letters",
                 lambda: _stages_work(settings, ["cover"], config_dir=folder),
@@ -1080,6 +1102,7 @@ def _config_view(config: ConfigDir) -> ConfigView:
         indeed_available=_indeed_available(config.folder),
         problems=[*review.errors, *review.warnings, *review.searches],
         help=explanations(),
+        recommended_models={str(stage): model for stage, model in RECOMMENDED_MODELS.items()},
     )
 
 
@@ -1216,7 +1239,7 @@ def _apply_stage(  # noqa: ANN202
             dry_run=dry_run,
             limit=settings.submit.max_per_run if only is None else None,
             only=only,
-            need_letter=letters and settings.draft.cover_on_ready,
+            need_letter=letters and settings.writes_letters,
             warn=lambda text: progress.item("apply", "warn", text),
             hold=task.hold,
         )

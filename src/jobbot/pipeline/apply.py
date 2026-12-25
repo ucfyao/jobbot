@@ -46,6 +46,7 @@ from jobbot.domain.models import Actor, Application, ApplyRun, Job, Status
 from jobbot.domain.state import InvalidTransition
 from jobbot.llm.provider import UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
+from jobbot.llm.usage import calls_for
 from jobbot.pipeline import progress
 from jobbot.settings import SubmitSettings
 from jobbot.sources.liveness import Liveness
@@ -306,7 +307,8 @@ async def fill(
         progress.item("apply", "busy", "filling the form", application_id=app.id, label=who)
         repo.start_filling(conn, app.id)
         try:
-            outcome = await applier.apply(ctx, decide)
+            with calls_for(app.id):
+                outcome = await applier.apply(ctx, decide)
         except (QuotaExceeded, UsageLimitError) as error:
             report.stopped = str(error)
             if not sending:

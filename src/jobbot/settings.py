@@ -199,17 +199,27 @@ StageName = Literal[
     "discover", "enrich", "score", "draft", "judge", "cover", "answer", "apply", "mail", "import"
 ]
 # Model calls a day where settings.yaml says nothing. "import" has no cap: reading a CV, and drafting a
-# text of the person, are started by hand.
+# text of the person, are started by hand. The others leave room for a full run or two: a few searches find
+# 100 to 200 postings, and a CV takes 2-3 calls.
 CALLS_A_DAY: dict[StageName, int] = {
-    "discover": 10,
-    "enrich": 50,
-    "score": 80,
-    "draft": 20,
-    "judge": 30,
-    "cover": 20,
-    "answer": 60,
-    "apply": 15,
-    "mail": 50,
+    "discover": 20,
+    "enrich": 200,
+    "score": 200,
+    "draft": 50,
+    "judge": 50,
+    "cover": 50,
+    "answer": 100,
+    "apply": 30,
+    "mail": 100,
+}
+# What Claude uses where a step names no model; a step that is not here gets the program's own default.
+RECOMMENDED_MODELS: dict[StageName, str] = {
+    "draft": "opus",
+    "score": "sonnet",
+    "judge": "sonnet",
+    "cover": "sonnet",
+    "answer": "sonnet",
+    "apply": "sonnet",
 }
 
 
@@ -220,8 +230,9 @@ class StageSettings(ConfigModel):
         "claude or codex, for this step only. Left out: providers.default.", None
     )
     model: str | None = about(
-        "The model of this step, such as sonnet. Left out, or a model of the other program: the program's "
-        "own default.",
+        "The model of this step, such as sonnet. Left out, or a model of the other program: Claude uses opus "
+        "to write CVs and sonnet to score, check, write letters and fill in forms; anything else gets the "
+        "program's own default.",
         None,
     )
     calls_a_day: NonNegativeInt | None = about(
@@ -316,6 +327,12 @@ class Settings(ConfigModel):
     def daily_calls(self) -> dict[str, int]:
         """The calls each step may make a day; a step that is not here has no cap."""
         return {name: s.calls_a_day for name, s in self.stages.items() if s.calls_a_day is not None}
+
+    @property
+    def writes_letters(self) -> bool:
+        """Whether a missing cover letter is written without being asked for: not with its calls Off, when it
+        would never come and Apply must not wait for it."""
+        return self.draft.cover_on_ready and self.daily_calls.get("cover") != 0
 
     @property
     def data(self) -> paths.DataPaths:

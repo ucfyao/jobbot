@@ -82,19 +82,20 @@ providers:
 
 # The model of each step. A step can hold:
 #   model:        The model of this step, such as sonnet. Left out, or a model of the other program:
-#                 the program's own default.
+#                 Claude uses opus to write CVs and sonnet to score, check, write letters and fill in
+#                 forms; anything else gets the program's own default.
 #   calls_a_day:  How many times a day this step may call the model; 0 turns it off.
 #   provider:     claude or codex, for this step only. Left out: providers.default.
 stages:
-  discover: {calls_a_day: 10}                 # reading career pages
-  enrich: {calls_a_day: 50}                   # reading a posting in full
-  score: {model: sonnet, calls_a_day: 80}
-  draft: {model: opus, calls_a_day: 20}       # writing CVs
-  judge: {model: sonnet, calls_a_day: 30}     # checking them
-  cover: {model: sonnet, calls_a_day: 20}
-  answer: {model: sonnet, calls_a_day: 60}    # open questions on forms
-  apply: {model: sonnet, calls_a_day: 15}     # filling in forms
-  mail: {calls_a_day: 50}                     # reading replies
+  discover: {calls_a_day: 20}                 # reading career pages
+  enrich: {calls_a_day: 200}                  # reading a posting in full
+  score: {calls_a_day: 200}
+  draft: {calls_a_day: 50}                    # writing CVs
+  judge: {calls_a_day: 50}                    # checking them
+  cover: {calls_a_day: 50}
+  answer: {calls_a_day: 100}                  # open questions on forms
+  apply: {calls_a_day: 30}                    # filling in forms
+  mail: {calls_a_day: 100}                    # reading replies
 
 submit:
   # Send good applications without asking you. One with something to check always waits for you. A

@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
+from jobbot.db import usage
+from jobbot.db.connect import connect
 from jobbot.llm import prompts
 from jobbot.llm.cache import Cache
 from jobbot.llm.quota import QuotaExceeded, QuotaGuard
 from jobbot.llm.schema import json_schema, strict_json_schema
+from jobbot.llm.usage import Attempt, LimitWindow
 
 
 class Item(BaseModel):
@@ -37,24 +40,83 @@ def test_strict_schema_inlines_refs_and_requires_everything() -> None:
     assert strict["properties"]["score"]["type"] == ["integer", "null"]
 
 
+NOON = datetime(2026, 12, 19, 12).astimezone()
+
+
+def guard_at(conn: sqlite3.Connection, now: datetime, **caps: int) -> QuotaGuard:
+    return QuotaGuard(conn, caps, now=lambda: now)
+
+
 def test_quota_caps_each_stage(conn: sqlite3.Connection) -> None:
-    guard = QuotaGuard(conn, {"score": 2}, today=date(2026, 12, 19))
-    for _ in range(2):
-        guard.check("score")
-        guard.record("score", "claude")
+    guard = guard_at(conn, NOON, score=2)
+    guard.check("score", "claude")
+    guard.record("score", "claude")
+    guard.record("score", "codex", Attempt("error", error="Timed out"))  # a failed one, elsewhere, counts
     assert guard.remaining("score") == 0
     with pytest.raises(QuotaExceeded, match="daily cap of 2"):
-        guard.check("score")
-    guard.check("draft")  # no cap configured
+        guard.check("score", "claude")
+    guard.check("draft", "claude")  # no cap configured
     assert guard.remaining("draft") is None
 
 
-def test_usage_limit_pauses_every_stage_for_the_day(conn: sqlite3.Connection) -> None:
-    guard = QuotaGuard(conn, {"score": 50, "draft": 50}, today=date(2026, 12, 19))
-    guard.record("draft", "claude", limit_hit=True)
-    with pytest.raises(QuotaExceeded, match="usage limit"):
-        guard.check("score")
-    QuotaGuard(conn, {"score": 50}, today=date(2026, 12, 20)).check("score")
+@pytest.mark.parametrize(("full", "other"), [("claude", "codex"), ("codex", "claude")])
+def test_a_limit_stops_its_program_until_it_resets(conn: sqlite3.Connection, full: str, other: str) -> None:
+    back = NOON + timedelta(hours=4, minutes=20)
+    guard_at(conn, NOON).record("draft", full, Attempt("limit", resets_at=back))
+    guard = guard_at(conn, NOON + timedelta(hours=1))
+    with pytest.raises(QuotaExceeded, match=f"{full.capitalize()} limit reached, back at 16:20$"):
+        guard.check("score", full)  # any stage that uses it
+    guard.check("score", other)
+    guard_at(conn, back).check("score", full)
+
+
+def test_a_limit_with_no_time_ends_the_next_day(conn: sqlite3.Connection) -> None:
+    guard_at(conn, NOON).record("draft", "claude", Attempt("limit"))
+    with pytest.raises(QuotaExceeded):
+        guard_at(conn, NOON.replace(hour=23, minute=59)).check("score", "claude")
+    guard_at(conn, NOON.replace(day=20, hour=0)).check("score", "claude")
+
+
+def test_a_limit_with_no_time_ends_when_the_full_window_does(conn: sqlite3.Connection) -> None:
+    soon, late = NOON + timedelta(hours=2), NOON + timedelta(days=3)
+    guard_at(conn, NOON).record(
+        "draft",
+        "claude",
+        Attempt("limit", windows=[LimitWindow(300, 40, soon), LimitWindow(10080, 100, late)]),
+    )
+    with pytest.raises(QuotaExceeded, match="back at Tue 22 Dec 12:00"):
+        guard_at(conn, NOON + timedelta(days=2)).check("score", "claude")
+    guard_at(conn, late).check("score", "claude")
+
+
+def test_a_program_asked_for_its_limits_may_go_on(conn: sqlite3.Connection) -> None:
+    guard = guard_at(conn, NOON)
+    guard.record("draft", "codex", Attempt("limit"))
+    guard.learn("codex", [])  # it did not say
+    with pytest.raises(QuotaExceeded, match="Sun 20 Dec 00:00"):
+        guard.check("draft", "codex")
+    guard.learn("codex", [LimitWindow(300, 100, NOON + timedelta(hours=1))])
+    with pytest.raises(QuotaExceeded, match="back at 13:00"):
+        guard.check("draft", "codex")
+    guard.learn("codex", [LimitWindow(300, 3, NOON + timedelta(hours=5))])
+    guard.check("draft", "codex")
+
+
+def test_old_calls_are_let_go_and_an_older_database_opens(tmp_path: Path) -> None:
+    path = tmp_path / "jobbot.db"
+    conn = connect(path)
+    for days in (89, 91):
+        guard_at(conn, datetime.now(UTC) - timedelta(days=days)).record("score", "claude")
+    conn.close()
+    conn = connect(path)
+    assert len(usage.recent_calls(conn)) == 1
+    conn.execute("DROP TABLE model_calls")  # as before they were kept
+    conn.execute("DROP TABLE provider_limits")
+    conn.close()
+    conn = connect(path)
+    guard_at(conn, NOON).check("score", "claude")
+    assert usage.recent_calls(conn) == []
+    conn.close()
 
 
 def test_cache_round_trip_and_corruption(tmp_path: Path) -> None:

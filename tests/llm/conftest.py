@@ -5,6 +5,7 @@ from pathlib import Path
 
 from jobbot.llm.cli_base import Completed
 from jobbot.llm.provider import ProviderError
+from jobbot.llm.usage import Attempt, Report
 
 
 @dataclass
@@ -49,3 +50,13 @@ def fail(code: int = 1, stdout: str = "", stderr: str = "boom") -> Completed:
 
 def flag(command: list[str], name: str) -> str:
     return command[command.index(name) + 1]
+
+
+def reporter(seen: list[Attempt]) -> Report:
+    """Keeps each try in `seen`; a failed one may be tried again."""
+
+    def report(attempt: Attempt) -> bool:
+        seen.append(attempt)
+        return True
+
+    return report

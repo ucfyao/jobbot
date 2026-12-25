@@ -2,11 +2,12 @@ import { ArrowLeftIcon, ChevronRightIcon, OctagonAlertIcon, PlayIcon } from 'luc
 import { useState } from 'react'
 import { getSchedule, startRun } from '@/api/client'
 import type { MissingItem, Overview, SetupId, SetupItem } from '@/api/types'
+import { StepModels } from '@/components/models/step-models'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
 import { FileText, TextToggle } from '@/components/settings/as-text'
 import { Help, TOUCH } from '@/components/settings/form-kit'
-import { ApplyPane, DraftPane, ModelsPane, ScorePane, TrackPane } from '@/components/run/step-panes'
+import { ApplyPane, DraftPane, ScorePane, TrackPane } from '@/components/run/step-panes'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -17,23 +18,22 @@ import { useRefreshable } from '@/hooks/useRefreshable'
 import { brokenFile } from '@/lib/config-files'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
+import { programName, resetText, stoppedFor } from '@/lib/models'
 import { show as goTo } from '@/lib/show'
-import { type RunChoice, STEPS, type StepId, waiting } from '@/lib/steps'
+import { RUN_STEPS, type RunChoice, STEPS, type StepId, waiting } from '@/lib/steps'
 import { leave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 
 const ABOUT = 'Tick steps to run them, and click one to set it up. Settings are saved for every run, the daily run included.'
 const NOTHING = { count: 0, text: '' }
 
-export type RunPane = StepId | 'daily' | 'models'
+export type RunPane = StepId | 'daily'
 
-const EVERY_RUN: { id: 'daily' | 'models'; title: string }[] = [
-  { id: 'daily', title: 'Daily run' },
-  { id: 'models', title: 'Models and limits' },
-]
+const DAILY = { id: 'daily', title: 'Daily run' } as const
+const REPLIES = { id: 'track', title: 'Check replies' } as const // not a step to tick
 
 // Where in settings.yaml the settings of a pane are. The daily run is not in a file.
-const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find: 'search', score: 'gate', draft: 'draft', apply: 'submit', track: 'track', models: 'providers' }
+const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find: 'search', score: 'gate', draft: 'draft', apply: 'submit', track: 'track' }
 
 /** Whether Apply sends by itself: the one setting to see without opening its step. */
 const howItSends = (autoSubmit: boolean, dryRun: boolean) => (dryRun ? 'Dry run' : autoSubmit ? 'Sends by itself' : 'Asks first')
@@ -107,12 +107,14 @@ export function RunDialog({
   const [starting, setStarting] = useState(false)
   const [asText, setAsText] = useState(false) // the pane shown as the text of settings.yaml
   const settings = config.view?.settings ?? null
-  const ticked = STEPS.filter((step) => choice.steps.includes(step.id))
+  const ticked = RUN_STEPS.filter((step) => choice.steps.includes(step.id))
   const stages = ticked.flatMap((step) => step.stages)
   const blocking = missing.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key)))
   const companies = Object.values(config.view?.employers ?? {}).some((list) => list.length > 0)
   const nowhere = settings !== null && choice.steps.includes('find') && settings.search.sites.length === 0 && !companies
-  const current = STEPS.find((step) => step.id === pane) ?? EVERY_RUN.find((entry) => entry.id === pane) ?? STEPS[0]
+  const daily = schedule.data
+  const repliesDaily = daily?.installed && (daily.stages.length > 0 ? daily.stages : daily.default_stages).includes('track')
+  const current = STEPS.find((step) => step.id === pane) ?? DAILY
 
   /** The first thing a step still needs. */
   const toAdd = (id: RunPane) => missing.map((item) => TO_ADD[item.key]).find((add) => add?.pane === id)
@@ -123,7 +125,7 @@ export function RunDialog({
   /** What stands beside a name on the left: only what matters without opening it. */
   function note(id: RunPane): string {
     if (id === 'daily') return schedule.data?.installed ? (schedule.data.at ?? 'On') : 'Off'
-    if (id === 'models' && settings) return settings.providers.default === 'codex' ? 'Codex' : 'Claude'
+    if (id === 'track') return repliesDaily ? 'Daily' : 'Off'
     if (id === 'apply' && settings) return howItSends(settings.submit.auto_submit, choice.dryRun)
     return ''
   }
@@ -138,6 +140,21 @@ export function RunDialog({
         if (!(await confirmed({ title: 'Run and send applications?', text: sends, action: 'Run and send' }))) return
       }
       await startRun(ticked.flatMap((step) => step.stages), { dryRun: choice.dryRun })
+      onOpenChange(false)
+      onStarted()
+    } catch (e) {
+      onError(errorText(e))
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  /** Checks for replies now, outside a run of the ticked steps. */
+  async function check() {
+    setStarting(true)
+    try {
+      if (!(await config.saved())) return
+      await startRun(['track'])
       onOpenChange(false)
       onStarted()
     } catch (e) {
@@ -168,11 +185,10 @@ export function RunDialog({
     })
   }
 
-  const onModels = () => show('models')
   const toSetup = (id: SetupId) => leavePane(() => onSetup(id))
 
   const entry = (id: RunPane, title: string, tick?: React.ReactNode) => {
-    const { count, text } = id === 'daily' || id === 'models' ? NOTHING : waiting(id, overview)
+    const { count, text } = id === 'daily' ? NOTHING : waiting(id, overview)
     const quiet = pane === id ? 'text-muted-foreground md:text-foreground/70' : 'text-muted-foreground' // darker on the grey of the open row
     const need = needed(id)
     return (
@@ -224,13 +240,18 @@ export function RunDialog({
             <Help of="running" text={ABOUT} />
           </div>
           <DialogDescription className="sr-only">{ABOUT}</DialogDescription>
-          {overview?.limit_hit && <p className="text-sm text-destructive">The subscription limit was reached today: steps that use a model stop early.</p>}
+          {settings &&
+            stoppedFor(choice.steps, settings, overview?.stopped ?? []).map(({ program, until }) => (
+              <p key={program} className="text-sm text-destructive">
+                {programName(program)} limit reached, back at {resetText(until)}
+              </p>
+            ))}
         </div>
 
         <div className="grid min-h-0 flex-1 md:grid-cols-[13rem_minmax(0,1fr)]">
           <nav aria-label="Steps" className={cn('min-h-0 overflow-y-auto p-2 md:border-r', inPane && 'max-md:hidden')}>
             <ol>
-              {STEPS.map((step) =>
+              {RUN_STEPS.map((step) =>
                 entry(
                   step.id,
                   step.title,
@@ -238,12 +259,15 @@ export function RunDialog({
                     className="ml-2.5"
                     aria-label={`Run ${step.title}`}
                     checked={choice.steps.includes(step.id)}
-                    onCheckedChange={() => onChoice({ steps: STEPS.map((s) => s.id).filter((id) => (id === step.id) !== choice.steps.includes(id)) })}
+                    onCheckedChange={() => onChoice({ steps: RUN_STEPS.map((s) => s.id).filter((id) => (id === step.id) !== choice.steps.includes(id)) })}
                   />,
                 ),
               )}
             </ol>
-            <ul className="mt-2 border-t pt-2">{EVERY_RUN.map(({ id, title }) => entry(id, title))}</ul>
+            <ul className="mt-2 border-t pt-2">
+              {entry(DAILY.id, DAILY.title)}
+              {entry(REPLIES.id, REPLIES.title)}
+            </ul>
           </nav>
 
           <section key={pane} aria-label={current.title} className={cn('min-h-0 overflow-y-auto px-5 py-4', !inPane && 'max-md:hidden')}>
@@ -284,11 +308,11 @@ export function RunDialog({
             ) : (
               <>
                 {pane === 'find' && <FindPane {...{ config, settings }} />}
-                {pane === 'score' && <ScorePane {...{ config, settings, overview, onModels }} />}
-                {pane === 'draft' && <DraftPane {...{ config, settings, overview, onModels }} />}
-                {pane === 'apply' && <ApplyPane {...{ config, settings, overview, onModels, choice, onChoice, setup }} onSetup={toSetup} />}
-                {pane === 'track' && <TrackPane {...{ config, settings, setup }} onSetup={toSetup} />}
-                {pane === 'models' && <ModelsPane {...{ config, settings, overview }} />}
+                {pane === 'score' && <ScorePane {...{ config, settings }} />}
+                {pane === 'draft' && <DraftPane {...{ config, settings }} />}
+                {pane === 'apply' && <ApplyPane {...{ config, settings, choice, onChoice, setup }} onSetup={toSetup} />}
+                {pane === 'track' && <TrackPane {...{ config, settings, setup }} onSetup={toSetup} onCheck={busy || starting || configErrors.length > 0 ? undefined : () => leavePane(() => void check())} />}
+                <StepModels step={pane} {...{ config, settings }} />
               </>
             )}
           </section>

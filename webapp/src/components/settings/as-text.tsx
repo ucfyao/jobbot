@@ -52,6 +52,7 @@ interface FileSectionProps {
   title: string
   help?: string
   file: FormFile
+  at?: string // the key to open the text at
   broken: boolean // the file does not load: only its text can be shown
   inside?: (name: string) => boolean // the unsaved edits its form holds, by name
   onSaved: () => void
@@ -60,7 +61,7 @@ interface FileSectionProps {
 }
 
 /** The block of a file: its form, which turns into the text of the file in place. */
-export function FileSection({ title, help, broken, inside = () => false, onSaved, action, children, ...section }: FileSectionProps) {
+export function FileSection({ title, help, at = '', broken, inside = () => false, onSaved, action, children, ...section }: FileSectionProps) {
   const [open, setOpen] = useState(false)
   const text = broken || open
   return (
@@ -77,7 +78,7 @@ export function FileSection({ title, help, broken, inside = () => false, onSaved
         )
       }
     >
-      {text ? <FileText file={section.file} at="" onSaved={onSaved} onClose={broken ? undefined : () => setOpen(false)} /> : children}
+      {text ? <FileText file={section.file} at={at} onSaved={onSaved} onClose={broken ? undefined : () => setOpen(false)} /> : children}
     </Section>
   )
 }

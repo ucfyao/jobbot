@@ -31,8 +31,8 @@ def test_a_step_keeps_its_daily_cap_unless_the_file_sets_one() -> None:
     template = Settings.model_validate(yaml.safe_load(_template("settings.yaml")))
     assert template.daily_calls == Settings().daily_calls
     settings = Settings.model_validate({"stages": {"score": {"model": "opus"}, "draft": {"calls_a_day": 0}}})
-    assert settings.stages["score"].model == "opus" and settings.daily_calls["score"] == 80
-    assert settings.daily_calls["draft"] == 0 and settings.daily_calls["mail"] == 50  # 0 turns a step off
+    assert settings.stages["score"].model == "opus" and settings.daily_calls["score"] == 200
+    assert settings.daily_calls["draft"] == 0 and settings.daily_calls["mail"] == 100  # 0 turns a step off
     assert "import" not in settings.daily_calls  # reading a CV has no cap
 
 

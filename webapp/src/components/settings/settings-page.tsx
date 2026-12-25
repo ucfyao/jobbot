@@ -1,4 +1,4 @@
-import { PlugIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
+import { GaugeIcon, PlugIcon, TriangleAlertIcon, UserIcon } from 'lucide-react'
 import type { MissingItem } from '@/api/types'
 import { PageLink } from '@/components/page-link'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -11,9 +11,11 @@ import { hashOf, type SettingsTab, type View } from '@/lib/view'
 import { AboutYou } from './about-you'
 import { TOUCH } from './form-kit'
 import { IntegrationsSettings } from './integrations-settings'
+import { ModelsSettings } from './models-settings'
 
 const TABS: { id: SettingsTab; title: string; icon: React.ReactNode }[] = [
   { id: 'profile', title: 'About you', icon: <UserIcon /> },
+  { id: 'models', title: 'Models and limits', icon: <GaugeIcon /> },
   { id: 'integrations', title: 'Integrations', icon: <PlugIcon /> },
 ]
 
@@ -76,6 +78,8 @@ export function SettingsPage({ busy, view, onGo, missing, at, runOpen, onSaved, 
         )}
         {tab === 'integrations' ? (
           <IntegrationsSettings busy={busy} />
+        ) : config.view && tab === 'models' ? (
+          <ModelsSettings config={config} busy={busy} />
         ) : config.view ? (
           <AboutYou config={config} view={config.view} missing={missing} at={at} guide={guide} />
         ) : (

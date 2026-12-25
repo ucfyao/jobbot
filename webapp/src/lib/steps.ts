@@ -8,7 +8,7 @@ export interface Step {
   stages: string[] // the pipeline stages asked for; the server adds what they need (pipeline/runner.py complete)
 }
 
-/** What a run can do, in the order it does it. */
+/** What jobbot does, in order. */
 export const STEPS: Step[] = [
   { id: 'find', title: 'Find jobs', stages: ['discover', 'enrich'] },
   { id: 'score', title: 'Score', stages: ['score'] },
@@ -17,17 +17,20 @@ export const STEPS: Step[] = [
   { id: 'track', title: 'Check replies', stages: ['track'] },
 ]
 
+/** The steps to tick in the Run dialog. Replies are checked by the daily run, or with a button of their own. */
+export const RUN_STEPS = STEPS.filter((step) => step.id !== 'track')
+
 /** What the Run dialog remembers in this browser. The daily run has steps of its own. */
 export interface RunChoice {
   steps: StepId[]
   dryRun: boolean
 }
-export const DEFAULT_CHOICE: RunChoice = { steps: ['find', 'score', 'draft', 'track'], dryRun: false }
+export const DEFAULT_CHOICE: RunChoice = { steps: ['find', 'score', 'draft'], dryRun: false }
 
 /** The stored choice, without steps there no longer are. */
 export function choiceOf(stored: Partial<RunChoice>): RunChoice {
   const choice = { ...DEFAULT_CHOICE, ...stored }
-  return { ...choice, steps: STEPS.map((step) => step.id).filter((id) => choice.steps.includes(id)) }
+  return { ...choice, steps: RUN_STEPS.map((step) => step.id).filter((id) => choice.steps.includes(id)) }
 }
 
 const WAITS: Partial<Record<StepId, [stages: string[], text: string]>> = {
@@ -53,21 +56,15 @@ export const CHOSEN_STEPS: { title: string; stages: string[] }[] = [
 
 export const waitsFor = (job: JobSummary, stages: string[]) => job.waiting_for.some((stage) => stages.includes(stage))
 
-/** The model steps, as Models lists them. */
-export const MODEL_STAGES: { id: string; title: string }[] = [
-  { id: 'discover', title: 'Read career pages' },
-  { id: 'enrich', title: 'Read postings' },
-  { id: 'score', title: 'Score jobs' },
-  { id: 'draft', title: 'Write CVs' },
-  { id: 'judge', title: 'Check CVs' },
-  { id: 'cover', title: 'Write cover letters' },
-  { id: 'apply', title: 'Fill in forms' },
-  { id: 'answer', title: 'Answer questions on forms' },
-  { id: 'mail', title: 'Read replies' },
+/** What calls a model in each step, as Models and limits lists it; the step's main one is the one its header shows. */
+export const MODEL_STAGES: { id: string; step: StepId; title: string; main?: boolean }[] = [
+  { id: 'discover', step: 'find', title: 'Read career pages' },
+  { id: 'enrich', step: 'find', title: 'Read postings', main: true },
+  { id: 'score', step: 'score', title: 'Score jobs', main: true },
+  { id: 'draft', step: 'draft', title: 'Write CVs', main: true },
+  { id: 'judge', step: 'draft', title: 'Check CVs' },
+  { id: 'cover', step: 'draft', title: 'Write cover letters' },
+  { id: 'apply', step: 'apply', title: 'Fill in forms', main: true },
+  { id: 'answer', step: 'apply', title: 'Answer questions' },
+  { id: 'mail', step: 'track', title: 'Read replies', main: true },
 ]
-
-/** The model a program is really given: one of the other program is left out (llm/client.py model_for). */
-export function modelFor(provider: 'claude' | 'codex', model: string | null): string {
-  const others = provider === 'codex' ? /claude|^(sonnet|opus|haiku|fable)\b/i : /^(gpt|codex|o\d)/i
-  return model === null || others.test(model) ? '' : model
-}

@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { ConfigView, FormFile, MissingItem } from '@/api/types'
 import type { Config } from '@/hooks/useConfig'
 import { BLOCK_OF } from '@/lib/config-files'
+import { routing } from '@/lib/models'
 import { joinPhone } from '@/lib/phone'
 import { show, showIn } from '@/lib/show'
 import { useUnsaved } from '@/lib/unsaved'
 import { FileSection } from './as-text'
 import { YourCv } from './cv-list'
-import { AddAnswer, ANSWER_TO, FixedAnswers, PASSWORD } from './fixed-answers'
+import { AddAnswer, ANSWER_TO, FixedAnswers } from './fixed-answers'
 import { DETAILS, firstEmpty, FROM_CV, type Contact, YourDetails } from './your-details'
 
 // Where each fact a run needs (facts/readiness.py) is filled in on this page.
@@ -54,13 +55,13 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
       {settings === null && <FileSection title="Search and run settings" {...block('settings.yaml')} />}
       {employers === null && <FileSection title="Companies you follow" {...block('employers.yaml')} />}
 
-      <YourCv files={cvs} queries={settings?.search.queries ?? []} who={who} onSaved={config.reload} onContact={setRead} />
+      <YourCv files={cvs} queries={settings?.search.queries ?? []} noPdf={settings !== null && routing(settings, {}, 'import').program === 'codex'} who={who} onSaved={config.reload} onContact={setRead} />
 
       <FileSection title="Your details" inside={(name) => name === DETAILS || name === FROM_CV} {...block('profile.yaml')}>
         {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} />}
       </FileSection>
 
-      <FileSection title="Answers for forms" help="What jobbot answers when a form asks. The first answer that fits the question is used, top to bottom; a question with no answer here is asked of you." inside={(name) => name === 'an answer' || name.startsWith(ANSWER_TO) || name === PASSWORD} action={<AddAnswer onClick={() => setAnswer('new')} />} {...block('answers.yaml')}>
+      <FileSection title="Answers for forms" help="What jobbot answers when a form asks. The first answer that fits the question is used, top to bottom; a question with no answer here is asked of you." inside={(name) => name === 'an answer' || name.startsWith(ANSWER_TO)} action={<AddAnswer onClick={() => setAnswer('new')} />} {...block('answers.yaml')}>
         {answers && <FixedAnswers config={config} answers={answers} open={answer} onOpen={setAnswer} />}
       </FileSection>
     </div>
