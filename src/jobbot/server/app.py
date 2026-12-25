@@ -241,7 +241,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise HTTPException(422, "the CV is empty")
         with db() as conn:
             try:
-                await edit_cv(conn, application_id, body.text)
+                await edit_cv(conn, application_id, body.text, paper=settings.paper)
             except KeyError as error:
                 raise HTTPException(404, f"no application {application_id}") from error
             except NotEditable as error:
@@ -259,7 +259,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise HTTPException(422, "the cover letter is empty")
         with db() as conn:
             try:
-                await edit_cover(conn, application_id, body.text)
+                await edit_cover(conn, application_id, body.text, paper=settings.paper)
             except KeyError as error:
                 raise HTTPException(404, f"no application {application_id}") from error
             except NotEditable as error:
@@ -304,6 +304,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
                     application_id,
                     body.master,
                     body.requests,
+                    paper=settings.paper,
                 )
             finally:
                 conn.close()

@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field, NonNegativeInt, ValidationError, model_va
 from jobbot import paths
 
 ProviderName = Literal["claude", "codex"]
+Paper = Literal["auto", "A4", "Letter"]
+LETTER_COUNTRIES = {"united states", "united states of america", "usa", "us", "canada"}
 
 
 class Where(BaseModel):
@@ -122,6 +124,7 @@ class DraftSettings(BaseModel):
     validation_mode: Literal["strict", "normal", "lenient"] = "normal"
     max_retries: int = Field(default=3, ge=0, le=5)
     cover_on_ready: bool = True  # marking a CV ready writes its cover letter at once
+    paper: Paper = "auto"  # auto: Letter in the United States and Canada, A4 elsewhere
 
 
 class StageModel(BaseModel):
@@ -206,6 +209,13 @@ class Settings(BaseModel):
     @property
     def data(self) -> paths.DataPaths:
         return paths.DataPaths(self.data_dir.expanduser())
+
+    @property
+    def paper(self) -> Literal["A4", "Letter"]:
+        """The paper CVs and letters are printed on."""
+        if self.draft.paper != "auto":
+            return self.draft.paper
+        return "Letter" if self.search.where.country.strip().lower() in LETTER_COUNTRIES else "A4"
 
 
 class ConfigError(RuntimeError):

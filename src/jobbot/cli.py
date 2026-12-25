@@ -268,6 +268,7 @@ def draft(
             settings.draft,
             settings.data.output,
             limit=limit or settings.gate.max_drafts_per_run,
+            paper=settings.paper,
         )
     )
     conn.close()
@@ -284,7 +285,9 @@ def _write_covers(settings: Settings, conn: sqlite3.Connection) -> None:
         typer.secho("no cover letters written yet:", fg=typer.colors.YELLOW)
         _print_blockers(found)
         return
-    report = asyncio.run(run_cover(conn, LLM(settings, conn), _material(), settings.draft))
+    report = asyncio.run(
+        run_cover(conn, LLM(settings, conn), _material(), settings.draft, paper=settings.paper)
+    )
     typer.echo(f"cover letters {report.written}  with risk flags {report.flagged}")
     _problems(report.errors, report.stopped)
 
