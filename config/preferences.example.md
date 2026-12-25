@@ -1,13 +1,15 @@
 # Job preferences (read by scoring)
 
-Free text. The more specific, the better the score.
+<!-- An example for a fictional person: write your own (Settings → CVs & preferences → preferences.md).
+     Plain words; the more specific, the better the scores. -->
 
 ## Wanted
-- Full-stack (TypeScript, React, Next.js) or backend (Python, APIs, cloud)
+- Data analyst or BI analyst roles, mid level
+- Retail, e-commerce or logistics data; SQL and Power BI every day
 
 ## Location / work mode
-- Sydney; hybrid or remote within Australia
+- Manchester or Leeds, hybrid; or remote within the UK
 
 ## Hard constraints (a job that breaks one scores low)
-- Does not need sponsorship; cannot take roles requiring citizenship or security clearance
-- No pure sales, customer success or project management roles
+- No roles that are mainly data entry or reporting admin
+- No more than two office days a week

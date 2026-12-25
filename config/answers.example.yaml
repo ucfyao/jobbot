@@ -1,6 +1,11 @@
-# Fixed answers to common application questions. Matched before any rule or model.
-# Questions are matched by keywords; `sensitive: true` answers are never inferred, only taken from here.
-# A rule's answer must match one of a question's options when it has options (e.g. "Yes" / "No").
+# An example of fixed answers to application form questions (Settings → Profile → Fixed answers).
+# jobbot init gives you the same questions with empty answers. Every answer must be your own and true.
+# Work rights and sponsorship are not here on purpose: they come from profile.yaml.
+#
+# How it works: rules are checked from the top; the first rule with one of its keywords in the question
+# answers it, before anything else. An empty answer is off: the form asks you. `sensitive: true`
+# answers are never guessed, only taken from here. When a question has options, the answer must match
+# one of them (e.g. "Yes" / "No").
 
 # Password for candidate accounts the form agent creates on ATS sites that need one (Workday, iCIMS).
 # Leave it out and such forms are handed to you.
@@ -8,17 +13,17 @@
 
 answers:
   - match: ["salary expectation", "expected salary", "desired salary"]
-    answer: "140000"
-  - match: ["notice period", "when can you start", "availability"]
-    answer: "2 weeks"
-  - match: ["right to work", "work rights", "authorized to work", "visa"]
-    answer: "Yes"
+    answer: "45000"                 # yours: a number in the currency of the jobs you apply for
     sensitive: true
-  - match: ["require sponsorship", "need sponsorship"]
-    answer: "No"
-    sensitive: true
+  - match: ["notice period", "when can you start", "earliest start"]
+    answer: "1 month"
   - match: ["years of experience"]
-    answer: "6"
+    answer: "4"
+  - match: ["how did you hear", "where did you hear"]
+    answer: "LinkedIn"
   - match: ["gender", "ethnicity", "disability", "veteran", "indigenous"]
     answer: "Prefer not to say"
     sensitive: true
+  # A question of your own: add one for anything forms keep asking you.
+  - match: ["driving licence", "driver's license"]
+    answer: "Yes"

@@ -1,27 +1,31 @@
-# Copy to settings.yaml (jobbot init does it) and edit. Every key is optional; defaults are shown.
+# An example of settings.yaml. jobbot init writes your own, with these defaults and empty searches.
+# Every key is optional; defaults are shown. Values that depend on you are marked "yours".
 
 # data_dir: ~/jobbot-data          # default: <repo>/data
 
 search:
-  # Sites with a search use the keywords; job boards and career pages have none, so their titles must
-  # hold the keywords as whole words: add a query per title you want, e.g. "Backend Developer".
+  # Where you look for work (yours). Every search is made there unless it names its own place.
+  where:
+    country: "United Kingdom"   # required: the country's English name
+    region: "England"           # optional: state / province / county
+    city: "Manchester"          # optional: empty searches the whole region or country
+  # What to search for (yours): one entry per job title. Sites with a search use the keywords; job boards
+  # and career pages have none, so their titles must hold the keywords as whole words.
   queries:
-    - keywords: "Software Engineer"
-      location: "Sydney, New South Wales, Australia"
-    - keywords: "Full Stack Engineer"
-      location: "Sydney, New South Wales, Australia"
-    - keywords: "AI Engineer"
-      location: "Sydney, New South Wales, Australia"
-      # enabled: false   # keep a search without running it
+    - keywords: "Data Analyst"
+    - keywords: "Business Intelligence Analyst"
+    - keywords: "Insights Analyst"
+      where: {city: "Leeds"}    # this search only
+      # enabled: false          # keep a search without running it
   max_age_days: 7
   max_per_query: 50
-  # Filters applied to every posting found (case-insensitive substrings).
-  exclude_titles: ["intern", "graduate", "principal", "head of"]
+  # Filters applied to every posting found (case-insensitive substrings). Yours: leave empty to keep all.
+  exclude_titles: []                # e.g. "intern", "director"
   exclude_companies: []
-  exclude_description_terms: []     # e.g. "security clearance", "australian citizen"
+  exclude_description_terms: []     # e.g. a clearance or citizenship your situation rules out
   location:
     # Passes when the location is empty or remote, or contains an accept pattern and no reject pattern.
-    # Empty accept_patterns: the places the queries name, each part ("Sydney", "New South Wales", ...).
+    # Empty accept_patterns: every part of the places searched ("Manchester", "England", "Leeds", ...).
     accept_patterns: []
     reject_patterns: []
 
@@ -29,7 +33,7 @@ platforms:
   linkedin: true        # LinkedIn guest API
   ats_boards: true      # Greenhouse / Lever / Ashby boards in employers.yaml, matched by title
   seek: false          # blocked (Cloudflare: 403 without a proxy)
-  jobspy: true          # Indeed Australia
+  jobspy: true          # Indeed, in the country of each search (not every country has an Indeed site)
   workday: true         # Workday tenants in employers.yaml
   smartextract: false   # arbitrary career pages in employers.yaml
 
@@ -38,12 +42,13 @@ gate:
   max_drafts_per_run: 15
   approve_min_score: 85   # the `approve` stage marks CVs ready from this score, if they have no risk flags
   drop_high_ghost_risk: true
-  # baseline_master: fullstack   # the master CV that stands for you when scoring (default: the first)
+  # baseline_master: main   # the master CV that stands for you when scoring (default: the first)
 
 draft:
   validation_mode: normal   # strict | normal | lenient (lenient skips the judge)
   max_retries: 3
   cover_on_ready: true      # marking a CV ready writes its cover letter at once
+  paper: auto               # auto (Letter in the United States and Canada, A4 elsewhere) | A4 | Letter
 
 providers:
   default: claude       # claude | codex (both use your subscription)

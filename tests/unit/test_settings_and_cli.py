@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from typer.testing import CliRunner
 
 from jobbot.cli import app
 from jobbot.domain.models import CandidateProfile
+from jobbot.facts.profile import load_material, master_warnings
 from jobbot.settings import ConfigError, Settings, load_settings
 
 runner = CliRunner()
@@ -33,8 +35,24 @@ def test_example_profile_parses() -> None:
     profile = CandidateProfile.model_validate(
         yaml.safe_load((REPO_CONFIG / "profile.example.yaml").read_text())
     )
-    assert profile.resume_facts.preserved_companies == ["Acme Pty Ltd"]
-    assert "Python" in profile.skills_boundary["languages"]
+    assert profile.personal.full_name == "Sam Taylor"
+    assert profile.personal.phone_international == "+447700900123"
+    assert profile.resume_facts.preserved_companies == ["Northwind Retail Ltd"]
+
+
+def test_the_examples_hold_no_real_persons_details() -> None:
+    texts = [p.read_text() for p in REPO_CONFIG.glob("*.example.*")]
+    texts += [p.read_text() for p in (REPO_CONFIG / "masters.example").glob("*.md")]
+    words = ("Sydney", "NSW", "Australia", "+61", "Supabase", "140000", "permanent resident", "Alex Example")
+    found = [word for word in words if any(word in t for t in texts)]
+    assert found == []
+
+
+def test_the_example_master_agrees_with_the_example_profile(tmp_path: Path) -> None:
+    (tmp_path / "masters").mkdir()
+    shutil.copy(REPO_CONFIG / "profile.example.yaml", tmp_path / "profile.yaml")
+    shutil.copy(REPO_CONFIG / "masters.example" / "main.md", tmp_path / "masters" / "main.md")
+    assert master_warnings(load_material(tmp_path)) == []
 
 
 def test_missing_settings_explains_init(tmp_path: Path) -> None:
