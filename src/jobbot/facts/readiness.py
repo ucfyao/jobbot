@@ -17,13 +17,13 @@ from pydantic import ValidationError
 
 from jobbot import paths
 from jobbot.domain.models import CandidateProfile
-from jobbot.domain.stages import Stage
+from jobbot.domain.stages import Stage, title
 from jobbot.facts.profile import load_masters
 from jobbot.settings import ConfigError, Settings, load_settings, load_yaml
 
 ABOUT = "Settings → About you"
-SCORE = "Run → Score"
-FIND = "Run → Find jobs"
+SCORE = f"Run → {title(Stage.SCORE_JOBS)}"
+FIND = f"Run → {title(Stage.FIND_JOBS)}"
 
 
 @dataclass(frozen=True)
