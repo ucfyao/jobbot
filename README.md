@@ -169,21 +169,31 @@ run: here 173 postings to score.
 
 ### 1. Your facts
 
-jobbot tailors only from what you give it. Fill them in on Settings → Profile (with the fixed answers)
-and Settings → CVs & preferences, or edit the files in any editor, or ask Claude to draft them from a
-CV you give it (see [Claude Code skills](#claude-code-skills)):
+jobbot tailors only from what you give it. Open **Settings → About you** and upload your CV as a PDF:
+jobbot reads it into a master CV and fills in your contact details. Check both against your own CV, add
+your work rights and the work you want, and save. To update later, press **Replace** beside the CV or
+change the field.
+
+Reading a CV is one model call, and sends the CV to the model you use with jobbot. `codex` takes no PDF:
+paste the text instead. A Word file can be saved as a PDF first.
+
+One CV is enough when your roles differ only in emphasis, as each tailored CV picks what fits the job.
+Upload another when a kind of role rests on different jobs or projects.
+
+The page edits these files, which you can also edit yourself or with Claude (see
+[Claude Code skills](#claude-code-skills)):
 
 | File | What goes in it | |
 |---|---|---|
-| `config/profile.yaml` | Your name, contact details, work rights and sponsorship, notice period, the skills you have, and the names and numbers a CV must keep. An address is optional, for forms that ask | **required** |
+| `config/profile.yaml` | Your name, contact details, work rights and sponsorship, notice period. Optional: an address, skills your CVs leave out, and names and numbers every CV must keep | **required** |
 | `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `main.md`, or `analyst.md` and `engineer.md`). Put everything true in them; tailoring only selects and rewords | **required** |
 | `config/preferences.md` | The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
-| `config/answers.yaml` | Fixed answers for application forms (Settings → Profile → Fixed answers). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
+| `config/answers.yaml` | Fixed answers for application forms (Expected salary, and More → Other answers for forms). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
 | `config/cover_template.md` | A cover letter template. Without one the model picks the structure | optional |
 
 `jobbot init` writes each file with comments that explain every field, with short examples. A master CV
-is plain Markdown in any layout; it must hold your name as in the profile, and every company and school
-listed in the profile under what every CV keeps. A common shape:
+is plain Markdown in any layout; it must hold your name as in the profile, and whatever you list under
+What every CV keeps. A common shape:
 
 ```markdown
 # Your Name
