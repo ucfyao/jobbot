@@ -1,9 +1,9 @@
-import { ChevronRightIcon, FileUpIcon, Loader2Icon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { deleteMaster, getConfigFile, importCv, masterUrl, saveConfigFile } from '@/api/client'
 import type { CvImported, SearchQuery } from '@/api/types'
-import { CvView } from '@/components/cv-view'
+import { CvPage } from '@/components/cv-view'
 import { Button } from '@/components/ui/button'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
@@ -22,20 +22,18 @@ interface Props {
   queries: SearchQuery[] // to say which searches use each
   who: string // the contact details under the name on each
   onSaved: () => void
-  onContact: (contact: CvImported['contact'], replaced: boolean) => void // the contact details a CV gives
+  onContact: (contact: CvImported['contact']) => void // the contact details a CV gives
 }
 
-/** The person's CVs. Upload always adds one and Replace always replaces one; both are saved at once. */
+/** The person's CVs. Upload always adds one, saved at once. */
 export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
-  const [reading, setReading] = useState<string | null>(null) // the file being replaced, or 'new'
+  const [busy, setBusy] = useState(false) // a CV is being read
   const [error, setError] = useState('')
   const [pasting, setPasting] = useState(false)
   const [open, setOpen] = useState<string | null>(null) // the one that shows
   const [editing, setEditing] = useState(false) // the open one
   const [version, setVersion] = useState(0) // a new one lays the open CV out again
   const picker = useRef<HTMLInputElement>(null)
-  const replacing = useRef<string | null>(null) // what the file being picked is for
-  const busy = reading !== null
 
   const names = files.map(titleOf)
   const usual = names.includes('main') ? 'main' : names[0] // the same rule as the server's (pipeline/score.py baseline)
@@ -46,49 +44,44 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
     return searches.join(' · ') || 'Not used'
   }
 
+  /** The PDF of a CV; a new address after every change, or the old one would show. */
+  const pdf = (file: string) => `${masterUrl(file)}&v=${version}-${stamp(who)}`
+
   /** The text of a CV changed. */
   function changed() {
     setVersion((v) => v + 1)
     onSaved()
   }
 
-  function pick(file: string | null) {
-    replacing.current = file
-    picker.current?.click()
-  }
-
-  async function picked(input: HTMLInputElement) {
+  function picked(input: HTMLInputElement) {
     const file = input.files?.[0]
     input.value = '' // so that the same file can be picked again
     if (!file) return
     const wrong = notPdf(file)
     if (wrong) return setError(wrong)
-    const old = replacing.current
-    if (old && !(await confirmed({ title: `Replace ${titleOf(old)}?`, text: `Its text, with every edit you made, gives way to what ${file.name} says.`, action: 'Replace CV' }))) return
-    void read(file, old)
+    void read(file)
   }
 
-  async function read(cv: File | string, replace: string | null) {
-    setReading(replace ?? 'new')
+  async function read(cv: File | string) {
+    setBusy(true)
     setError('')
     try {
       const found = await importCv(cv)
-      const file = replace ?? `masters/${found.name}.md`
-      const before = replace ? (await getConfigFile(replace)).text : null
+      const file = `masters/${found.name}.md`
       const saved = await saveConfigFile(file, found.markdown)
       setPasting(false)
-      const undo = before !== null ? () => saveConfigFile(file, before) : files.length > 0 ? () => deleteMaster(file) : null // the only CV cannot be deleted
-      toast.success(before !== null ? `Replaced ${titleOf(file)}` : `Added ${titleOf(file)}`, {
+      const undo = files.length > 0 ? () => deleteMaster(file) : null // the only CV cannot be deleted
+      toast.success(`Added ${titleOf(file)}`, {
         duration: 10000,
         action: undo ? { label: 'Undo', onClick: () => void change(undo) } : undefined,
       })
       for (const warning of saved.warnings) toast.warning(warning)
-      onContact(found.contact, replace !== null)
+      onContact(found.contact)
       changed()
     } catch (e) {
       setError(errorText(e))
     } finally {
-      setReading(null)
+      setBusy(false)
     }
   }
 
@@ -131,18 +124,22 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
                     <span className="min-w-0 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
                   </span>
                 </button>
-                {reading === file && <Loader2Icon className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />}
                 <div className="flex shrink-0 items-center">
-                  <IconAction label="Replace with a PDF" of={titleOf(file)} icon={<FileUpIcon />} disabled={busy || (editing && open === file)} onClick={() => pick(file)} />
+                  {open === file && !editing && (
+                    <>
+                      <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy} onClick={() => setEditing(true)} />
+                      <IconAction label="Full size" of={titleOf(file)} icon={<ExternalLinkIcon />} href={pdf(file)} />
+                    </>
+                  )}
                   {files.length > 1 && <IconAction label="Delete" of={titleOf(file)} icon={<Trash2Icon />} danger disabled={busy || (editing && open === file)} onClick={() => void remove(file)} />}
                 </div>
               </div>
               {open === file && (
-                <div className="space-y-2 py-2 sm:pl-4.5">
+                <div className="pt-1 pb-2 sm:pl-4.5">
                   {editing ? (
                     <MarkdownFile tall file={file} label={`your CV ${titleOf(file)}`} required placeholder="The text of your CV" editing={editing} onEditing={setEditing} onSaved={changed} />
                   ) : (
-                    <CvView title="Your CV" src={`${masterUrl(file)}&v=${version}-${stamp(who)}`} onEdit={() => setEditing(true)} editDisabled={busy} />
+                    <CvPage title={`Your CV ${titleOf(file)}`} src={pdf(file)} />
                   )}
                 </div>
               )}
@@ -154,8 +151,8 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
       <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => void picked(e.currentTarget)} />
       {files.length === 0 && <p className="max-w-prose text-sm">Start here: jobbot also fills in your name, email, phone, links and city below from it, for you to check.</p>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button variant={files.length > 0 ? 'outline' : 'default'} disabled={busy} onClick={() => pick(null)}>
-          {reading === 'new' ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}
+        <Button variant={files.length > 0 ? 'outline' : 'default'} disabled={busy} onClick={() => picker.current?.click()}>
+          {busy ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}
           {files.length > 0 ? 'Upload another' : 'Upload a CV (PDF)'}
         </Button>
         {!pasting && (
@@ -170,7 +167,7 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
           </span>
         )}
       </div>
-      {pasting && <PasteCv busy={busy} onRead={(text) => void read(text, null)} onCancel={() => setPasting(false)} />}
+      {pasting && <PasteCv busy={busy} onRead={(text) => void read(text)} onCancel={() => setPasting(false)} />}
       {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {error}

@@ -175,7 +175,8 @@ jobbot reads it into a master CV and fills in the contact details it found, for 
 name, email and phone are required; add your work rights too, as scoring and forms use them. With CVs there already, **Fill this in from your CV** reads only the details and adds no CV. Nothing here is saved before you press
 **Save**, and a save has an **Undo**; in **Run** a change is saved at once, longer texts
 apart. Longer texts are Markdown, edited as they will look. Open a CV to see it as a PDF, in the look of the
-tailored CVs jobs get, and to edit it; the buttons beside it replace it with a PDF or delete it.
+tailored CVs jobs get; the buttons beside its name edit it, open it full size or delete it. For a new
+version, upload it as another CV and delete the old one.
 The `?` beside a name says what it is for; the files say the same in their comments.
 
 Reading a CV is one model call, and sends the CV to the model you use with jobbot. `codex` takes no PDF:
