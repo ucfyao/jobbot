@@ -55,7 +55,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
       {settings === null && <FileSection title="Search and run settings" {...block('settings.yaml')} />}
       {employers === null && <FileSection title="Companies you follow" {...block('employers.yaml')} />}
 
-      <YourCv files={cvs} queries={settings?.search.queries ?? []} noPdf={settings !== null && routing(settings, {}, 'import').program === 'codex'} who={who} onSaved={config.reload} onContact={setRead} />
+      <YourCv files={cvs} queries={settings?.search.queries ?? []} noPdf={settings !== null && routing(settings, 'read_your_cv').program === 'codex'} who={who} onSaved={config.reload} onContact={setRead} />
 
       <FileSection title="Your details" inside={(name) => name === DETAILS || name === FROM_CV} {...block('profile.yaml')}>
         {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} />}

@@ -6,7 +6,6 @@ import json
 import sqlite3
 from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -26,19 +25,8 @@ from jobbot.domain.models import (
     RawJob,
     Status,
 )
+from jobbot.domain.stages import Stage
 from jobbot.domain.state import WORDS
-
-
-class Stage(StrEnum):
-    """Pipeline stages that pick their work from the database."""
-
-    ENRICH = "enrich"
-    SCORE = "score"
-    DRAFT = "draft"
-    APPROVE = "approve"
-    COVER = "cover"
-    APPLY = "apply"
-
 
 # ── Row mapping ──────────────────────────────────────────────────────────────
 
@@ -255,20 +243,21 @@ def count_by_status(conn: sqlite3.Connection) -> dict[Status, int]:
 
 
 _PENDING_SQL: dict[Stage, str] = {
-    Stage.ENRICH: "a.status = 'discovered' AND j.enriched_at IS NULL",
+    Stage.READ_POSTINGS: "a.status = 'discovered' AND j.enriched_at IS NULL",
     # A job without a description cannot be judged: it waits (e.g. for `jobbot add` with the text).
-    Stage.SCORE: "a.status = 'discovered' AND j.enriched_at IS NOT NULL AND j.closed_at IS NULL"
+    Stage.SCORE_JOBS: "a.status = 'discovered' AND j.enriched_at IS NOT NULL AND j.closed_at IS NULL"
     " AND length(j.description) > 0",
-    Stage.DRAFT: "a.status = 'scored'",
-    Stage.APPROVE: "a.status = 'drafted'",
-    Stage.COVER: "a.status = 'ready' AND a.cover_path IS NULL",
+    Stage.WRITE_CVS: "a.status = 'scored'",
+    Stage.APPROVE_CVS: "a.status = 'drafted'",
+    Stage.WRITE_COVER_LETTERS: "a.status = 'ready' AND a.cover_path IS NULL",
     # A form jobbot could not fill (a captcha, a question only the person can answer, no way to fill that
     # site) is not tried again by itself: it waits until the person asks for it (`pending(only=...)`).
-    Stage.APPLY: "a.status = 'ready' AND j.closed_at IS NULL AND COALESCE((SELECT r.result FROM apply_runs r"
-    " WHERE r.application_id = a.id ORDER BY r.id DESC LIMIT 1), '') != 'blocked'",
+    Stage.APPLY_TO_JOBS: "a.status = 'ready' AND j.closed_at IS NULL AND COALESCE("
+    "(SELECT r.result FROM apply_runs r WHERE r.application_id = a.id ORDER BY r.id DESC LIMIT 1), '')"
+    " != 'blocked'",
 }
 # What the person asks for by name: tried again even where jobbot could not fill the form last time.
-_ASKED_SQL: dict[Stage, str] = {Stage.APPLY: "a.status = 'ready' AND j.closed_at IS NULL"}
+_ASKED_SQL: dict[Stage, str] = {Stage.APPLY_TO_JOBS: "a.status = 'ready' AND j.closed_at IS NULL"}
 
 
 # Jobs the person added by hand come first: they asked for them. Enriching and scoring then take the newest
@@ -277,9 +266,9 @@ _MANUAL_FIRST = "EXISTS (SELECT 1 FROM job_sources s WHERE s.job_id = j.id AND s
 _LATEST_SCORE = "(SELECT e.score FROM evaluations e WHERE e.job_id = j.id ORDER BY e.id DESC LIMIT 1)"
 _NEWEST = f"{_MANUAL_FIRST}, a.created_at DESC, a.id DESC"
 _ORDER_SQL: dict[Stage, str] = {
-    Stage.ENRICH: _NEWEST,
-    Stage.SCORE: _NEWEST,
-    Stage.DRAFT: f"{_MANUAL_FIRST}, {_LATEST_SCORE} DESC, a.updated_at, a.id",
+    Stage.READ_POSTINGS: _NEWEST,
+    Stage.SCORE_JOBS: _NEWEST,
+    Stage.WRITE_CVS: f"{_MANUAL_FIRST}, {_LATEST_SCORE} DESC, a.updated_at, a.id",
 }
 
 
@@ -315,6 +304,11 @@ WAITING_COLUMNS = ", ".join(f"({condition}) AS waits_{stage}" for stage, conditi
 def waiting_for(row: sqlite3.Row) -> list[str]:
     """The stages a row read with WAITING_COLUMNS waits for."""
     return [stage.value for stage in _PENDING_SQL if row[f"waits_{stage}"]]
+
+
+def waiting(conn: sqlite3.Connection) -> dict[str, int]:
+    """How many applications wait for each stage that takes them from the database."""
+    return {stage.value: count_pending(conn, stage) for stage in _PENDING_SQL}
 
 
 def count_pending(conn: sqlite3.Connection, stage: Stage) -> int:

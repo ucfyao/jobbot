@@ -32,23 +32,23 @@ draft:
   cover_on_ready: true      # marking a CV ready writes its cover letter at once
 
 providers:
-  default: claude       # claude | codex (both use your subscription)
   # claude_bin: /opt/homebrew/bin/claude
   # codex_bin: /opt/homebrew/bin/codex
   timeout_s: 600
 
-# Each step: its model, and how many times a day it may call it (0 turns it off). `provider: codex` or
-# `provider: claude` runs one step with another CLI than the default.
-stages:
-  discover: {calls_a_day: 10}
-  enrich: {calls_a_day: 50}
-  score: {model: sonnet, calls_a_day: 80}
-  draft: {model: opus, calls_a_day: 20}
-  judge: {model: sonnet, calls_a_day: 30}
-  cover: {model: sonnet, calls_a_day: 20}
-  answer: {model: sonnet, calls_a_day: 60}
-  apply: {model: sonnet, calls_a_day: 15}
-  mail: {calls_a_day: 50}
+# Each call to a model: which one, and how many times a day (0 turns it off). `provider: codex` or
+# `provider: claude` makes one with another CLI than the default.
+models:
+  default: {provider: claude, model: sonnet}
+  read_career_pages: {calls_a_day: 10}
+  read_postings: {calls_a_day: 50}
+  score_jobs: {calls_a_day: 80}
+  write_cvs: {model: opus, calls_a_day: 20}
+  check_cvs: {calls_a_day: 30}
+  write_cover_letters: {calls_a_day: 20}
+  fill_in_forms: {calls_a_day: 15}
+  answer_questions: {calls_a_day: 60}
+  read_replies: {calls_a_day: 50}
 
 submit:
   auto_submit: false

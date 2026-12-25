@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+from jobbot.domain.stages import title
 from jobbot.pipeline.progress import Event
 
 log = logging.getLogger(__name__)
@@ -176,7 +177,7 @@ class RunLog:
         with self._lock:
             self.current = None
             if stopped:  # by the person: what was done until then
-                done = [f"{s.stage} {s.done}" for s in self._stages.values() if s.done]
+                done = [f"{title(s.stage)} {s.done}" for s in self._stages.values() if s.done]
                 summary = "Stopped by you" + (f" after {', '.join(done)}" if done else "")
             halted = stopped or self._stopped
             outcome = "error" if error or self._failed else "stopped" if halted else "ok"

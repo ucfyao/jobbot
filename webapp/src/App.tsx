@@ -50,7 +50,7 @@ export default function App() {
   const [open, setOpen] = useState<Job | null>(null)
   const [consoleOpen, setConsoleOpen] = useState(false)
   const [runOpen, setRunOpen] = useState(false)
-  const [runPane, setRunPane] = useState<RunPane>('find')
+  const [runPane, setRunPane] = useState<RunPane>('find_jobs')
   const [settingsAt, setSettingsAt] = useState<{ id: string } | null>(null) // the field or block of Settings to go to
   const [discards, setDiscards] = useState(0) // counted, as Settings starts again from the files after each
   const [storedChoice, setChoice] = useLocalStorageState<RunChoice>('jobbot-run', DEFAULT_CHOICE)
@@ -400,9 +400,9 @@ export default function App() {
   function goSetup(id: SetupId) {
     if (id === 'profile') openSettings(BLOCK_OF['profile.yaml'])
     else if (id === 'masters') openSettings(fieldOf('masters'))
-    else if (id === 'preferences') openRun('score')
+    else if (id === 'preferences') openRun('score_jobs')
     else if (id === 'answers') openSettings(BLOCK_OF['answers.yaml'])
-    else if (id === 'searches' || id === 'first_run') openRun('find')
+    else if (id === 'searches' || id === 'first_run') openRun('find_jobs')
     else if (id === 'schedule') openRun('daily')
     else go({ tab: 'settings', settings: 'integrations' })
   }
@@ -423,7 +423,7 @@ export default function App() {
 
   /** A CV for one that is not a match: its page shows it being made, then the CV. */
   async function rescue(id: number) {
-    setStarting({ id, stage: 'draft', before: runId })
+    setStarting({ id, stage: 'write_cvs', before: runId })
     try {
       const [moved] = await review([id], 'rescue')
       if (moved.error) throw new Error(moved.error)
@@ -554,7 +554,7 @@ export default function App() {
       await saveDescription(id, text)
       toast.success('Description saved', {
         description: 'It is scored on the next run.',
-        action: { label: 'Score now', onClick: () => run(() => startRun(['score'], { ids: [id] })) },
+        action: { label: 'Score now', onClick: () => run(() => startRun(['score_jobs'], { ids: [id] })) },
       })
     } catch (e) {
       toast.error(errorText(e))
@@ -587,7 +587,7 @@ export default function App() {
   }
 
   const settings = config.data?.settings
-  const letters = settings ? settings.draft.cover_on_ready && settings.stages.cover?.calls_a_day !== 0 : false // settings.py writes_letters
+  const letters = settings ? settings.draft.cover_on_ready && settings.models.write_cover_letters?.calls_a_day !== 0 : false // settings.py writes_letters
   const submit = settings?.submit
   const sendsItself = Boolean(submit?.auto_submit && (open?.score ?? 0) >= submit.auto_min_score && !open?.risk_flags.length)
 
@@ -713,9 +713,9 @@ export default function App() {
                       onApply: (dryRun) => {
                         if (!open) return
                         showPart('form')
-                        run(() => startRun(['apply'], { ids: [open.application_id], dryRun, letters: false }), { id: open.application_id, stage: 'apply' })
+                        run(() => startRun(['apply_to_jobs'], { ids: [open.application_id], dryRun, letters: false }), { id: open.application_id, stage: 'apply_to_jobs' })
                       },
-                      onWriteCover: () => open && run(() => startRun(['cover'], { ids: [open.application_id] }), { id: open.application_id, stage: 'cover' }),
+                      onWriteCover: () => open && run(() => startRun(['write_cover_letters'], { ids: [open.application_id] }), { id: open.application_id, stage: 'write_cover_letters' }),
                       onOutcome: (value) => open && outcome(open.application_id, value),
                       onMove: (lane, from) => open && move(open.application_id, lane, from),
                       onConfirmSent: () => open && confirmOpen(open.application_id),

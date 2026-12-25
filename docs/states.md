@@ -83,7 +83,7 @@ Not drawn: **Skip**, from `discovered`, `scored`, `drafted` and `ready` by you, 
 |---|---|---|
 | discovered → scored; scored → drafted or not a match | | ✓ |
 | not a match → scored (Apply anyway) | ✓ | |
-| drafted → ready | ✓ Apply | ✓ a new CV, with `draft.skip_review`; `jobbot run approve` |
+| drafted → ready | ✓ Apply | ✓ a new CV, with `draft.skip_review`; `jobbot run approve_cvs` |
 | ready → drafted (Back to Matched) | ✓ | |
 | ready → submitted | ✓ I applied | ✓ Send pressed; a sure receipt email |
 | submitted → ready | ✓ It was not sent | ✓ the page showed nothing went |

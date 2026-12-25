@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from jobbot import paths
 from jobbot.domain.models import CandidateProfile
+from jobbot.domain.stages import Stage
 from jobbot.facts.profile import load_masters
 from jobbot.settings import ConfigError, Settings, load_settings, load_yaml
 
@@ -129,16 +130,16 @@ NEEDS: dict[str, Need] = {
     ),
 }
 
-# What each stage needs from the person. Stages not listed (enrich, approve, track) need nothing.
+# What each stage needs from the person. Stages not listed need nothing.
 STAGE_NEEDS: dict[str, tuple[str, ...]] = {
-    "discover": ("searches", "country"),
-    "score": ("name", "masters", "preferences"),
-    "draft": ("name", "email", "masters"),
-    "cover": ("name", "masters"),
-    "apply": ("name", "email", "phone", "masters"),
+    Stage.FIND_JOBS: ("searches", "country"),
+    Stage.SCORE_JOBS: ("name", "masters", "preferences"),
+    Stage.WRITE_CVS: ("name", "email", "masters"),
+    Stage.WRITE_COVER_LETTERS: ("name", "masters"),
+    Stage.APPLY_TO_JOBS: ("name", "email", "phone", "masters"),
 }
 # The stages `jobbot config check` and the setup checklist look at: everything a person will run.
-CHECKED_STAGES = ("discover", "score", "draft", "cover", "apply")
+CHECKED_STAGES = tuple(STAGE_NEEDS)
 
 
 def load_facts(config_dir: Path | None = None) -> Facts:

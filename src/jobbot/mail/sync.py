@@ -173,7 +173,7 @@ async def sync(conn: sqlite3.Connection, gmail: Gmail, llm: LLM, cfg: MailSettin
         report.read += 1
         prompt = template.render(applications=listing or "(none)", email=_email_text(message))
         try:
-            route = await llm.complete("mail", prompt, Route, use_cache=False)
+            route = await llm.complete("read_replies", prompt, Route, use_cache=False)
         except QuotaExceeded as error:
             report.stopped = str(error)
             break

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from importlib import resources
 from pathlib import Path
+from typing import get_args
 
 import pytest
 import yaml
@@ -10,7 +11,7 @@ from typer.testing import CliRunner
 from jobbot.cli import TEMPLATES, app
 from jobbot.domain.models import CandidateProfile
 from jobbot.facts.profile import load_material
-from jobbot.settings import ConfigError, Settings, load_settings
+from jobbot.settings import CallName, ConfigError, Settings, load_settings
 
 runner = CliRunner()
 REPO_CONFIG = Path(__file__).resolve().parents[2] / "config"
@@ -23,24 +24,37 @@ def _template(name: str) -> str:
 def test_the_settings_template_parses_with_the_defaults() -> None:
     settings = Settings.model_validate(yaml.safe_load(_template("settings.yaml")))
     assert settings.gate.match_threshold == 70
-    assert settings.providers.default == "claude"
+    assert settings.models["default"].model_dump(exclude_none=True) == {
+        "provider": "claude",
+        "model": "sonnet",
+    }
     assert settings.submit.auto_submit is False
 
 
-def test_a_step_keeps_its_daily_cap_unless_the_file_sets_one() -> None:
+def test_a_call_the_file_leaves_out_is_as_shipped() -> None:
     template = Settings.model_validate(yaml.safe_load(_template("settings.yaml")))
-    assert template.daily_calls == Settings().daily_calls
-    settings = Settings.model_validate({"stages": {"score": {"model": "opus"}, "draft": {"calls_a_day": 0}}})
-    assert settings.stages["score"].model == "opus" and settings.daily_calls["score"] == 200
-    assert settings.daily_calls["draft"] == 0 and settings.daily_calls["mail"] == 100  # 0 turns a step off
-    assert "import" not in settings.daily_calls  # reading a CV has no cap
+    assert template.models == Settings().models
+    models = {"score_jobs": {"model": "opus"}, "write_cvs": {"calls_a_day": 0}, "default": {"model": "haiku"}}
+    settings = Settings.model_validate({"models": models})
+    assert settings.models["score_jobs"].model == "opus" and settings.daily_calls["score_jobs"] == 200
+    assert settings.daily_calls["write_cvs"] == 0 and settings.models["write_cvs"].model is None  # as default
+    assert settings.models["default"].provider == "claude" and settings.models["default"].model == "haiku"
+    assert settings.daily_calls["read_replies"] == 100
+    assert "read_your_cv" not in settings.daily_calls  # started by hand: no cap
+
+
+def test_every_call_is_in_the_file_jobbot_init_writes() -> None:
+    shipped = yaml.safe_load(_template("settings.yaml"))["models"]
+    assert set(shipped) == {"default", *get_args(CallName)} - {"read_your_cv"}
+    assert all("calls_a_day" in row for name, row in shipped.items() if name != "default")
 
 
 @pytest.mark.parametrize(
     "text",
     [
         "search:\n  county: Kent\n",
-        "stages:\n  scoring: {}\n",
+        "models:\n  scoring: {}\n",
+        "models:\n  default: {calls_a_day: 5}\n",
         "search:\n  queries: [{keywords: a, town: b}]\n",
     ],
 )
@@ -115,10 +129,10 @@ def test_status_on_empty_database(empty_config_dir: Path) -> None:
 def test_a_negative_daily_cap_is_refused_and_an_empty_name_loads() -> None:
     from pydantic import ValidationError
 
-    from jobbot.settings import StageSettings
+    from jobbot.settings import ModelSettings
 
     with pytest.raises(ValidationError, match="greater than or equal to 0"):
-        StageSettings(calls_a_day=-1)
+        ModelSettings(calls_a_day=-1)
     # An empty name loads: the file is filled in step by step, and readiness says what is still missing.
     assert CandidateProfile.model_validate({"first_name": "  "}).full_name == ""
     assert CandidateProfile().full_name == ""

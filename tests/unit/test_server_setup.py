@@ -62,7 +62,7 @@ def test_a_filled_config_ticks_the_required_items(client: TestClient) -> None:
 
 
 def test_runs_do_not_start_before_the_facts_are_in(fresh: TestClient) -> None:
-    refused = fresh.post("/api/runs", json={"stages": ["score"]})
+    refused = fresh.post("/api/runs", json={"stages": ["score_jobs"]})
     assert refused.status_code == 422
     detail = refused.json()["detail"]
     assert detail["message"].startswith("Fill these in first")
@@ -74,15 +74,15 @@ def test_runs_do_not_start_on_config_that_would_fail(client: TestClient, config_
     (config_dir / "profile.yaml").write_text("first_name: [not, a, text]\n")
     assert client.get("/api/setup").json()["errors"]
     assert items(client)["profile"]["done"] is False
-    refused = client.post("/api/runs", json={"stages": ["score"]})
+    refused = client.post("/api/runs", json={"stages": ["score_jobs"]})
     assert refused.status_code == 422
     assert refused.json()["detail"]["message"].startswith("Fix the config first")
-    assert client.post("/api/runs", json={"stages": ["apply"]}).status_code == 422
+    assert client.post("/api/runs", json={"stages": ["apply_to_jobs"]}).status_code == 422
     assert client.get("/api/task").json() is None
 
 
 def test_the_setup_says_what_each_step_needs(client: TestClient) -> None:
     needs = client.get("/api/setup").json()["stage_needs"]
-    assert needs["discover"] == ["searches", "country"]
-    assert "phone" in needs["apply"] and "phone" not in needs["score"]
-    assert "track" not in needs
+    assert needs["find_jobs"] == ["searches", "country"]
+    assert "phone" in needs["apply_to_jobs"] and "phone" not in needs["score_jobs"]
+    assert "check_replies" not in needs

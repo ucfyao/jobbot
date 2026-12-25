@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import type { Config } from '@/hooks/useConfig'
 import { errorText, sentence } from '@/lib/format'
-import type { RunChoice } from '@/lib/steps'
+import { type RunChoice, titleOf } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
 // What people change here often. Every other setting of a step is a click away, as text with its explanation.
@@ -29,8 +29,8 @@ const upTo = (n: number) => `Up to ${n}`
 const days = (n: number) => `${n} days`
 
 /** Beside a number per run that the calls a day do not allow. */
-function capHint(settings: SettingsValues, stage: string, perRun: number) {
-  const cap = settings.stages[stage]?.calls_a_day ?? null
+function capHint(settings: SettingsValues, call: string, perRun: number) {
+  const cap = settings.models[call]?.calls_a_day ?? null
   if (cap === null || perRun <= cap) return undefined
   return <span className="text-amber-700 dark:text-amber-400">{cap === 0 ? 'Its calls are off' : `Only ${cap} calls a day`}</span>
 }
@@ -118,7 +118,7 @@ export function DraftPane({ config, settings }: Props) {
   const { gate, draft, submit } = settings
   return (
     <div>
-      <NumberRow config={config} path="gate.max_drafts_per_run" value={gate.max_drafts_per_run} title="CVs per run" hint={capHint(settings, 'draft', gate.max_drafts_per_run)} options={[5, 10, 15, 20, 30]} min={0} max={200} text={upTo} />
+      <NumberRow config={config} path="gate.max_drafts_per_run" value={gate.max_drafts_per_run} title="CVs per run" hint={capHint(settings, 'write_cvs', gate.max_drafts_per_run)} options={[5, 10, 15, 20, 30]} min={0} max={200} text={upTo} />
       <SwitchRow config={config} path="draft.add_skills" value={draft.add_skills} title="Add skills I could pick up" explain />
       <SwitchRow config={config} path="draft.skip_review" value={draft.skip_review} title="Skip my review for high scores" explain />
       {draft.skip_review && <FromScore config={config} submit={submit} alsoFor={submit.auto_submit && 'Apply'} />}
@@ -161,8 +161,8 @@ export function ApplyPane({ config, settings, choice, onChoice, setup, onSetup }
         <Switch checked={choice.dryRun} onCheckedChange={(dryRun) => onChoice({ dryRun })} aria-label="Dry run" />
       </Row>
       <SwitchRow config={config} path="submit.auto_submit" value={submit.auto_submit} title="Send without asking" explain hint={submit.auto_submit && choice.dryRun && 'Not in a dry run'} />
-      {submit.auto_submit && <FromScore config={config} submit={submit} alsoFor={draft.skip_review && 'Tailor CV'} />}
-      <NumberRow config={config} path="submit.max_per_run" value={submit.max_per_run} title="Applications per run" hint={capHint(settings, 'apply', submit.max_per_run)} options={[1, 3, 5, 10, 20]} min={1} max={50} text={upTo} />
+      {submit.auto_submit && <FromScore config={config} submit={submit} alsoFor={draft.skip_review && titleOf('write_cvs')} />}
+      <NumberRow config={config} path="submit.max_per_run" value={submit.max_per_run} title="Applications per run" hint={capHint(settings, 'fill_in_forms', submit.max_per_run)} options={[1, 3, 5, 10, 20]} min={1} max={50} text={upTo} />
       <TagsRow config={config} path="submit.by_hand_sites" value={submit.by_hand_sites} title="Sites I apply on myself" explain placeholder="e.g. example-recruiter.com" />
       <Elsewhere title="LinkedIn" item={setup.find((i) => i.id === 'linkedin')} done="Signed in" todo="Sign in" onSetup={onSetup} />
       <SitePassword config={config} />

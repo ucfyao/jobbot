@@ -14,11 +14,12 @@ from dataclasses import dataclass
 
 from jobbot.db import repo
 from jobbot.domain.models import Actor, Status
+from jobbot.domain.stages import Stage
 from jobbot.domain.state import InvalidTransition
 from jobbot.pipeline import progress
 from jobbot.settings import SubmitSettings
 
-STAGE = "approve"
+STAGE = Stage.APPROVE_CVS
 
 
 @dataclass
@@ -47,7 +48,7 @@ def approve(
     conn: sqlite3.Connection, submit: SubmitSettings, *, only: Collection[int] | None = None
 ) -> ApproveReport:
     report = ApproveReport()
-    apps = repo.pending(conn, repo.Stage.APPROVE, None, only=only)
+    apps = repo.pending(conn, Stage.APPROVE_CVS, None, only=only)
     progress.expect(STAGE, len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)

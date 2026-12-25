@@ -22,7 +22,7 @@ from jobbot.llm import prompts
 from jobbot.llm.client import LLM
 from jobbot.settings import ConfigModel, load_yaml
 
-STAGE = "answer"
+CALL = "answer_questions"
 
 MANUAL_PATTERNS = (
     r"\bgender\b",
@@ -216,4 +216,4 @@ class Answerer:
             description=self.job.description[:1500],
         )
         system = prompts.load("answer_system").render(name=me.full_name)
-        return (await self.llm.complete_text(STAGE, prompt, system=system)).strip()[:600]
+        return (await self.llm.complete_text(CALL, prompt, system=system)).strip()[:600]

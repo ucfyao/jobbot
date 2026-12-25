@@ -72,26 +72,40 @@ def status(conn: sqlite3.Connection, app_id: int) -> Status:
 
 
 def test_stages_run_in_pipeline_order() -> None:
-    assert resolve(None) == ["discover", "enrich", "score", "draft", "track"]
-    assert resolve(["draft", "discover"]) == ["discover", "draft"]
+    assert resolve(None) == ["find_jobs", "read_postings", "score_jobs", "write_cvs", "check_replies"]
+    assert resolve(["write_cvs", "find_jobs"]) == ["find_jobs", "write_cvs"]
     # `all` never stands in for the person's review
-    assert resolve(["all"]) == ["discover", "enrich", "score", "draft", "cover", "track"]
-    assert resolve(["all", "approve"]) == list(STAGE_ORDER)
-    with pytest.raises(UnknownStage, match="apply"):
-        resolve(["apply"])
+    assert resolve(["all"]) == [
+        "find_jobs",
+        "read_postings",
+        "score_jobs",
+        "write_cvs",
+        "write_cover_letters",
+        "check_replies",
+    ]
+    assert resolve(["all", "approve_cvs"]) == list(STAGE_ORDER)
+    with pytest.raises(UnknownStage, match="apply_to_jobs"):
+        resolve(["apply_to_jobs"])
 
 
 def test_a_step_brings_what_it_needs_to_be_run_alone() -> None:
     on, off = Settings(), Settings(draft=DraftSettings(cover_on_ready=False))
-    assert complete(["score"], on) == ["enrich", "score"]
-    assert complete(["draft"], on) == ["draft", "cover"]
-    assert complete(["track", "apply"], on) == ["cover", "apply", "track"]
-    assert complete(["apply"], on, letters=False) == ["apply"]
-    assert complete(["draft", "apply"], off) == ["draft", "apply"]
-    no_calls = Settings.model_validate({"stages": {"cover": {"calls_a_day": 0}}})
-    assert complete(["draft", "apply"], no_calls) == ["draft", "apply"]  # a letter would never be written
-    assert complete(["cover"], off) == ["cover"]  # asked for by name
-    assert complete(["discover", "track"], on) == ["discover", "track"]
+    assert complete(["score_jobs"], on) == ["read_postings", "score_jobs"]
+    assert complete(["write_cvs"], on) == ["write_cvs", "write_cover_letters"]
+    assert complete(["check_replies", "apply_to_jobs"], on) == [
+        "write_cover_letters",
+        "apply_to_jobs",
+        "check_replies",
+    ]
+    assert complete(["apply_to_jobs"], on, letters=False) == ["apply_to_jobs"]
+    assert complete(["write_cvs", "apply_to_jobs"], off) == ["write_cvs", "apply_to_jobs"]
+    no_calls = Settings.model_validate({"models": {"write_cover_letters": {"calls_a_day": 0}}})
+    assert complete(["write_cvs", "apply_to_jobs"], no_calls) == [
+        "write_cvs",
+        "apply_to_jobs",
+    ]  # a letter would never be written
+    assert complete(["write_cover_letters"], off) == ["write_cover_letters"]  # asked for by name
+    assert complete(["find_jobs", "check_replies"], on) == ["find_jobs", "check_replies"]
 
 
 async def test_a_stage_at_its_cap_stops_alone_and_a_failure_does_not_stop_the_run() -> None:
@@ -100,22 +114,22 @@ async def test_a_stage_at_its_cap_stops_alone_and_a_failure_does_not_stop_the_ru
     def stage(name: str, **result: object):  # noqa: ANN202
         async def go() -> StageResult:
             ran.append(name)
-            if name == "enrich":
+            if name == "read_postings":
                 raise RuntimeError("browser crashed")
             return StageResult(name, "ok", **result)  # type: ignore[arg-type]
 
         return go
 
-    stages = {name: stage(name) for name in STAGE_ORDER}
-    stages["score"] = stage("score", stopped="daily cap of 10 calls for 'score' reached")
-    stages["cover"] = stage("cover", stopped="daily cap of 3 calls for 'cover' reached")
+    stages = {str(name): stage(name) for name in STAGE_ORDER}
+    stages["score_jobs"] = stage("score_jobs", stopped="daily cap of 10 calls reached")
+    stages["write_cover_letters"] = stage("write_cover_letters", stopped="daily cap of 3 calls reached")
     report = await run(list(STAGE_ORDER), stages)
     assert ran == list(STAGE_ORDER)  # draft still runs on its own cap
     assert report.stopped == (
-        "score: daily cap of 10 calls for 'score' reached; cover: daily cap of 3 calls for 'cover' reached"
+        "Score jobs: daily cap of 10 calls reached; Write cover letters: daily cap of 3 calls reached"
     )
     lines = report.lines()
-    assert lines[1] == "enrich: failed — 1 errors" and lines[3] == "draft: ok"
+    assert lines[1] == "Read postings: failed — 1 errors" and lines[3] == "Write CVs: ok"
 
 
 # ── track ────────────────────────────────────────────────────────────────────
@@ -180,11 +194,11 @@ def test_reporting_a_run_writes_the_brief(conn: sqlite3.Connection, tmp_path: Pa
 
 def test_brief_counts_model_calls_per_stage(conn: sqlite3.Connection, tmp_path: Path) -> None:
     day = NOW.astimezone().date().isoformat()
-    repo.quota_add(conn, day, "score", "claude")
-    repo.quota_add(conn, day, "score", "claude")
-    repo.quota_add(conn, day, "draft", "claude", limit_hit=True)
+    repo.quota_add(conn, day, "score_jobs", "claude")
+    repo.quota_add(conn, day, "score_jobs", "claude")
+    repo.quota_add(conn, day, "write_cvs", "claude", limit_hit=True)
     text, _ = brief(conn, Settings(), now=NOW)
-    assert "- draft: 1/50 (subscription limit hit)\n- score: 2/200" in text
+    assert "- Score jobs: 2/200\n- Write CVs: 1/50 (subscription limit hit)" in text
 
 
 def test_a_failing_channel_is_reported_not_raised(tmp_path: Path) -> None:
@@ -200,10 +214,10 @@ def test_a_failing_channel_is_reported_not_raised(tmp_path: Path) -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="launchd is macOS")
 def test_the_launchd_job_avoids_v1s_traps(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", "/Users/me/.local/bin:/opt/homebrew/bin:/usr/bin:/bin")
-    job = schedule.job_for(["discover", "score"], 8, 30, tmp_path / "data")
+    job = schedule.job_for(["find_jobs", "score_jobs"], 8, 30, tmp_path / "data")
     spec = plistlib.loads(schedule.plist(job))
     assert spec["ProgramArguments"][:3] == [str(Path(sys.executable).resolve()), "-m", "jobbot"]
-    assert spec["ProgramArguments"][3:] == ["run", "discover", "score"]
+    assert spec["ProgramArguments"][3:] == ["run", "find_jobs", "score_jobs"]
     assert ".venv" not in spec["ProgramArguments"][0]  # the real interpreter, not the project's link to it
     env = spec["EnvironmentVariables"]
     assert env["PATH"].startswith("/Users/me/.local/bin") and env["JOBBOT_DATA_DIR"] == str(
@@ -221,12 +235,12 @@ def test_on_windows_the_daily_run_is_a_task_to_register_once(
 ) -> None:
     monkeypatch.setattr(schedule.sys, "platform", "win32")
     data = tmp_path / "it's data"
-    job = schedule.job_for(["discover"], 7, 5, data)
+    job = schedule.job_for(["find_jobs"], 7, 5, data)
     how, command = schedule.by_hand(job)
     assert how == "Run this once in PowerShell"
     assert command.startswith("New-Item") and "Register-ScheduledTask -TaskName jobbot -Force" in command
     assert "New-ScheduledTaskTrigger -Daily -At 07:05" in command
-    assert "-m jobbot run discover" in command and 'set "JOBBOT_TRIGGER=schedule"' in command
+    assert "-m jobbot run find_jobs" in command and 'set "JOBBOT_TRIGGER=schedule"' in command
     assert job.logs == data.resolve() / "logs" and str(job.logs / "run.log") in command.replace("''", "'")
     assert "it''s data" in command  # a quote in a path is doubled inside PowerShell's quotes
     assert 'set "PATH=' not in command  # the task has the person's own PATH
@@ -259,9 +273,9 @@ def test_install_writes_the_agent_and_loads_it(tmp_path: Path, monkeypatch: pyte
 def test_run_track_and_stats_from_the_cli(config_dir: Path, tmp_path: Path) -> None:
     assert runner.invoke(app, ["init"]).exit_code == 0
     assert runner.invoke(app, ["run", "bogus"]).exit_code == 1
-    result = runner.invoke(app, ["run", "track"])
+    result = runner.invoke(app, ["run", "check_replies"])
     assert result.exit_code == 0, result.output
-    assert "track     done: 0 to follow up, 0 without a reply" in result.output
+    assert "Check replies       done: 0 to follow up, 0 without a reply" in result.output
     assert "nothing waiting" in result.output
     assert "# jobbot" in (tmp_path / "data" / "brief.md").read_text()
     conn = connect(tmp_path / "data" / "jobbot.db")
@@ -293,8 +307,8 @@ def test_the_cli_prints_why_a_stage_failed(
     async def boom() -> StageResult:
         raise RuntimeError("no network")
 
-    monkeypatch.setattr("jobbot.pipeline.runner.build_stages", lambda settings, conn: {"track": boom})
-    result = runner.invoke(app, ["run", "track"])
+    monkeypatch.setattr("jobbot.pipeline.runner.build_stages", lambda settings, conn: {"check_replies": boom})
+    result = runner.invoke(app, ["run", "check_replies"])
     assert "  ! RuntimeError: no network" in result.output
     conn = connect(tmp_path / "data" / "jobbot.db")
     assert conn.execute("SELECT outcome FROM runs").fetchone()[0] == "error"
@@ -332,23 +346,26 @@ def test_skills_are_copied_where_links_cannot_be_made(
 
 async def test_the_runner_marks_each_stage_even_a_failing_one() -> None:
     async def ok() -> StageResult:
-        return StageResult("discover", "3 new")
+        return StageResult("find_jobs", "3 new")
 
     async def boom() -> StageResult:
         raise RuntimeError("no network")
 
     async def capped() -> StageResult:
-        return StageResult("score", "1 scored", stopped="quota")
+        return StageResult("score_jobs", "1 scored", stopped="quota")
 
     seen: list[progress.Event] = []
     with progress.reporting(seen.append):
-        await run(["discover", "enrich", "score"], {"discover": ok, "enrich": boom, "score": capped})
+        await run(
+            ["find_jobs", "read_postings", "score_jobs"],
+            {"find_jobs": ok, "read_postings": boom, "score_jobs": capped},
+        )
     assert [(e.stage, e.kind, e.result, e.text) for e in seen] == [
-        ("discover", "start", "info", ""),
-        ("discover", "end", "ok", "3 new"),
-        ("enrich", "start", "info", ""),
-        ("enrich", "end", "error", "failed"),
-        ("score", "start", "info", ""),
-        ("score", "end", "warn", "1 scored"),
+        ("find_jobs", "start", "info", ""),
+        ("find_jobs", "end", "ok", "3 new"),
+        ("read_postings", "start", "info", ""),
+        ("read_postings", "end", "error", "failed"),
+        ("score_jobs", "start", "info", ""),
+        ("score_jobs", "end", "warn", "1 scored"),
     ]
     assert seen[3].errors == ("RuntimeError: no network",) and seen[5].stopped == "quota"

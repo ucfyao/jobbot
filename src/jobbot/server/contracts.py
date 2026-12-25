@@ -192,7 +192,7 @@ class Moved(BaseModel):
 
 
 class RunRequest(BaseModel):
-    stages: list[str] = Field(default_factory=list)  # empty: the default stages; `apply` may be one
+    stages: list[str] = Field(default_factory=list)  # empty: the default stages; `apply_to_jobs` may be one
     application_ids: list[int] | None = Field(default=None, min_length=1)  # only these
     dry_run: bool = True  # for `apply`: fill the forms, send nothing
     letters: bool = True  # for `apply`: write a missing cover letter first; false fills the form without it
@@ -323,7 +323,6 @@ class ConfigView(BaseModel):
     indeed_available: bool | None = None  # None: no country set yet
     problems: list[str]  # files that do not load, and masters that disagree with the profile
     help: dict[str, str]  # what each setting is for: "settings.gate.match_threshold"
-    recommended_models: dict[str, str]  # by stage: what Claude uses when none is set
 
 
 class ConfigText(BaseModel):
@@ -544,6 +543,6 @@ class UsageView(BaseModel):
     """What the model calls used: of the subscriptions, and of the calls a day."""
 
     programs: list[ProgramUsage]
-    calls_today: dict[str, int]  # by stage
+    calls_today: dict[str, int]  # by call, as under `models` in settings.yaml
     days: list[UsageDay]  # the last 14, today last; empty when there was no call
     recent: list[ModelCall]  # newest first

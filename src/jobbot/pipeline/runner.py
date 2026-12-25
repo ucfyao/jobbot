@@ -8,7 +8,7 @@ calling it until it is back; those that use the other program go on (llm/quota.p
 A run is given the steps it is to do; `complete` adds the stages those need to be whole on their own, so
 that any step can be run alone and the settings, not the caller, say what comes with it.
 
-Two stages run only when asked for by name: `approve`, which looks at every CV in review, so `all`
+Two stages run only when asked for by name: `approve_cvs`, which looks at every CV in review, so `all`
 leaves it out; and `apply`, which needs the person and is a stage of dashboard runs only (`jobbot apply` in
 the terminal), so it is never scheduled.
 """
@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from jobbot.domain.stages import Stage, title
 from jobbot.pipeline import progress
 from jobbot.settings import Settings
 
@@ -30,9 +31,15 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-STAGE_ORDER = ("discover", "enrich", "score", "draft", "approve", "cover", "track")
-DASHBOARD_ORDER = (*STAGE_ORDER[:-1], "apply", "track")
-DEFAULT_STAGES = ("discover", "enrich", "score", "draft", "track")
+DASHBOARD_ORDER = tuple(Stage)
+STAGE_ORDER = tuple(stage for stage in Stage if stage != Stage.APPLY_TO_JOBS)
+DEFAULT_STAGES = (
+    Stage.FIND_JOBS,
+    Stage.READ_POSTINGS,
+    Stage.SCORE_JOBS,
+    Stage.WRITE_CVS,
+    Stage.CHECK_REPLIES,
+)
 
 
 @dataclass
@@ -54,7 +61,8 @@ class RunReport:
         out = []
         for stage in self.stages:
             out.append(
-                f"{stage.name}: {stage.summary}" + (f" — {len(stage.errors)} errors" if stage.errors else "")
+                f"{title(stage.name)}: {stage.summary}"
+                + (f" — {len(stage.errors)} errors" if stage.errors else "")
             )
             out += stage.details
         return out
@@ -69,15 +77,20 @@ class UnknownStage(ValueError):
 
 def resolve(names: Sequence[str] | None, order: Sequence[str] = STAGE_ORDER) -> list[str]:
     """The named stages in pipeline order; none named means the default set, `all` every stage but
-    `approve`, which has to be named."""
+    `approve_cvs`, which has to be named."""
     if not names:
         return list(DEFAULT_STAGES)
     if "all" in names:
-        return [name for name in STAGE_ORDER if name != "approve" or name in names]
+        return [name for name in STAGE_ORDER if name != Stage.APPROVE_CVS or name in names]
     unknown = [name for name in names if name not in order]
     if unknown:
         raise UnknownStage(f"unknown stage(s) {', '.join(unknown)}; choose from {', '.join(order)}, all")
     return [name for name in order if name in names]
+
+
+def run_label(names: Sequence[str]) -> str:
+    """What a run of these stages is called in the history: "run: Find jobs, Score jobs"."""
+    return f"run: {', '.join(title(name) for name in names)}"
 
 
 def complete(names: Sequence[str], settings: Settings, *, letters: bool = True) -> list[str]:
@@ -85,10 +98,10 @@ def complete(names: Sequence[str], settings: Settings, *, letters: bool = True) 
     it is scored, and with `settings.writes_letters` the letters still missing are written after the CVs and
     before the forms. `letters=False`: the person wants the forms filled with what there is."""
     wanted = set(names)
-    if "score" in wanted:
-        wanted.add("enrich")
-    if letters and settings.writes_letters and wanted & {"draft", "apply"}:
-        wanted.add("cover")
+    if Stage.SCORE_JOBS in wanted:
+        wanted.add(Stage.READ_POSTINGS)
+    if letters and settings.writes_letters and wanted & {Stage.WRITE_CVS, Stage.APPLY_TO_JOBS}:
+        wanted.add(Stage.WRITE_COVER_LETTERS)
     return [name for name in DASHBOARD_ORDER if name in wanted]
 
 
@@ -113,7 +126,7 @@ async def run(names: Sequence[str], stages: Mapping[str, StageFn]) -> RunReport:
         )
         report.stages.append(result)
         if result.stopped:
-            stop = f"{name}: {result.stopped}"
+            stop = f"{title(name)}: {result.stopped}"
             report.stopped = f"{report.stopped}; {stop}" if report.stopped else stop
     return report
 
@@ -144,7 +157,7 @@ def build_stages(
             got = await discover.discover(conn, sources, settings.search)
         errors = [f"{s.name}: {e}" for s in got.sources for e in s.errors]
         summary = f"{got.new} new postings" + (f" (note: {'; '.join(notes)})" if notes else "")
-        return StageResult("discover", summary, errors=errors, data=got)
+        return StageResult(Stage.FIND_JOBS, summary, errors=errors, data=got)
 
     async def run_enrich() -> StageResult:
         async with Http() as http:
@@ -154,7 +167,7 @@ def build_stages(
             summary += f", {got.waiting} still waiting"
         if got.no_description:  # not scored until one is pasted on the job
             summary += f"; {got.no_description} without a description, paste it on the job to score it"
-        return StageResult("enrich", summary, got.errors, data=got)
+        return StageResult(Stage.READ_POSTINGS, summary, got.errors, data=got)
 
     async def run_score() -> StageResult:
         got = await score.score(
@@ -163,7 +176,7 @@ def build_stages(
         summary = f"{got.scored + got.gated_out} scored: {got.scored} a match, {got.gated_out} not a match"
         if got.waiting:
             summary += f"; {got.waiting} still waiting"
-        return StageResult("score", summary, got.errors, got.stopped, data=got)
+        return StageResult(Stage.SCORE_JOBS, summary, got.errors, got.stopped, data=got)
 
     async def run_draft() -> StageResult:
         got = await draft.draft(
@@ -179,7 +192,7 @@ def build_stages(
         )
         approved = f", {got.approved} approved" if got.approved else ""
         return StageResult(
-            "draft",
+            Stage.WRITE_CVS,
             f"{got.drafted} drafted, {got.flagged} with risk flags{approved}",
             got.errors,
             got.stopped,
@@ -188,7 +201,7 @@ def build_stages(
 
     async def run_approve() -> StageResult:
         got = approve.approve(conn, settings.submit, only=only)
-        return StageResult("approve", f"{got.approved} approved, {got.kept} left for you", data=got)
+        return StageResult(Stage.APPROVE_CVS, f"{got.approved} approved, {got.kept} left for you", data=got)
 
     async def run_cover() -> StageResult:
         limit = 20 if only is None else None
@@ -196,7 +209,7 @@ def build_stages(
             conn, llm, load_material(), settings.draft, limit=limit, only=only, paper=settings.paper
         )
         return StageResult(
-            "cover",
+            Stage.WRITE_COVER_LETTERS,
             f"{got.written} cover letter{'' if got.written == 1 else 's'}",
             got.errors,
             got.stopped,
@@ -207,16 +220,16 @@ def build_stages(
         mail, mail_errors, mail_stopped = await _read_mail(conn, llm, settings)
         got = track.track(conn, settings.track)
         summary = f"{len(got.follow_ups)} to follow up, {got.ghosted} without a reply"
-        return StageResult("track", f"{mail}{summary}", mail_errors, mail_stopped, data=got)
+        return StageResult(Stage.CHECK_REPLIES, f"{mail}{summary}", mail_errors, mail_stopped, data=got)
 
     return {
-        "discover": run_discover,
-        "enrich": run_enrich,
-        "score": run_score,
-        "draft": run_draft,
-        "approve": run_approve,
-        "cover": run_cover,
-        "track": run_track,
+        Stage.FIND_JOBS: run_discover,
+        Stage.READ_POSTINGS: run_enrich,
+        Stage.SCORE_JOBS: run_score,
+        Stage.WRITE_CVS: run_draft,
+        Stage.APPROVE_CVS: run_approve,
+        Stage.WRITE_COVER_LETTERS: run_cover,
+        Stage.CHECK_REPLIES: run_track,
     }
 
 

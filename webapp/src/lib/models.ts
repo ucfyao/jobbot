@@ -1,5 +1,5 @@
-import type { ConfigView, Program, SettingsValues, Stopped } from '@/api/types'
-import { MODEL_STAGES, type StepId } from '@/lib/steps'
+import type { Program, SettingsValues, Stopped } from '@/api/types'
+import { STEPS, type StepId } from '@/lib/steps'
 
 export const PROGRAMS: Record<Program, string> = { claude: 'Claude', codex: 'Codex' }
 export const programName = (id: string) => PROGRAMS[id as Program] ?? id
@@ -21,21 +21,23 @@ export function modelFor(program: Program, model: string | null): string {
 export interface Routing {
   program: Program
   model: string // '': the program's own default
-  byDefault: boolean // it follows the default program
+  byDefault: boolean // it follows the default model
 }
 
-/** What a stage's calls go to, as llm/client.py route says it. */
-export function routing(settings: SettingsValues, recommended: ConfigView['recommended_models'], stage: string): Routing {
-  const { provider = null, model = null } = settings.stages[stage] ?? {}
-  const program = provider ?? settings.providers.default
-  const best = program === 'claude' ? (recommended[stage] ?? '') : ''
+/** What a call goes to, as llm/client.py route says it. 'default': what the calls without a model of their own go to. */
+export function routing(settings: SettingsValues, call: string): Routing {
+  const usual = settings.models.default
+  const { provider = null, model = null } = settings.models[call] ?? {}
+  const program = provider ?? usual.provider ?? 'claude'
   const own = modelFor(program, model)
-  return { program, model: own || best, byDefault: provider === null && (own === '' || own === best) }
+  const byDefault = provider === null && own === ''
+  return { program, model: byDefault ? modelFor(program, usual.model) : own, byDefault }
 }
 
 /** The programs at their subscription limit that these steps would call. */
 export function stoppedFor(steps: StepId[], settings: SettingsValues, stopped: Stopped[]): Stopped[] {
-  const used = MODEL_STAGES.filter(({ id, step }) => steps.includes(step) && settings.stages[id]?.calls_a_day !== 0).map(({ id }) => settings.stages[id]?.provider ?? settings.providers.default)
+  const calls = STEPS.filter((step) => steps.includes(step.id)).flatMap((step) => step.calls)
+  const used = calls.filter((call) => settings.models[call]?.calls_a_day !== 0).map((call) => routing(settings, call).program)
   return stopped.filter(({ program }) => used.includes(program))
 }
 

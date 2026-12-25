@@ -32,7 +32,7 @@ _NEWS: dict[Status, frozenset[Status]] = {
 BY_JOBBOT: Moves = {
     S.DISCOVERED: frozenset({S.SCORED}),
     S.SCORED: frozenset({S.DRAFTED, S.GATED_OUT}),
-    S.DRAFTED: frozenset({S.READY}),  # draft.skip_review, or the approve stage
+    S.DRAFTED: frozenset({S.READY}),  # draft.skip_review, or the approve_cvs stage
     # Sent (Send pressed, or a receipt email); skipped: the posting closed, or "Skip this job" at its form.
     S.READY: frozenset({S.SUBMITTED, S.SKIPPED}),
     **_NEWS,

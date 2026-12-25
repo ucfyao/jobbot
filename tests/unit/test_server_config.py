@@ -31,29 +31,35 @@ def test_the_view_lists_files_and_the_values_in_effect(client: TestClient) -> No
 
 
 def test_a_form_section_is_saved_in_place_and_applies_at_once(client: TestClient, config_dir: Path) -> None:
-    stages = client.get("/api/config").json()["settings"]["stages"]
-    stages["score"]["calls_a_day"] = 5
-    saved = client.patch("/api/config/values", json={"name": "settings.yaml", "values": {"stages": stages}})
+    models = client.get("/api/config").json()["settings"]["models"]
+    models["score_jobs"]["calls_a_day"] = 5
+    saved = client.patch("/api/config/values", json={"name": "settings.yaml", "values": {"models": models}})
     assert saved.status_code == 200, saved.text
     text = (config_dir / "settings.yaml").read_text()
-    assert "score: {model: sonnet, calls_a_day: 5}" in text
+    assert "score_jobs: {calls_a_day: 5}" in text
     assert "# Filters applied to every posting found" in text  # comments elsewhere stay
     assert (config_dir / "settings.yaml.bak").is_file()
-    assert client.get("/api/status").json()["caps"]["score"] == 5  # the running server uses it
+    assert client.get("/api/status").json()["caps"]["score_jobs"] == 5  # the running server uses it
 
 
 def test_values_saved_together_are_one_write(client: TestClient, config_dir: Path) -> None:
     path = config_dir / "settings.yaml"
     before = path.read_text()
-    body = {"name": "settings.yaml", "values": {"stages.score.calls_a_day": 5, "gate.match_threshold": 60}}
+    body = {
+        "name": "settings.yaml",
+        "values": {"models.score_jobs.calls_a_day": 5, "gate.match_threshold": 60},
+    }
     assert client.patch("/api/config/values", json=body).status_code == 200
     settings = load_settings(config_dir)
-    assert settings.daily_calls["score"] == 5 and settings.gate.match_threshold == 60
+    assert settings.daily_calls["score_jobs"] == 5 and settings.gate.match_threshold == 60
     assert (config_dir / "settings.yaml.bak").read_text() == before  # the file as it was before this save
 
     # One bad value and nothing is written.
     saved = path.read_text()
-    body = {"name": "settings.yaml", "values": {"stages.score.calls_a_day": 7, "gate.match_threshold": 150}}
+    body = {
+        "name": "settings.yaml",
+        "values": {"models.score_jobs.calls_a_day": 7, "gate.match_threshold": 150},
+    }
     refused = client.patch("/api/config/values", json=body)
     assert refused.status_code == 422
     assert refused.json()["detail"]["errors"][0]["loc"] == "gate.match_threshold"
@@ -112,7 +118,7 @@ def test_only_config_files_and_form_values_can_be_changed(client: TestClient) ->
     # of `submit`, only single named keys
     assert client.patch("/api/config/values", json=send).status_code == 404
     refused = {"data_dir": 404, "notify.command": 404, "server.port": 404}
-    refused |= {"gate.typo": 422, "gate.a.b": 422, "stages.scoring.model": 422}  # names jobbot does not know
+    refused |= {"gate.typo": 422, "gate.a.b": 422, "models.scoring.model": 422}  # names jobbot does not know
     for path, code in refused.items():
         body = {"name": "settings.yaml", "values": {path: "x"}}
         assert client.patch("/api/config/values", json=body).status_code == code, path
@@ -134,13 +140,13 @@ def test_a_value_is_set_alone_and_leaves_edits_made_since(client: TestClient, co
     assert settings.submit.auto_submit and settings.submit.auto_min_score == 85
     assert "# mine" in path.read_text()
 
-    assert save({"stages.answer.model": "opus", "stages.score.model": None}) == 200
-    stages = load_settings(config_dir).stages
-    assert stages["answer"].model == "opus" and stages["score"].model is None
-    assert stages["draft"].model == "opus"
-    assert save({"stages.score.calls_a_day": 9}) == 200
+    assert save({"models.answer_questions.model": "opus", "models.score_jobs.model": None}) == 200
+    models = load_settings(config_dir).models
+    assert models["answer_questions"].model == "opus" and models["score_jobs"].model is None
+    assert models["write_cvs"].model == "opus"
+    assert save({"models.score_jobs.calls_a_day": 9}) == 200
     caps = load_settings(config_dir).daily_calls
-    assert caps["score"] == 9 and caps["draft"] == 20
+    assert caps["score_jobs"] == 9 and caps["write_cvs"] == 20
     assert save({"gate.match_threshold": 60, "submit.max_per_run": 0}) == 422  # one bad value: none is saved
     assert load_settings(config_dir).gate.match_threshold == 73
 
@@ -149,7 +155,7 @@ def test_saving_unchanged_forms_leaves_the_files_as_they_are(client: TestClient,
     view = client.get("/api/config").json()
     names = ("settings.yaml", "employers.yaml")
     before = {name: (config_dir / name).read_text() for name in names}
-    for key in ("search", "gate", "draft", "providers", "stages", "track"):
+    for key in ("search", "gate", "draft", "providers", "models", "track"):
         body = {"name": "settings.yaml", "values": {key: view["settings"][key]}}
         assert client.patch("/api/config/values", json=body).status_code == 200
     for key in ("greenhouse", "lever", "ashby", "workday", "career_pages"):
@@ -158,14 +164,26 @@ def test_saving_unchanged_forms_leaves_the_files_as_they_are(client: TestClient,
     assert {name: (config_dir / name).read_text() for name in before} == before
 
 
+def test_a_call_can_go_back_to_the_default_model(client: TestClient, config_dir: Path) -> None:
+    """Also Write CVs, which is shipped with a model of its own, in a file that does not name it."""
+    path = config_dir / "settings.yaml"
+    path.write_text("gate:\n  match_threshold: 70\n")
+    assert load_settings(config_dir).models["write_cvs"].model == "opus"
+    values = {"models.write_cvs.provider": None, "models.write_cvs.model": None}
+    body = {"name": "settings.yaml", "values": values}
+    assert client.patch("/api/config/values", json=body).status_code == 200
+    kept = load_settings(config_dir).models["write_cvs"]
+    assert (kept.provider, kept.model, kept.calls_a_day) == (None, None, 50)
+
+
 def test_one_step_can_be_set_in_a_file_that_names_none(client: TestClient, config_dir: Path) -> None:
     path = config_dir / "settings.yaml"
-    path.write_text("gate:\n  match_threshold: 70\n")  # no stages section: the default caps apply
-    body = {"name": "settings.yaml", "values": {"stages.score.calls_a_day": 40}}
+    path.write_text("gate:\n  match_threshold: 70\n")  # no models section: the default caps apply
+    body = {"name": "settings.yaml", "values": {"models.score_jobs.calls_a_day": 40}}
     assert client.patch("/api/config/values", json=body).status_code == 200
     caps = load_settings(config_dir).daily_calls
-    assert caps["score"] == 40 and caps["draft"] == 50
-    assert "draft" not in path.read_text()  # what stays at its default is not written
+    assert caps["score_jobs"] == 40 and caps["write_cvs"] == 50
+    assert "write_cvs" not in path.read_text()  # what stays at its default is not written
 
 
 def test_an_unknown_name_is_reported_with_where_it_is(client: TestClient, config_dir: Path) -> None:

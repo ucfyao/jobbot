@@ -1,7 +1,7 @@
 """The one entry point every stage uses for model calls.
 
-`LLM` picks the provider and model for a stage from settings, serves cached answers, checks that a call may
-be made (llm/quota.py), and records each real one, whether it worked or not.
+`LLM` picks the provider and model for a call (`models` in settings.yaml), serves cached answers, checks that
+it may be made (llm/quota.py), and records each real one, whether it worked or not.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from jobbot.llm.codex_cli import CodexCLI
 from jobbot.llm.provider import AgentResult, Provider, ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaGuard
 from jobbot.llm.usage import Attempt, Report, current_application
-from jobbot.settings import RECOMMENDED_MODELS, Settings, StageName
+from jobbot.settings import CallName, ModelSettings, Settings
 
 T = TypeVar("T", bound=BaseModel)
 R = TypeVar("R")
@@ -60,30 +60,31 @@ class LLM:
         self.quota = QuotaGuard(conn, settings.daily_calls)
         self.cache = cache if cache is not None else Cache(settings.data.cache / "llm")
 
-    def route(self, stage: str) -> tuple[Provider, str | None]:
-        """The provider and model for `stage`: the ones configured, else the default program and, on Claude,
-        the model recommended for the step."""
-        cfg = self.settings.providers
-        stage_cfg = self.settings.stages.get(cast(StageName, stage))
-        name = (stage_cfg.provider if stage_cfg else None) or cfg.default
-        model = model_for(name, stage_cfg.model if stage_cfg else None)
-        if not model and name == "claude":
-            model = RECOMMENDED_MODELS.get(cast(StageName, stage))
+    def route(self, call: str) -> tuple[Provider, str | None]:
+        """The provider and model for `call`: its own, else those of `models.default`. A call with a program
+        of its own and no model gets that program's own default (None)."""
+        models = self.settings.models
+        usual, own = models["default"], models.get(cast(CallName, call), ModelSettings())
+        name = own.provider or usual.provider
+        assert name is not None  # settings fills it in
+        model = model_for(name, own.model)
+        if not model and own.provider is None:
+            model = model_for(name, usual.model)
         return self.providers[name], model or None
 
-    def check(self, stage: str) -> None:
-        """Raise QuotaExceeded when `stage` cannot call its model now."""
-        self.quota.check(stage, self.route(stage)[0].name)
+    def check(self, call: str) -> None:
+        """Raise QuotaExceeded when `call` cannot be made now."""
+        self.quota.check(call, self.route(call)[0].name)
 
     async def _call(
-        self, stage: str, provider: Provider, model: str | None, make: Callable[[Report], Awaitable[R]]
+        self, call: str, provider: Provider, model: str | None, make: Callable[[Report], Awaitable[R]]
     ) -> R:
-        self.quota.check(stage, provider.name)
+        self.quota.check(call, provider.name)
         application = current_application()
 
         def report(attempt: Attempt) -> bool:
-            self.quota.record(stage, provider.name, attempt, model=model, application_id=application)
-            return self.quota.remaining(stage) != 0  # a retry is a call like any other
+            self.quota.record(call, provider.name, attempt, model=model, application_id=application)
+            return self.quota.remaining(call) != 0  # a retry is a call like any other
 
         try:
             return await make(report)
@@ -100,7 +101,7 @@ class LLM:
 
     async def complete(
         self,
-        stage: str,
+        call: str,
         prompt: str,
         schema: type[T],
         *,
@@ -111,12 +112,12 @@ class LLM:
         use_cache = (
             use_cache and pdf is None
         )  # the key does not cover the PDF, and a CV stays out of the cache
-        provider, model = self.route(stage)
+        provider, model = self.route(call)
         key = self._key(f"json:{schema.__name__}", provider, model, system, prompt)
-        if use_cache and (hit := self.cache.get(stage, key)) is not None:
+        if use_cache and (hit := self.cache.get(call, key)) is not None:
             return schema.model_validate(hit)
         result = await self._call(
-            stage,
+            call,
             provider,
             model,
             lambda report: provider.complete(
@@ -124,33 +125,31 @@ class LLM:
             ),
         )
         if use_cache:
-            self.cache.put(stage, key, result.model_dump(mode="json"))
+            self.cache.put(call, key, result.model_dump(mode="json"))
         return result
 
-    async def complete_text(
-        self, stage: str, prompt: str, *, system: str = "", use_cache: bool = True
-    ) -> str:
-        provider, model = self.route(stage)
+    async def complete_text(self, call: str, prompt: str, *, system: str = "", use_cache: bool = True) -> str:
+        provider, model = self.route(call)
         key = self._key("text", provider, model, system, prompt)
-        if use_cache and (hit := self.cache.get(stage, key)) is not None:
+        if use_cache and (hit := self.cache.get(call, key)) is not None:
             return str(hit)
         text = await self._call(
-            stage,
+            call,
             provider,
             model,
             lambda report: provider.complete_text(prompt, system=system, model=model, report=report),
         )
         if use_cache:
-            self.cache.put(stage, key, text)
+            self.cache.put(call, key, text)
         return text
 
     async def run_agent(
-        self, stage: str, task: str, *, system: str, mcp_config: Path, allowed_tools: list[str]
+        self, call: str, task: str, *, system: str, mcp_config: Path, allowed_tools: list[str]
     ) -> AgentResult:
         """Never cached: every agent run acts on a live page."""
-        provider, model = self.route(stage)
+        provider, model = self.route(call)
         return await self._call(
-            stage,
+            call,
             provider,
             model,
             lambda report: provider.run_agent(

@@ -7,6 +7,7 @@ import { clock, duration, EventLine, StageStrip } from '@/components/run/run-eve
 import { Button } from '@/components/ui/button'
 import { errorText, formatDate } from '@/lib/format'
 import { PAGE_X } from '@/lib/layout'
+import { titleOf } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
 const OUTCOME: Record<RunOutcome, [string, string]> = {
@@ -225,7 +226,7 @@ export function RunConsole({ task, open, onOpenChange, onOpenJob, check, onCheck
               ))}
               {isLive && task?.current && (
                 <div className="text-sky-400">
-                  ⟳ {task.current.stage} {task.current.label}: {task.current.text}…
+                  ⟳ {titleOf(task.current.stage)} {task.current.label}: {task.current.text}…
                 </div>
               )}
               {fromTask ? task?.error && <div className="text-red-400">✗ {task.error}</div> : stored?.error && <div className="text-red-400">✗ {stored.error}</div>}
