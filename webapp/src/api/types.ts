@@ -359,7 +359,6 @@ export interface ProfileValues {
   email: string
   phone_country_code: string
   phone: string
-  location: string
   linkedin_url: string
   github_url: string
   website_url: string

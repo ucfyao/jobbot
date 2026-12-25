@@ -215,40 +215,40 @@ class CandidateProfile(BaseModel):
     phone: str = Field(
         default="", description="Your number without the country code and its leading 0, such as 7700 900123."
     )
-    location: str = Field(
-        default="",
-        description="Where you live, as your CV shows it, such as Manchester, UK. Scoring reads it too.",
-    )
-    linkedin_url: str = Field(
-        default="", description="Your LinkedIn profile, for the CV header and for forms."
-    )
-    github_url: str = Field(default="", description="Your GitHub profile, for the CV header and for forms.")
-    website_url: str = Field(default="", description="Your own website, for the CV header and for forms.")
+    linkedin_url: str = Field(default="", description="Your LinkedIn profile, for your CV and for forms.")
+    github_url: str = Field(default="", description="Your GitHub profile, for your CV and for forms.")
+    website_url: str = Field(default="", description="Your own website, for your CV and for forms.")
     # Facts a posting's requirements may hinge on: given to scoring.
     work_rights: str = Field(
         default="",
-        description="Your right to work, in your own words: citizen, or a visa with its type and end date.",
+        description=(
+            "Your right to work, in your own words: citizen, or a visa with its type and end date. Left "
+            "empty, a job closed to you may still score well, and forms that ask are left to you."
+        ),
     )
     needs_sponsorship: str = Field(
-        default="", description="Whether you need visa sponsorship: yes or no, in quotes. Forms ask."
+        default="",
+        description=(
+            "Whether you need visa sponsorship: yes or no, in quotes. Left empty, forms that ask are left to"
+            " you."
+        ),
     )
     notice_period: str = Field(default="", description="How soon you can start, such as 2 weeks.")
-    # For forms that ask (Workday, Breezy). All optional.
-    street: str = Field(
-        default="", description="Your street address. Only for forms that ask for an address."
-    )
+    # Where the person lives. Street and postal code are only for forms (Workday, Breezy).
+    street: str = Field(default="", description="Your street address. Only for forms that ask for it.")
     city: str = Field(
         default="",
-        description="The city of your address, for forms, and to search in when Run… names no country.",
+        description=(
+            "The city you live in, for your CV, for scoring and for forms. It is also searched in when Run… "
+            "names no country."
+        ),
     )
     region: str = Field(
-        default="", description="The state, province or county of your address. Used like the city."
+        default="", description="The state, province or county you live in. Used like the city."
     )
-    postal_code: str = Field(
-        default="", description="The postal code of your address. Only for forms that ask."
-    )
+    postal_code: str = Field(default="", description="Your postal code. Only for forms that ask for it.")
     country: str = Field(
-        default="", description="The country of your address, by its English name. Used like the city."
+        default="", description="The country you live in, by its English name. Used like the city."
     )
 
     @field_validator("phone_country_code")
@@ -275,6 +275,11 @@ class CandidateProfile(BaseModel):
         return " ".join(part for part in (self.first_name, self.last_name) if part)
 
     @property
+    def location(self) -> str:
+        """Where the person lives, in one line: "Leeds, England, United Kingdom"."""
+        return ", ".join(part.strip() for part in (self.city, self.region, self.country) if part.strip())
+
+    @property
     def phone_digits(self) -> str:
         """The number without its country code, digits only: for a form that asks for the code apart."""
         return re.sub(r"\D", "", self.phone)
@@ -286,5 +291,5 @@ class CandidateProfile(BaseModel):
 
     @property
     def phone_display(self) -> str:
-        """As the CV header shows it: the code, a space, the number as the person wrote it."""
+        """As a CV shows it: the code, a space, the number as the person wrote it."""
         return " ".join(part for part in (self.phone_country_code, self.phone) if part) if self.phone else ""

@@ -75,7 +75,7 @@ export function FillFromCv({ onContact }: FillProps) {
     >
       <p className="text-base font-medium">Fill this in from your CV</p>
       <p className="mt-1 max-w-prose text-muted-foreground">
-        Drop a PDF here or choose one. jobbot reads your name, email, phone, location and links from it, and you check them before they are saved. Work rights and sponsorship are left to you. Your CVs above stay as they are.
+        Drop a PDF here or choose one. jobbot reads your name, email, phone, links and city from it, and you check them before they are saved. Your CVs above stay as they are.
       </p>
       <input
         ref={picker}

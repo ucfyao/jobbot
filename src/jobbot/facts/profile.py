@@ -75,7 +75,7 @@ def candidate_context(profile: CandidateProfile) -> str:
         "needs visa sponsorship": profile.needs_sponsorship,
         "notice period": profile.notice_period,
     }
-    return "\n".join(f"{name}: {value}" for name, value in facts.items() if value)
+    return "\n".join(f"{name}: {value}" for name, value in facts.items() if value.strip()) or "none given"
 
 
 def contact_facts(profile: CandidateProfile) -> str:

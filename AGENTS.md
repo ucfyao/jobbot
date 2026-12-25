@@ -47,12 +47,12 @@ uv run jobbot serve --no-open           # keeps running: start it in the backgro
 These need the person. Say what to do and wait; do not work around them.
 
 After `init`, `jobbot config check` exits 1 and lists, as ○ lines, the details only the person can give:
-name, contact, work rights, a master CV, preferences, the country and titles to search for. That is
+name, email, phone, a master CV, preferences, the country and titles to search for. That is
 expected: no run starts until they are in. Do not fill any of them with guesses or example values.
 
 | Step | What the person does |
 |---|---|
-| Their facts | On Settings → About you, upload their CV (a PDF, or its text; one model call), check and save the details it lists, and add work rights. Then the country and searches (Run… → Find jobs) and the work they want (Run… → Score). The files behind the page are `config/profile.yaml`, `config/preferences.md` and `config/masters/`. You may also draft them from a CV they give you, with the `jobbot-facts` skill (`uv run jobbot install-skills`), but only from what they give you, and they confirm before you save |
+| Their facts | On Settings → About you, upload their CV (a PDF, or its text; one model call), check and save the details it fills in, and add work rights if they want. Then the country and searches (Run… → Find jobs) and the work they want (Run… → Score). The files behind the page are `config/profile.yaml`, `config/preferences.md` and `config/masters/`. You may also draft them from a CV they give you, with the `jobbot-facts` skill (`uv run jobbot install-skills`), but only from what they give you, and they confirm before you save |
 | Platform sign-ins | `uv run jobbot login linkedin` (or `seek`, `indeed`), or Settings → Integrations. A browser opens and they sign in themselves. Needed only to apply on those platforms |
 | Gmail | Their own Google Cloud OAuth client (README → Setup guide → Gmail). Needed only to track replies |
 | Daily run | `uv run jobbot schedule install --at 08:00`. macOS installs it, and needs Full Disk Access for jobbot's Python if it lives in a protected folder. Linux prints a crontab line and Windows a PowerShell command: show it to the person, and run it only if they ask |

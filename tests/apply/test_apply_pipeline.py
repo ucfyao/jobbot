@@ -45,7 +45,7 @@ PROFILE = CandidateProfile.model_validate(
         "notice_period": "2 weeks",
     }
 )
-PROFILE.location = "Sydney, NSW"
+PROFILE.city, PROFILE.region = "Sydney", "NSW"
 
 
 # ── answers ──────────────────────────────────────────────────────────────────

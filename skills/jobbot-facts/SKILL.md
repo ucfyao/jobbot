@@ -12,7 +12,7 @@ CONFIG="${JOBBOT_CONFIG_DIR:-$JOBBOT_HOME/config}"
 
 | File | Holds |
 |---|---|
-| `$CONFIG/profile.yaml` | first and last name, email, phone (country code and number apart), location, optional address, work rights, whether sponsorship is needed ("yes" or "no"), notice period (only here, not in answers.yaml). Optional: highest degree. One level, no nesting; a name jobbot does not know is an error |
+| `$CONFIG/profile.yaml` | first and last name, email, phone (country code and number apart). Optional: where they live (street, city, region, postal code, country), work rights, whether sponsorship is needed ("yes" or "no"), notice period (only here, not in answers.yaml). One level, no nesting; a name jobbot does not know is an error |
 | `$CONFIG/masters/*.md` | one master CV per direction; every experience, skill, metric and date in a tailored CV comes from one of them |
 | `$CONFIG/settings.yaml` | only `search.queries[].master` matters here: the master CV (file name without .md) that the jobs of a search are scored with |
 | `$CONFIG/answers.yaml` | fixed answers to form questions (`match` keywords → `answer`), optional `account_password` for ATS accounts |
