@@ -1,8 +1,9 @@
-import { Loader2Icon, PencilIcon, SparklesIcon } from 'lucide-react'
+import { PencilIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { draftText } from '@/api/client'
 import type { Overview, SettingsValues } from '@/api/types'
+import { FromCv } from '@/components/run/from-cv'
 import { NumberRow, Pick, Row, SwitchRow } from '@/components/run/run-fields'
 import { Help } from '@/components/settings/form-kit'
 import { IconAction } from '@/components/settings/icon-action'
@@ -33,22 +34,16 @@ interface WritingProps {
   help: string
   placeholder: string
   notes?: boolean
-  cannotWrite?: string // why the AI cannot draft it yet
-  onSaved: () => void
+  config: Config
 }
 
-/** The drafts are written from it. */
-const needsCv = (config: Config) => (config.view?.files.some((f) => f.name.startsWith('masters/') && f.exists) ? undefined : 'Add your CV in Settings first')
-
 /** What the person tells the model in their own words, for one step. Unlike the settings around it, it has a Save button. */
-function Writing({ title, help, cannotWrite, placeholder, ...text }: WritingProps) {
+function Writing({ config, title, help, placeholder, ...text }: WritingProps) {
   const [editing, setEditing] = useState(false)
   const [writing, setWriting] = useState(false)
   const [draft, setDraft] = useState<{ text: string } | null>(null)
 
   async function start() {
-    if (writing) return
-    if (cannotWrite) return void toast.info(cannotWrite)
     setWriting(true)
     try {
       setDraft(await draftText(text.file))
@@ -67,21 +62,14 @@ function Writing({ title, help, cannotWrite, placeholder, ...text }: WritingProp
         <Help of={title} text={help} />
         {!editing && (
           <div className="ml-auto flex items-center">
-            <IconAction
-              label={writing ? 'Writing…' : (cannotWrite ?? 'Write it from your CV')}
-              of={title}
-              icon={writing ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <SparklesIcon />}
-              aria-disabled={writing || cannotWrite !== undefined}
-              className="aria-disabled:cursor-default aria-disabled:opacity-50"
-              onClick={() => void start()}
-            />
+            <FromCv config={config} label="Write it from your CV" of={title} busy={writing} onClick={() => void start()} />
             <IconAction label="Edit" of={title} icon={<PencilIcon />} disabled={writing} onClick={() => setEditing(true)} />
           </div>
         )}
       </div>
       {/* While the AI writes, the text stays closed: what it sends would replace what is typed. */}
       <div inert={writing} aria-busy={writing} className={cn(writing && 'opacity-60')}>
-        <MarkdownFile {...text} placeholder={writing ? 'Writing it from your CV…' : placeholder} draft={draft} label={title} editing={editing} onEditing={setEditing} className="mx-0 my-0 border-input" />
+        <MarkdownFile {...text} onSaved={config.reload} placeholder={writing ? 'Writing it from your CV…' : placeholder} draft={draft} label={title} editing={editing} onEditing={setEditing} className="mx-0 my-0 border-input" />
       </div>
     </section>
   )
@@ -97,8 +85,7 @@ export function ScorePane({ config, settings: { gate } }: Props) {
         help="The AI scores every job against this and your CV. Say what you want, and what a job must not have. Kept in preferences.md."
         placeholder="For example: mid-level data analyst in retail or health, Leeds or remote. No night shifts, no roles that need a security clearance."
         notes
-        cannotWrite={needsCv(config)}
-        onSaved={config.reload}
+        config={config}
       />
       <NumberRow config={config} path="gate.match_threshold" value={gate.match_threshold} title="Passing score" options={[60, 65, 70, 75, 80]} min={0} max={100} text={andUp} />
       <SwitchRow config={config} path="gate.drop_high_ghost_risk" value={gate.drop_high_ghost_risk} title="Leave out likely ghost jobs" />
@@ -145,8 +132,7 @@ export function CoverPane({ config, settings: { draft } }: Props) {
         file="cover_template.md"
         help="Instructions for the AI, used for every new cover letter. Empty: it decides the structure. Kept in cover_template.md."
         placeholder="For example: three short paragraphs, plain tone, always mention that I can start in two weeks."
-        cannotWrite={needsCv(config)}
-        onSaved={config.reload}
+        config={config}
       />
       <SwitchRow config={config} path="draft.cover_on_ready" value={draft.cover_on_ready} title="Write it when a CV is approved" />
     </div>

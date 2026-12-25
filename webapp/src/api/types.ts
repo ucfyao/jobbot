@@ -402,6 +402,12 @@ export interface TextDraft {
   text: string
 }
 
+/** A search the person may add (POST /api/searches/suggest); nothing is saved yet. */
+export interface SearchSuggestion {
+  title: string
+  cv: string // the CV that fits it best; '' when none was named
+}
+
 export interface ConfigSaved {
   name: string
   warnings: string[]

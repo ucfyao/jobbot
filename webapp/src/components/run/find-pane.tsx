@@ -1,6 +1,9 @@
 import { CheckIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { Board, EmployersValues, SearchQuery, SettingsValues, Where } from '@/api/types'
+import { toast } from 'sonner'
+import { suggestSearches } from '@/api/client'
+import type { Board, EmployersValues, SearchQuery, SearchSuggestion, SettingsValues, Where } from '@/api/types'
+import { FromCv } from '@/components/run/from-cv'
 import { NumberRow, Pick, Row } from '@/components/run/run-fields'
 import { Help, Problems, Rows, TagInput, TextField } from '@/components/settings/form-kit'
 import { IconAction } from '@/components/settings/icon-action'
@@ -11,6 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Config } from '@/hooks/useConfig'
 import { COUNTRY_LIST, CountryList } from '@/lib/countries'
+import { errorText } from '@/lib/format'
 import { useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 
@@ -90,11 +94,32 @@ const PLACE = [
   { part: 'city', label: 'City', placeholder: 'City (optional)' },
 ] as const
 
+const BLANK: SearchQuery = { keywords: '', country: '', region: '', city: '', remote_ok: true, enabled: true, master: '' }
+/** Only what was filled in is written to the file: the rest are defaults. */
+const filledIn = (query: SearchQuery) => Object.fromEntries(Object.entries(query).filter(([, value]) => value !== '' && value !== true))
+
 /** One line per search; the one that is clicked opens for editing. */
 function Searches({ config, queries, where, cvs }: { config: Config; queries: SearchQuery[]; where: Where; cvs: string[] }) {
   const [open, setOpen] = useState<number | 'new' | null>(null)
   const save = (next: SearchQuery[], toFile: unknown = next) => config.save('settings.yaml', 'search.queries', next, toFile)
   const change = (i: number, part: Partial<SearchQuery>) => save(queries.map((q, j) => (j === i ? { ...q, ...part } : q)))
+
+  const [suggesting, setSuggesting] = useState(false)
+  const [suggested, setSuggested] = useState<SearchSuggestion[] | null>(null)
+  const add = (added: SearchQuery[]) => save([...queries, ...added], [...queries, ...added.map(filledIn)])
+
+  async function suggest() {
+    setSuggesting(true)
+    try {
+      const found = await suggestSearches()
+      if (found.length > 0) setSuggested(found)
+      else toast.info('Nothing to add: your searches cover your CV')
+    } catch (error) {
+      toast.error('Nothing was suggested', { description: errorText(error) })
+    } finally {
+      setSuggesting(false)
+    }
+  }
 
   function remove(i: number) {
     setOpen(null)
@@ -108,9 +133,12 @@ function Searches({ config, queries, where, cvs }: { config: Config; queries: Se
           Searches
           <Help of="Searches" text={config.help('settings.search.queries')} />
         </span>
-        <Button id="run-searches" variant="ghost" size="sm" className="-mr-2" onClick={() => setOpen('new')}>
-          <PlusIcon /> Add
-        </Button>
+        <div className="-mr-2 flex items-center">
+          {!suggested && <FromCv config={config} label="Suggest from your CV" of="Searches" busy={suggesting} onClick={() => void suggest()} />}
+          <Button id="run-searches" variant="ghost" size="sm" onClick={() => setOpen('new')}>
+            <PlusIcon /> Add
+          </Button>
+        </div>
       </div>
       <ul>
         {queries.map((query, i) => (
@@ -148,17 +176,54 @@ function Searches({ config, queries, where, cvs }: { config: Config; queries: Se
       </ul>
       {open === 'new' && (
         <SearchFields
-          query={{ keywords: '', country: '', region: '', city: '', remote_ok: true, enabled: true, master: '' }}
+          query={BLANK}
           cvs={cvs}
           onSave={(next) => {
             setOpen(null)
-            // Only what was filled in is written: the rest are defaults.
-            save([...queries, next], [...queries, Object.fromEntries(Object.entries(next).filter(([, value]) => value !== '' && value !== true))])
+            void add([next])
           }}
           onCancel={() => setOpen(null)}
         />
       )}
+      {suggested && (
+        <Suggested
+          searches={suggested}
+          showCv={cvs.length > 1}
+          onAdd={(picked) => {
+            setSuggested(null)
+            const have = new Set(queries.map((q) => q.keywords.trim().toLowerCase())) // one may have been added by hand since
+            const added = picked.filter(({ title }) => !have.has(title.toLowerCase())).map(({ title, cv }) => ({ ...BLANK, keywords: title, master: cvs.length > 1 ? cv : '' }))
+            if (added.length > 0) void add(added)
+          }}
+          onCancel={() => setSuggested(null)}
+        />
+      )}
       <Problems errors={config.problemsAt('search.queries')} />
+    </div>
+  )
+}
+
+/** Job titles the AI suggests. None is ticked: each search finds more postings, and scoring them takes model calls. */
+function Suggested({ searches, showCv, onAdd, onCancel }: { searches: SearchSuggestion[]; showCv: boolean; onAdd: (picked: SearchSuggestion[]) => void; onCancel: () => void }) {
+  const [ticked, setTicked] = useState<string[]>([])
+  return (
+    <div role="group" aria-label="Suggested searches" data-escape="own" className="my-1 rounded-lg border p-3" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
+      <p className="mb-1 text-xs text-muted-foreground">Suggested from your CV. Each search adds jobs to score, so tick only the ones you want.</p>
+      {searches.map(({ title, cv }, i) => (
+        <Label key={title} className="min-h-9 cursor-pointer gap-3 font-normal pointer-coarse:min-h-11">
+          <Checkbox autoFocus={i === 0} checked={ticked.includes(title)} onCheckedChange={(on) => setTicked(on === true ? [...ticked, title] : ticked.filter((t) => t !== title))} />
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+          {showCv && cv && <span className="max-w-1/2 truncate text-xs text-muted-foreground">Score with {cv}</span>}
+        </Label>
+      ))}
+      <div className="mt-2 flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="sm" disabled={ticked.length === 0} onClick={() => onAdd(searches.filter(({ title }) => ticked.includes(title)))}>
+          {ticked.length > 0 ? `Add ${ticked.length}` : 'Add'}
+        </Button>
+      </div>
     </div>
   )
 }
