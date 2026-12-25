@@ -48,7 +48,7 @@ def load_material(config_dir: Path | None = None) -> Material:
     folder = config_dir or paths.config_dir()
     profile_file = folder / "profile.yaml"
     if not profile_file.is_file():
-        raise ConfigError(f"no {profile_file}: run `jobbot init`, then fill it in (Settings → Profile)")
+        raise ConfigError(f"no {profile_file}: run `jobbot init`, then fill it in (Settings → About you)")
     profile = CandidateProfile.model_validate(load_yaml(profile_file))
     masters = load_masters(folder / "masters")
     if not masters:

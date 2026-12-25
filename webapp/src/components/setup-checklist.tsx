@@ -6,9 +6,9 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 const ITEMS: Record<SetupId, { title: string; action: string }> = {
-  profile: { title: 'Fill in your profile', action: 'Edit profile' },
-  masters: { title: 'Add your own master CVs', action: 'Edit masters' },
-  preferences: { title: 'Write what jobs you want', action: 'Edit preferences' },
+  profile: { title: 'Fill in your details', action: 'Fill in' },
+  masters: { title: 'Add your CV', action: 'Upload a CV' },
+  preferences: { title: 'Write what jobs you want', action: 'Write it' },
   searches: { title: 'Choose what to search for', action: 'Set searches' },
   first_run: { title: 'Run the pipeline once', action: 'Run' },
   linkedin: { title: 'Sign in to LinkedIn', action: 'Sign in' },

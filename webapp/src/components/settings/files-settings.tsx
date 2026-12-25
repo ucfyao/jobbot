@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorText } from '@/lib/format'
+import { saysSomething } from '@/lib/markdown'
 import { useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 import type { FileGroup } from './file-groups'
@@ -27,13 +28,6 @@ const ABOUT: Record<string, string> = {
 }
 
 const label = (name: string) => name.replace(/^masters\//, '')
-
-/** Whether Markdown says anything once comments and headings are left out (the server's has_text). */
-const saysSomething = (markdown: string) =>
-  markdown
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .split('\n')
-    .some((line) => line.trim() && !line.trimStart().startsWith('#'))
 
 interface Props {
   name: string // the open file, kept by the app so other pages can open one
@@ -163,7 +157,7 @@ export function FilesSettings({ files: all, groups, onSaved, name: requested, on
               ))}
               {group.title === 'Master CVs' && masters.length === 0 && (
                 <p className="px-2 text-xs text-muted-foreground">
-                  No master CV yet. Add one per kind of role you apply for (for example "main"), and put everything true in it: tailoring only picks and rewords. Already have a CV? Ask Claude with the jobbot-facts skill to turn it into one, from what you give it only.
+                  No master CV yet. Add one per kind of role you apply for (for example "main"), and put everything true in it: tailoring only picks and rewords. Already have a CV? Upload it on About you.
                 </p>
               )}
               {group.title === 'Master CVs' && (

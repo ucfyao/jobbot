@@ -43,7 +43,7 @@ def test_a_fresh_install_lists_what_is_left(fresh: TestClient) -> None:
             " sponsorship (yes or no)"
         ),
     }
-    assert left["masters"]["done"] is False and left["masters"]["detail"] == "no master CV yet"
+    assert left["masters"]["done"] is False and left["masters"]["detail"] == "no CV yet"
     assert left["preferences"]["done"] is False and left["preferences"]["detail"] == "nothing written yet"
     assert (
         left["searches"]["done"] is False

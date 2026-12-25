@@ -39,18 +39,19 @@ def setup_view(settings: Settings, config: ConfigDir, conn: sqlite3.Connection) 
     left = missing(CHECKED_STAGES, config.folder)
     items: list[SetupItem] = []
 
+    # The CV first: reading it fills in the contact details.
+    if _labels(left, "masters"):
+        items.append(SetupItem(id="masters", done=False, detail="no CV yet"))
+    elif review.warnings:
+        items.append(SetupItem(id="masters", done=False, detail="; ".join(review.warnings)))
+    else:
+        items.append(SetupItem(id="masters", done=True))
+
     if any(error.startswith("profile.yaml") for error in review.errors):
         items.append(SetupItem(id="profile", done=False, detail="profile.yaml has errors (see above)"))
     else:
         gap = _labels(left, *PROFILE_FACTS)
         items.append(SetupItem(id="profile", done=not gap, detail=f"missing: {gap}" if gap else ""))
-
-    if _labels(left, "masters"):
-        items.append(SetupItem(id="masters", done=False, detail="no master CV yet"))
-    elif review.warnings:
-        items.append(SetupItem(id="masters", done=False, detail="; ".join(review.warnings)))
-    else:
-        items.append(SetupItem(id="masters", done=True))
 
     wrote = not _labels(left, "preferences")
     items.append(SetupItem(id="preferences", done=wrote, detail="" if wrote else "nothing written yet"))

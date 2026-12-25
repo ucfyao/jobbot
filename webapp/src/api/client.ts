@@ -1,4 +1,4 @@
-import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatesView, StatsView, TaskState } from './types'
+import type { Account, AddJob, Added, Answer, ConfigSaved, ConfigText, ConfigView, CvImported, FieldProblem, FormFile, InterviewBoard, JobDetail, JobPage, JobQuery, Lane, MailStage, MailView, Moved, Note, Outcome, ReviewDecision, Overview, RunDetail, RunSummary, ScheduleView, SetupView, StatesView, StatsView, TaskState } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -99,6 +99,9 @@ export const deleteMaster = (name: string) => request<void>(`/api/config/file?na
 /** Set single values by path ("gate.match_threshold"); null unsets one. The rest of the file stays as it is. */
 export const saveConfigValues = (name: FormFile, values: Record<string, unknown>) =>
   post<ConfigSaved>('/api/config/values', { name, values }, 'PATCH')
+/** Reads a CV (a PDF, or its text) and saves nothing. One model call. */
+export const importCv = (cv: File | string) =>
+  request<CvImported>('/api/cv/import', { method: 'POST', headers: { 'Content-Type': typeof cv === 'string' ? 'text/plain' : 'application/pdf' }, body: cv })
 
 export const addJob = (job: AddJob) => post<Added>('/api/jobs', job)
 export const getAccounts = () => request<Account[]>('/api/accounts')

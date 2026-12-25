@@ -25,6 +25,9 @@ function changes(key: string, before: unknown, after: unknown): Record<string, u
   return Object.fromEntries(names.map((name) => [`${key}.${name}`, after[name]]))
 }
 
+// What the person knows a file as.
+const FORM_NAMES: Partial<Record<FormFile, string>> = { 'profile.yaml': 'your details', 'answers.yaml': 'your answers for forms' }
+
 /**
  * A draft of some top-level sections of one config file. Saving sends the changed values together, so what
  * was edited elsewhere since stays; the server writes the file once, keeping its comments, or not at all.
@@ -44,7 +47,7 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
   const changed = values && draft ? keys.filter((k) => !same(toFile(k, values[k]), toFile(k, draft[k]))) : []
   const blocking = draft ? check(draft) : []
   const all = [...blocking, ...problems]
-  useUnsaved(file, changed.length > 0 || blocking.length > 0)
+  useUnsaved(FORM_NAMES[file] ?? file, changed.length > 0 || blocking.length > 0)
 
   // The config is fetched on demand only (on opening and after a save), so new values replace the draft.
   const valuesKey = JSON.stringify(values ? keys.map((k) => values[k]) : null)
@@ -63,7 +66,7 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
     setProblems([])
     try {
       const result = await saveConfigValues(file, Object.assign({}, ...changed.map((key) => changes(key, toFile(key, values?.[key]), toFile(key, draft[key])))))
-      toast.success(`Saved ${file}`)
+      toast.success('Saved', { id: 'settings-saved' })
       for (const warning of result.warnings) toast.warning(warning)
       onSaved()
     } catch (error) {
@@ -240,15 +243,7 @@ export function SaveBar({ forms }: { forms: Savable[] }) {
             {problems} field{problems === 1 ? '' : 's'} to fix
           </span>
         ) : (
-          <>
-            Unsaved changes to{' '}
-            {dirty.map((f, i) => (
-              <span key={f.file}>
-                {i > 0 && ', '}
-                <code className="text-xs">{f.file}</code>
-              </span>
-            ))}
-          </>
+          'Unsaved changes'
         )}
       </span>
       <div className="ml-auto flex gap-2">
