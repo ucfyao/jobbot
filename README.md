@@ -84,9 +84,10 @@ flowchart LR
 | apply | Checks the posting is open, fills the form, stops at submit | a few calls per form |
 | track | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
 
-Each stage stops at its own daily cap (**Run → Models and limits**), and the stages after it go on with theirs;
-what is left carries over to the next run, and the run's summary says how many still wait. When your
-subscription's limit is reached, every model stage pauses until the next day. Jobs you add by hand go
+Each stage stops at its own daily cap (**Settings → Models and limits**), and the stages after it go on with theirs;
+what is left carries over to the next run, and the run's summary says how many still wait. When a
+subscription's limit is reached, the stages that use that program stop until it resets, and those on the
+other program go on. Jobs you add by hand go
 first. After them, enriching and scoring take the newest postings and tailoring the highest scores. After every run, and after every apply, jobbot writes a **brief**: what
 waits for you, what changed, and how many calls it used. It goes where `notify` says: a file, a macOS
 notification, any command. In the dashboard, the run log docked at the bottom shows each run as it
@@ -252,13 +253,19 @@ The defaults work. In **Run**, each under the step it belongs to:
   CVs already waiting, and ones you moved back, stay with you. *Send without asking* (Apply) sends good
   applications. Both are off by default and use one score, and one with something to check always waits for you.
 - *Write a cover letter once approved* (Tailor CV, on by default). With it on, a run of Apply writes a missing
-  letter first, and leaves the application in *Applying* when it cannot be written.
+  letter first, and leaves the application in *Applying* when it cannot be written. With the calls a day of
+  *Write cover letters* set to Off, Apply does not wait for one.
 - Sites you apply on yourself (Apply): their jobs are found and scored all the same, and the form is handed to you.
-- The provider, `claude` or `codex`, and for each step its model and calls a day (Models and limits). Tailor CV
-  and Apply say so when a step's calls a day are fewer than what you ask of one run. Start low, and raise
-  them once you have seen what a run uses.
+- The password for job sites that need an account (Apply).
+- The program (`claude` or `codex`), the model and the calls a day of the step, under *Models and limits* at the
+  end of it. Tailor CV and Apply say so when the calls a day are fewer than what you ask of one run.
 
-By default, sonnet scores and answers, and opus tailors. A model named for one provider is not used with the
+**Settings → Models and limits** has the same choices for every step on one page, the default program, how much of
+your subscriptions is used and when they reset, and the calls and tokens of the last 14 days. Failed calls and
+retries count too. Start low, and raise the calls a day once you have seen what a run uses. jobbot keeps when each
+call was made, its model, its tokens and how it ended, for 90 days, and never what was asked or answered.
+
+By default, on Claude, opus tailors, and sonnet scores, checks, writes letters and fills in forms. A model named for one provider is not used with the
 other: the step then runs on that program's own default.
 
 ### 4. Check it
@@ -485,7 +492,7 @@ ready in the meantime. Jobs on company sites apply without it.
 <summary><b>"stopped early: daily cap of N calls for 'draft' reached"</b></summary>
 
 That is the cap working as intended. Only that stage stops; the others go on with their own caps, and
-the rest carries over to the next run. Raise it in **Run → Models and limits** if you want more per day.
+the rest carries over to the next run. Raise it in **Settings → Models and limits** if you want more per day.
 Tailoring takes about 2-3 calls per CV, because of the fabrication check and its retries.
 </details>
 

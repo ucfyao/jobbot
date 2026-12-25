@@ -143,8 +143,9 @@ Matched ─ Applying ─ Applied ─ Interview ─ Offer
 
 ### `drafted` · Matched
 - **Leaves:** to `ready` with **Apply** (key **R**, the selection bar, `jobbot review --ready`), which also
-  has its cover letter written when `draft.cover_on_ready` is on; to `ready` as its CV is written, when
-  `draft.skip_review` is on, the score is high enough and there is nothing to check;
+  has its cover letter written when `draft.cover_on_ready` is on and its calls a day are not Off; to
+  `ready` as its CV is written, when `draft.skip_review` is on, the score is high enough and there is
+  nothing to check;
   to `skipped` with **Skip** (key **S**).
 - **Undo:** Apply offers **Undo**, which takes it back to Matched.
 - **You see:** the CV beside the job, **Edit**, **Regenerate**, **Skip**, **Apply**.
