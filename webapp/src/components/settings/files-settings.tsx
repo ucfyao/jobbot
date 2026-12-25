@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils'
 import type { FileGroup } from './file-groups'
 
 const ABOUT: Record<string, string> = {
-  'profile.yaml': 'Your details, as on the Profile page.',
+  'profile.yaml': 'Your details, as on About you.',
   'answers.yaml': 'Fixed answers to application form questions, matched by keywords.',
   'preferences.md': 'What jobs you want, in your words. Scoring reads it.',
   'cover_template.md': 'Style guide for cover letters.',

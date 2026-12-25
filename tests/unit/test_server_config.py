@@ -282,3 +282,9 @@ def test_a_search_that_names_a_missing_cv_is_reported(client: TestClient, config
     assert ConfigDir(config_dir).review().searches == [
         "the search 'Data Engineer' uses the CV 'gone', which is not there: the default one is used"
     ]
+
+
+def test_a_refused_value_is_explained_in_plain_words(client: TestClient) -> None:
+    body = {"name": "profile.yaml", "values": {"personal.phone": "call me"}}
+    errors = client.patch("/api/config/values", json=body).json()["detail"]["errors"]
+    assert errors[0]["message"] == "a phone number holds digits, spaces, dashes and brackets only"

@@ -1,5 +1,5 @@
 import { PlusIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { AnswersValues, CvImported, FieldProblem, ProfileValues } from '@/api/types'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { COUNTRY_LIST, CountryList } from '@/lib/countries'
 import { saysSomething } from '@/lib/markdown'
+import { joinPhone, type Phone, splitPhone } from '@/lib/phone'
 import { YourCv } from './cv-list'
 import { ANSWER_KEYS, type AnswersForm, FixedAnswers, answerProblems, salaryRule } from './fixed-answers'
 import { LongInput, Problems, SaveBar, Section, TagInput, useConfigForm } from './form-kit'
@@ -17,7 +18,7 @@ import { useTextFile } from './use-text-file'
 const KEYS = ['personal', 'work_authorization', 'availability', 'education_level', 'skills_boundary', 'resume_facts'] as const
 
 interface Contact {
-  key: Exclude<keyof ProfileValues['personal'], 'address'>
+  key: Exclude<keyof ProfileValues['personal'], 'address' | keyof Phone>
   label: string
   placeholder?: string
   type?: 'email' | 'tel' | 'url'
@@ -40,17 +41,6 @@ const CONTACT: Contact[] = [
     hint: 'This does not look like an email address.',
     required: true,
   },
-  {
-    key: 'phone_country_code',
-    label: 'Phone country code',
-    placeholder: '+44',
-    type: 'tel',
-    autoComplete: 'tel-country-code',
-    looksRight: /^\+\d{1,3}$/,
-    hint: 'A + and 1 to 3 digits, such as +44.',
-    required: true,
-  },
-  { key: 'phone', label: 'Phone number', placeholder: 'without the country code', type: 'tel', autoComplete: 'tel-national', required: true },
   { key: 'location', label: 'Location', placeholder: 'Where you live', required: true },
   {
     key: 'linkedin_url',
@@ -166,10 +156,10 @@ export function ProfileSettings({ values, answers, cvs, onSaved, onOpenFile }: P
       delete given.phone // a number and its code belong together
       delete given.phone_country_code
     }
-    const empty = Object.entries(given).filter(([key, value]) => value && !personal[key as Contact['key']].trim())
+    const empty = Object.entries(given).filter(([key, value]) => value && !personal[key as Contact['key'] | keyof Phone].trim())
     if (empty.length === 0) return
     latest.current.set('personal', { ...personal, ...Object.fromEntries(empty) })
-    setFilled(empty.length)
+    setFilled(empty.filter(([key]) => key !== 'phone_country_code').length) // the phone is one field
   }
 
   const d = form.draft
@@ -197,8 +187,7 @@ export function ProfileSettings({ values, answers, cvs, onSaved, onOpenFile }: P
     [!d.personal.first_name.trim(), 'first name', 'p-first_name'],
     [!d.personal.last_name.trim(), 'last name', 'p-last_name'],
     [!d.personal.email.trim(), 'email', 'p-email'],
-    [!d.personal.phone_country_code.trim(), 'phone country code', 'p-phone_country_code'],
-    [!d.personal.phone.trim(), 'phone', 'p-phone'],
+    [!d.personal.phone_country_code.trim() || !d.personal.phone.trim(), 'phone', 'p-phone'],
     [!d.personal.location.trim(), 'location', 'p-location'],
     [!status.value.trim(), 'work rights', 'p-status'],
     [sponsorship !== 'yes' && sponsorship !== 'no', 'sponsorship', 'p-sponsorship'],
@@ -232,7 +221,10 @@ export function ProfileSettings({ values, answers, cvs, onSaved, onOpenFile }: P
         )}
         <FieldGroup className="grid gap-4 sm:grid-cols-2">
           {CONTACT.map((contact) => (
-            <ContactField key={contact.key} form={form} contact={contact} />
+            <Fragment key={contact.key}>
+              <ContactField form={form} contact={contact} />
+              {contact.key === 'email' && <PhoneField form={form} />}
+            </Fragment>
           ))}
         </FieldGroup>
       </Section>
@@ -386,6 +378,42 @@ function ContactField({ form, contact: { key, label, looksRight, hint, required,
         </p>
       )}
       <Problems errors={form.problemsAt(`personal.${key}`)} />
+    </Field>
+  )
+}
+
+/** One field for the phone, typed as people write it; the profile keeps the country code apart, as many forms ask for it. */
+function PhoneField({ form }: { form: ProfileForm }) {
+  const [typed, setTyped] = useState<string | null>(null) // as typed, while in the field
+  const { phone_country_code = '', phone = '' } = form.draft?.personal ?? {}
+  const noCode = typed === null && phone.trim() !== '' && !phone_country_code.trim()
+  const invalid = form.invalid('personal.phone') || form.invalid('personal.phone_country_code')
+  return (
+    <Field>
+      <FieldLabel htmlFor="p-phone">
+        Phone <Required />
+      </FieldLabel>
+      <Input
+        id="p-phone"
+        type="tel"
+        autoComplete="tel"
+        placeholder="With the country code, e.g. +44 7700 900123"
+        aria-required
+        aria-invalid={invalid || undefined}
+        aria-describedby={noCode ? 'p-phone-hint' : undefined}
+        value={typed ?? joinPhone({ phone_country_code, phone })}
+        onBlur={() => setTyped(null)}
+        onChange={(e) => {
+          setTyped(e.target.value)
+          if (form.draft) form.set('personal', { ...form.draft.personal, ...splitPhone(e.target.value) })
+        }}
+      />
+      {noCode && (
+        <p id="p-phone-hint" className="text-sm text-amber-700 dark:text-amber-400">
+          Start with your country code, such as +44.
+        </p>
+      )}
+      <Problems errors={[...form.problemsAt('personal.phone_country_code'), ...form.problemsAt('personal.phone')]} />
     </Field>
   )
 }
