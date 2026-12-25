@@ -58,6 +58,7 @@ def test_stages_that_use_no_personal_facts_need_nothing(empty_config_dir: Path) 
         (lambda d: d["personal"].update(phone_country_code=""), [("phone", "apply")]),
         (lambda d: d["personal"].update(location=""), [("location", "score")]),
         (lambda d: d.update(work_authorization={}), [("work_rights", "score"), ("sponsorship", "apply")]),
+        (lambda d: d["work_authorization"].update(status=" "), [("work_rights", "score")]),
         (lambda d: d["work_authorization"].update(sponsorship_needed="maybe"), [("sponsorship", "apply")]),
         (lambda d: d.update(skills_boundary={"languages": []}), [("skills", "draft")]),
     ],

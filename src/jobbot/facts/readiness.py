@@ -109,7 +109,7 @@ NEEDS: dict[str, Need] = {
         "work rights",
         PROFILE,
         "scoring checks what a posting asks of your work rights",
-        lambda f: bool(_rights(f)),
+        lambda f: bool(_rights(f).get("status")),
     ),
     "sponsorship": Need(
         "profile.work_authorization.sponsorship_needed",
