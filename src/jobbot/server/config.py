@@ -184,9 +184,10 @@ class ConfigDir:
         warnings: list[str] = []
         if not errors:
             try:
-                warnings = master_warnings(load_material(self.folder))
-            except (ConfigError, ValueError) as error:
-                errors.append(str(error))
+                material = load_material(self.folder)
+            except (ConfigError, ValueError):
+                material = None  # no profile or no master CV yet: readiness asks for them, per stage
+            warnings = master_warnings(material) if material else []
         try:
             load_plugins(self.folder / "plugins")
         except PluginError as error:
