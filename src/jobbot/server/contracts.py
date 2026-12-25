@@ -390,15 +390,37 @@ class ScheduleRequest(BaseModel):
 
 
 class SetupItem(BaseModel):
-    id: Literal["profile", "masters", "searches", "first_run", "linkedin", "gmail", "schedule"]
+    id: Literal[
+        "profile",
+        "masters",
+        "preferences",
+        "searches",
+        "first_run",
+        "linkedin",
+        "gmail",
+        "schedule",
+        "answers",
+    ]
     done: bool
     optional: bool = False
     detail: str = ""  # why it is not done
 
 
+class MissingItem(BaseModel):
+    """A fact a stage needs that is not filled in (facts/readiness.py)."""
+
+    stage: str
+    key: str
+    what: str
+    label: str
+    where: str
+    why: str
+
+
 class SetupView(BaseModel):
     errors: list[str]  # config that would make the next run fail
     items: list[SetupItem]
+    missing: list[MissingItem] = Field(default_factory=list)  # per fact, for the Run dialog
 
 
 MailStage = Literal["applied", "replied", "interview", "offer", "rejected", "no_change"]
