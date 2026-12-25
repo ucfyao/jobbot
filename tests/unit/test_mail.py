@@ -56,9 +56,9 @@ class FakeLLM:
         self.calls = 0
 
     async def complete(self, stage: str, prompt: str, schema: type, *, use_cache: bool = True) -> Route:
-        assert stage == "mail" and not use_cache
+        assert stage == "read_replies" and not use_cache
         if self.limit is not None and self.calls >= self.limit:
-            raise QuotaExceeded("daily cap of 1 calls for 'mail' reached")
+            raise QuotaExceeded("daily cap of 1 calls for 'read_replies' reached")
         self.calls += 1
         subject = prompt.split("Subject: ", 1)[1].split("\n", 1)[0]
         return self.routes[subject]

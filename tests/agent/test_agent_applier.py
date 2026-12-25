@@ -47,7 +47,7 @@ class ScriptedAgent:
         self.calls: list[dict[str, Any]] = []
 
     def check(self, stage: str) -> None:
-        assert stage == "apply"
+        assert stage == "fill_in_forms"
 
     async def run_agent(
         self, stage: str, task: str, *, system: str, mcp_config: Path, allowed_tools: list[str]
@@ -140,7 +140,7 @@ async def test_dry_run_fills_the_form_and_sends_nothing(tmp_path: Path) -> None:
         ("Email", "config"),
     ]
     call = agent.calls[0]
-    assert call["stage"] == "apply" and call["tools"] == ["mcp__jobbot-browser"]
+    assert call["stage"] == "fill_in_forms" and call["tools"] == ["mcp__jobbot-browser"]
     assert call["spec"]["args"][:2] == ["-m", "jobbot.mcp.server"]
     assert "Do not send the application yourself" in call["system"]
     assert "A field that makes you choose" in call["system"]  # menus plugin, for every form

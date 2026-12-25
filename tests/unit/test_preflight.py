@@ -26,7 +26,7 @@ def test_the_check_passes_once_everything_is_filled(config_dir: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "command", [["run"], ["run", "score"], ["discover"], ["score"], ["draft"], ["cover"], ["apply"]]
+    "command", [["run"], ["run", "score_jobs"], ["discover"], ["score"], ["draft"], ["cover"], ["apply"]]
 )
 def test_no_stage_starts_before_the_facts_it_needs_are_in(empty_config_dir: Path, command: list[str]) -> None:
     assert runner.invoke(app, ["init"]).exit_code == 0
@@ -48,7 +48,7 @@ def test_a_run_that_cannot_start_says_why_in_the_brief(
     assert runner.invoke(app, ["init"]).exit_code == 0
     if broken_profile:
         (empty_config_dir / "profile.yaml").write_text("first_name: [not, a, text]\n")
-    assert runner.invoke(app, ["run", "score"]).exit_code == 1
+    assert runner.invoke(app, ["run", "score_jobs"]).exit_code == 1
     brief = (tmp_path / "data" / "brief.md").read_text()
     assert "run not started" in brief
     assert all(part in brief for part in why), brief
@@ -56,5 +56,5 @@ def test_a_run_that_cannot_start_says_why_in_the_brief(
 
 def test_stages_that_need_no_facts_still_run_on_a_fresh_init(empty_config_dir: Path) -> None:
     assert runner.invoke(app, ["init"]).exit_code == 0
-    result = runner.invoke(app, ["run", "track"])
+    result = runner.invoke(app, ["run", "check_replies"])
     assert result.exit_code == 0, result.output

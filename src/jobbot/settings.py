@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cache
+from importlib import resources
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -187,67 +189,51 @@ class DraftSettings(ConfigModel):
 
 
 class ProviderSettings(ConfigModel):
-    default: ProviderName = about(
-        "The program that calls the model, on your own subscription: claude or codex.", "claude"
-    )
     claude_bin: str | None = about("Where the claude program is, when jobbot does not find it.", None)
     codex_bin: str | None = about("Where the codex program is, when jobbot does not find it.", None)
     timeout_s: int = about("How many seconds one model call may take.", 600)
 
 
-StageName = Literal[
-    "discover", "enrich", "score", "draft", "judge", "cover", "answer", "apply", "mail", "import"
+CallName = Literal[
+    "read_career_pages",
+    "read_postings",
+    "score_jobs",
+    "write_cvs",
+    "check_cvs",
+    "write_cover_letters",
+    "fill_in_forms",
+    "answer_questions",
+    "read_replies",
+    "read_your_cv",  # started by hand: no daily cap, and not in the file `jobbot init` writes
 ]
-# Model calls a day where settings.yaml says nothing. "import" has no cap: reading a CV, and drafting a
-# text of the person, are started by hand. The others leave room for a full run or two: a few searches find
-# 100 to 200 postings, and a CV takes 2-3 calls.
-CALLS_A_DAY: dict[StageName, int] = {
-    "discover": 20,
-    "enrich": 200,
-    "score": 200,
-    "draft": 50,
-    "judge": 50,
-    "cover": 50,
-    "answer": 100,
-    "apply": 30,
-    "mail": 100,
-}
-# What Claude uses where a step names no model; a step that is not here gets the program's own default.
-RECOMMENDED_MODELS: dict[StageName, str] = {
-    "draft": "opus",
-    "score": "sonnet",
-    "judge": "sonnet",
-    "cover": "sonnet",
-    "answer": "sonnet",
-    "apply": "sonnet",
-}
 
 
-class StageSettings(ConfigModel):
-    """The model of a step, and how often it may be called; the step stops when its calls are used up."""
+class ModelSettings(ConfigModel):
+    """The model of one kind of call, and how often it may be made; its stage stops when they are used up."""
 
     provider: ProviderName | None = about(
-        "claude or codex, for this step only. Left out: providers.default.", None
+        "The program that calls the model, on your own subscription: claude or codex. Left out: the one of "
+        "default.",
+        None,
     )
     model: str | None = about(
-        "The model of this step, such as sonnet. Left out, or a model of the other program: Claude uses opus "
-        "to write CVs and sonnet to score, check, write letters and fill in forms; anything else gets the "
-        "program's own default.",
+        "The model, such as sonnet. Left out, or a model of the other program: the one of default. With a "
+        "provider of its own and no model: that program's own default.",
         None,
     )
     calls_a_day: NonNegativeInt | None = about(
-        "How many times a day this step may call the model; 0 turns it off.", None
-    )  # None: the step's default
+        "How many times a day this call may be made; 0 turns it off.", None
+    )
 
 
-def _stage_defaults(given: dict[StageName, StageSettings]) -> dict[StageName, StageSettings]:
-    """Every step with a daily cap, whatever settings.yaml leaves out."""
-    stages = dict(given)
-    for name, calls in CALLS_A_DAY.items():
-        stage = stages.get(name, StageSettings())
-        if stage.calls_a_day is None:
-            stages[name] = stage.model_copy(update={"calls_a_day": calls})
-    return stages
+Models = dict[Literal["default"] | CallName, ModelSettings]
+
+
+@cache
+def _shipped_models() -> dict[str, dict[str, Any]]:
+    """`models` of the settings.yaml that `jobbot init` writes: the only place the usual values are in."""
+    file = resources.files("jobbot.facts").joinpath("templates", "settings.yaml")
+    return yaml.safe_load(file.read_text(encoding="utf-8"))["models"]
 
 
 class SubmitSettings(ConfigModel):
@@ -311,28 +297,42 @@ class Settings(ConfigModel):
     gate: GateSettings = Field(default_factory=GateSettings)
     draft: DraftSettings = Field(default_factory=DraftSettings)
     providers: ProviderSettings = Field(default_factory=ProviderSettings)
-    stages: dict[StageName, StageSettings] = Field(default_factory=lambda: _stage_defaults({}))
+    models: Models = Field(default_factory=dict, validate_default=True)
     submit: SubmitSettings = Field(default_factory=SubmitSettings)
     track: TrackSettings = Field(default_factory=TrackSettings)
     mail: MailSettings = Field(default_factory=MailSettings)
     notify: NotifySettings = Field(default_factory=NotifySettings)
     server: ServerSettings = Field(default_factory=ServerSettings)
 
-    @field_validator("stages")
+    @field_validator("models")
     @classmethod
-    def _caps(cls, value: dict[StageName, StageSettings]) -> dict[StageName, StageSettings]:
-        return _stage_defaults(value)
+    def _fill_in(cls, value: Models) -> Models:
+        """What the file leaves out is as shipped: a call it does not name, the cap of one it names, and the
+        program of `default`."""
+        models = dict(value)
+        for name, usual in _shipped_models().items():
+            shipped = ModelSettings.model_validate(usual)
+            given = models.get(name)  # type: ignore[call-overload]
+            if given is None:
+                models[name] = shipped  # type: ignore[index]
+            elif name == "default":
+                models["default"] = given.model_copy(update={"provider": given.provider or shipped.provider})
+            elif given.calls_a_day is None:
+                models[name] = given.model_copy(update={"calls_a_day": shipped.calls_a_day})  # type: ignore[index]
+        if models["default"].calls_a_day is not None:
+            raise ValueError("default takes no calls_a_day: each call has its own")
+        return models
 
     @property
     def daily_calls(self) -> dict[str, int]:
-        """The calls each step may make a day; a step that is not here has no cap."""
-        return {name: s.calls_a_day for name, s in self.stages.items() if s.calls_a_day is not None}
+        """How often each call may be made a day; one that is not here has no cap."""
+        return {name: m.calls_a_day for name, m in self.models.items() if m.calls_a_day is not None}
 
     @property
     def writes_letters(self) -> bool:
         """Whether a missing cover letter is written without being asked for: not with its calls Off, when it
         would never come and Apply must not wait for it."""
-        return self.draft.cover_on_ready and self.daily_calls.get("cover") != 0
+        return self.draft.cover_on_ready and self.daily_calls.get("write_cover_letters") != 0
 
     @property
     def data(self) -> paths.DataPaths:
@@ -408,7 +408,7 @@ def explain(error: ValidationError) -> list[tuple[str, str]]:
 
 def help_of(model: type[BaseModel], prefix: str = "") -> dict[str, str]:
     """The explanation of every setting of a file, by its path: "gate.match_threshold". The settings of a
-    list or of the steps go by their name inside one: "search.queries.keywords", "stages.model"."""
+    list or of the models go by their name inside one: "search.queries.keywords", "models.model"."""
     found: dict[str, str] = {}
     for name, info in model.model_fields.items():
         path = f"{prefix}{name}"

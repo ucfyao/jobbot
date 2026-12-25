@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Config } from '@/hooks/useConfig'
 import { callText, CLAUDE_MODELS, modelFor, PROGRAMS, routing } from '@/lib/models'
-import { MODEL_STAGES, type StepId } from '@/lib/steps'
+import { STEPS, type StepId, titleOf } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
 const DEFAULT = 'default'
@@ -23,19 +23,19 @@ const GroupLabel = ({ id, usage }: { id: Program; usage: UsageView | null }) => 
   </SelectLabel>
 )
 
-/** The program and the model of one stage, chosen as one: they always fit together. */
-function ModelPick({ stage, label, config, usage }: { stage: string; label: string; config: Config; usage: UsageView | null }) {
+/** The program and the model of one call, chosen as one: they always fit together. Every other call can follow 'default'. */
+function ModelPick({ call, label, config, usage }: { call: string; label: string; config: Config; usage: UsageView | null }) {
   const [typing, setTyping] = useState(false)
   const done = useRef(false) // Enter and Esc also take the focus away: the field is read once
   if (!config.view?.settings) return null
-  const { settings, recommended_models: recommended } = config.view
-  const { program, model, byDefault } = routing(settings, recommended, stage)
-  const usual = settings.providers.default
+  const { settings } = config.view
+  const { program, model, byDefault } = routing(settings, call)
+  const usual = routing(settings, 'default')
   const value = byDefault ? DEFAULT : `${program}:${model}`
   const claude = program === 'claude' && !byDefault && !CLAUDE_MODELS.includes(model) ? [...CLAUDE_MODELS, model] : CLAUDE_MODELS
   const own = program === 'codex' && !byDefault ? model : '' // the Codex model that was typed
 
-  const save = (provider: Program | null, name: string | null) => void config.saveAll('settings.yaml', { [`stages.${stage}.provider`]: provider, [`stages.${stage}.model`]: name })
+  const save = (provider: Program | null, name: string | null) => void config.saveAll('settings.yaml', { [`models.${call}.provider`]: provider, [`models.${call}.model`]: name })
 
   function choose(next: string) {
     if (next === DEFAULT) return save(null, null)
@@ -80,10 +80,14 @@ function ModelPick({ stage, label, config, usage }: { stage: string; label: stri
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
-        <SelectGroup>
-          <SelectItem value={DEFAULT}>Default ({callText(usual, usual === 'claude' ? (recommended[stage] ?? '') : '')})</SelectItem>
-        </SelectGroup>
-        <SelectSeparator />
+        {call !== DEFAULT && (
+          <>
+            <SelectGroup>
+              <SelectItem value={DEFAULT}>Default ({callText(usual.program, usual.model)})</SelectItem>
+            </SelectGroup>
+            <SelectSeparator />
+          </>
+        )}
         <SelectGroup>
           <GroupLabel id="claude" usage={usage} />
           {claude.map((name) => (
@@ -112,71 +116,54 @@ function ModelPick({ stage, label, config, usage }: { stage: string; label: stri
   )
 }
 
-/** The program every stage uses that has none of its own. */
-function DefaultProgram({ config, usage }: { config: Config; usage: UsageView | null }) {
-  return (
-    <Select value={config.view?.settings?.providers.default} onValueChange={(v) => void config.save('settings.yaml', 'providers.default', v)}>
-      <SelectTrigger className="w-full" aria-label="Default program">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {(Object.keys(PROGRAMS) as Program[]).map((id) => (
-          <SelectItem key={id} value={id} disabled={!isInstalled(usage, id)}>
-            {PROGRAMS[id]}
-            {!isInstalled(usage, id) && ' (not installed)'}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
-}
-
 // One line on a wide pane; on a narrow one the model goes under the name, where its text has room.
 const LINE = 'grid grid-cols-[minmax(0,1fr)_2.5rem_6rem] items-center gap-x-3 gap-y-1.5 @lg/models:grid-cols-[minmax(0,1fr)_13rem_2.5rem_6rem]'
 const HEAD = 'flex items-center gap-1.5 pl-[11px] whitespace-nowrap' // over the text in the fields, not their border
 
-/** The model of each stage of these steps, the calls it made today and how many it may make. With several steps, the default program comes first. */
-export function ModelRows({ steps, config, usage }: { steps: StepId[]; config: Config; usage: UsageView | null }) {
+/** The model of each call, how often it was made today and how often it may be; the calls are the lines of `models` in
+ *  settings.yaml. With `step`, only those of that step; without, the default model comes first. */
+export function ModelRows({ step, config, usage }: { step?: StepId; config: Config; usage: UsageView | null }) {
   const settings = config.view?.settings
   if (!settings) return null
+  const inStep = STEPS.find(({ id }) => id === step)?.calls
+  const rows = Object.entries(settings.models).flatMap(([call, { calls_a_day: cap }]) => (cap !== null && (inStep?.includes(call) ?? true) ? [{ call, cap, title: titleOf(call) }] : []))
   return (
     <div className="@container/models text-sm">
-      {steps.length > 1 && (
+      {!step && (
         <div className={cn(LINE, 'mb-3 border-b pb-3')}>
           <div className="min-w-0 @max-lg/models:col-span-full">
-            Default program
-            <Problems errors={config.problemsAt('providers.default')} />
+            Default model
+            <Problems errors={config.problemsAt('models.default')} />
           </div>
           <div className="min-w-0 @max-lg/models:col-span-full">
-            <DefaultProgram config={config} usage={usage} />
+            <ModelPick call={DEFAULT} label="Default" config={config} usage={usage} />
           </div>
         </div>
       )}
       <div className={cn(LINE, 'mb-2 text-xs text-muted-foreground')}>
         <span className="@max-lg/models:hidden" />
         <span className={cn(HEAD, '@max-lg/models:pl-0')}>
-          Model <Help of="Model" text={config.help('settings.stages.model')} />
+          Model <Help of="Model" text={config.help('settings.models.model')} />
         </span>
         <span className="text-right">Today</span>
         <span className={HEAD}>
-          Calls a day <Help of="Calls a day" text={config.help('settings.stages.calls_a_day')} />
+          Calls a day <Help of="Calls a day" text={config.help('settings.models.calls_a_day')} />
         </span>
       </div>
       <div className="space-y-3 @lg/models:space-y-2">
-        {MODEL_STAGES.filter((stage) => steps.includes(stage.step)).map(({ id, title }) => {
-          const cap = settings.stages[id]?.calls_a_day ?? 0
-          const used = usage?.calls_today[id] ?? 0
+        {rows.map(({ call, cap, title }) => {
+          const used = usage?.calls_today[call] ?? 0
           return (
-            <div key={id} role="group" aria-label={title} className={LINE}>
+            <div key={call} role="group" aria-label={title} className={LINE}>
               <div className="min-w-0">
                 {title}
-                <Problems errors={config.problemsAt(`stages.${id}`)} />
+                <Problems errors={config.problemsAt(`models.${call}`)} />
               </div>
               <div className="min-w-0 @max-lg/models:order-last @max-lg/models:col-span-full">
-                <ModelPick stage={id} label={title} config={config} usage={usage} />
+                <ModelPick call={call} label={title} config={config} usage={usage} />
               </div>
               <span className={cn('text-right text-muted-foreground tabular-nums', cap > 0 && used >= cap && 'text-amber-700 dark:text-amber-400')}>{used}</span>
-              <NumberPick tight label={`Calls a day: ${title}`} value={cap} options={[0, 10, 20, 50, 100, 200]} min={0} max={1000} text={(n) => (n === 0 ? 'Off' : String(n))} onChange={(n) => void config.save('settings.yaml', `stages.${id}.calls_a_day`, n)} />
+              <NumberPick tight label={`Calls a day: ${title}`} value={cap} options={[0, 10, 20, 50, 100, 200]} min={0} max={1000} text={(n) => (n === 0 ? 'Off' : String(n))} onChange={(n) => void config.save('settings.yaml', `models.${call}.calls_a_day`, n)} />
             </div>
           )
         })}

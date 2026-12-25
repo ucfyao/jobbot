@@ -14,7 +14,7 @@ from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError
 from jobbot.settings import SearchSettings
 
-STAGE = "import"  # like reading a CV: started by hand, so no daily cap
+CALL = "read_your_cv"  # like reading a CV: started by hand, so no daily cap
 MAX_SEARCHES = 5  # each one more finds more postings to score
 PROMPTS = {"preferences.md": "draft_wants", "cover_template.md": "draft_letter_style"}
 
@@ -53,7 +53,7 @@ def _material(facts: Facts, written: str) -> str:
 async def draft_text(llm: LLM, name: str, facts: Facts, written: str) -> str:
     """A draft of the file `name`, which holds `written` now."""
     system = prompts.load(PROMPTS[name]).render()
-    found = await llm.complete(STAGE, _material(facts, written), Draft, system=system, use_cache=False)
+    found = await llm.complete(CALL, _material(facts, written), Draft, system=system, use_cache=False)
     if not found.text.strip():
         raise ProviderError("the reply was empty")
     return found.text.strip() + "\n"
@@ -66,7 +66,7 @@ async def suggest_searches(llm: LLM, facts: Facts) -> list[SuggestedSearch]:
     off = [q.keywords.strip() for q in facts.settings.search.queries if not q.enabled]
     if off:
         prompt += "\n=== Searches they have turned off (do not suggest these) ===\n" + "\n".join(off) + "\n"
-    found = await llm.complete(STAGE, prompt, Suggestions, system=system, use_cache=False)
+    found = await llm.complete(CALL, prompt, Suggestions, system=system, use_cache=False)
     seen = {query.keywords.strip().casefold() for query in facts.settings.search.queries}
     fresh: list[SuggestedSearch] = []
     for item in found.searches:

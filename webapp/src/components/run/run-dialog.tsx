@@ -22,7 +22,7 @@ import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
 import { programName, resetText, stoppedFor } from '@/lib/models'
 import { show as goTo } from '@/lib/show'
-import { type RunChoice, STEPS, type StepId, waiting } from '@/lib/steps'
+import { type RunChoice, STEPS, type StepId, titleOf, waiting } from '@/lib/steps'
 import { leave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 
@@ -34,16 +34,16 @@ export type RunPane = StepId | 'daily'
 const DAILY = { id: 'daily', title: 'Daily run' } as const
 
 // Where in settings.yaml the settings of a pane are. The daily run is not in a file.
-const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find: 'search', score: 'gate', draft: 'draft', apply: 'submit', track: 'track' }
+const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find_jobs: 'search', score_jobs: 'gate', write_cvs: 'draft', apply_to_jobs: 'submit', check_replies: 'track' }
 
 /** Whether Apply sends by itself: the one setting to see without opening its step. */
 const howItSends = (autoSubmit: boolean, dryRun: boolean) => (dryRun ? 'Dry run' : autoSubmit ? 'Sends by itself' : 'Asks first')
 
 // What a run needs that is filled in here: the step it belongs to, in a few words, and its field.
 export const TO_ADD: Record<string, { pane: StepId; text: string; field: string } | undefined> = {
-  country: { pane: 'find', text: 'Choose a country', field: 'run-country' },
-  searches: { pane: 'find', text: 'Add a search', field: 'run-searches' },
-  preferences: { pane: 'score', text: 'Say what you want', field: 'run-wants' },
+  country: { pane: 'find_jobs', text: 'Choose a country', field: 'run-country' },
+  searches: { pane: 'find_jobs', text: 'Add a search', field: 'run-searches' },
+  preferences: { pane: 'score_jobs', text: 'Say what you want', field: 'run-wants' },
 }
 
 // What a run needs that is filled in on the Settings page. The details are next to each other there: several count as one thing to do.
@@ -114,8 +114,8 @@ export function RunDialog({
   const stages = ticked.flatMap((step) => step.stages)
   const blocking = missing.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key)))
   const companies = Object.values(config.view?.employers ?? {}).some((list) => list.length > 0)
-  const nowhere = settings !== null && choice.steps.includes('find') && settings.search.sites.length === 0 && !companies
-  const current = STEPS.find((step) => step.id === pane) ?? DAILY
+  const nowhere = settings !== null && choice.steps.includes('find_jobs') && settings.search.sites.length === 0 && !companies
+  const paneTitle = pane === 'daily' ? DAILY.title : titleOf(pane)
 
   /** The first thing a step still needs. */
   const toAdd = (id: RunPane) => missing.map((item) => TO_ADD[item.key]).find((add) => add?.pane === id)
@@ -126,7 +126,7 @@ export function RunDialog({
   /** What stands beside a name on the left: only what matters without opening it. */
   function note(id: RunPane): string {
     if (id === 'daily') return schedule.data?.installed ? (schedule.data.at ?? 'On') : 'Off'
-    if (id === 'apply' && settings) return howItSends(settings.submit.auto_submit, choice.dryRun)
+    if (id === 'apply_to_jobs' && settings) return howItSends(settings.submit.auto_submit, choice.dryRun)
     return ''
   }
 
@@ -144,8 +144,8 @@ export function RunDialog({
     try {
       if (!(await config.saved())) return // the refused setting is marked in its pane
       const submit = settings?.submit
-      if (submit?.auto_submit && !choice.dryRun && choice.steps.includes('apply')) {
-        const sends = `Up to ${submit.max_per_run} applications that score ${submit.auto_min_score} and up are sent without asking you${settings?.draft.skip_review && choice.steps.includes('draft') ? ', CVs written in this run included' : ''}. A sent application cannot be taken back.`
+      if (submit?.auto_submit && !choice.dryRun && choice.steps.includes('apply_to_jobs')) {
+        const sends = `Up to ${submit.max_per_run} applications that score ${submit.auto_min_score} and up are sent without asking you${settings?.draft.skip_review && choice.steps.includes('write_cvs') ? ', CVs written in this run included' : ''}. A sent application cannot be taken back.`
         if (!(await confirmed({ title: 'Run and send applications?', text: sends, action: 'Run and send' }))) return
       }
       await startRun(ticked.flatMap((step) => step.stages), { dryRun: choice.dryRun })
@@ -163,7 +163,7 @@ export function RunDialog({
     setStarting(true)
     try {
       if (!(await config.saved())) return
-      await startRun(['track'])
+      await startRun(['check_replies'])
       onOpenChange(false)
       onStarted()
     } catch (e) {
@@ -264,10 +264,10 @@ export function RunDialog({
               {STEPS.map((step) =>
                 entry(
                   step.id,
-                  step.title,
+                  titleOf(step.id),
                   <Checkbox
                     className={cn('ml-2.5', TICK)}
-                    aria-label={`Run ${step.title}`}
+                    aria-label={`Run ${titleOf(step.id)}`}
                     checked={choice.steps.includes(step.id)}
                     onCheckedChange={() => onChoice({ steps: STEPS.map((s) => s.id).filter((id) => (id === step.id) !== choice.steps.includes(id)) })}
                   />,
@@ -277,14 +277,14 @@ export function RunDialog({
             <ul className="mt-2 border-t pt-2">{entry(DAILY.id, DAILY.title)}</ul>
           </nav>
 
-          <section key={pane} aria-label={current.title} className={cn('min-h-0 overflow-y-auto px-5 py-4', !inPane && 'max-md:hidden')}>
+          <section key={pane} aria-label={paneTitle} className={cn('min-h-0 overflow-y-auto px-5 py-4', !inPane && 'max-md:hidden')}>
             <div className="flex min-h-7 items-center gap-3">
               <Button variant="outline" size="sm" className="md:hidden" onClick={() => leavePane(() => setInPane(false))}>
                 <ArrowLeftIcon /> Steps
               </Button>
-              <h3 className="mr-auto font-medium">{current.title}</h3>
+              <h3 className="mr-auto font-medium">{paneTitle}</h3>
               {pane !== 'daily' && settings && (
-                <TextToggle of={current.title} on={asText} onClick={() => (asText ? leavePane() : openText())} />
+                <TextToggle of={paneTitle} on={asText} onClick={() => (asText ? leavePane() : openText())} />
               )}
             </div>
             {asText && <p className="text-sm text-muted-foreground">settings.yaml</p>}
@@ -312,11 +312,11 @@ export function RunDialog({
               />
             ) : (
               <>
-                {pane === 'find' && <FindPane {...{ config, settings }} />}
-                {pane === 'score' && <ScorePane {...{ config, settings }} />}
-                {pane === 'draft' && <DraftPane {...{ config, settings }} />}
-                {pane === 'apply' && <ApplyPane {...{ config, settings, choice, onChoice, setup }} onSetup={toSetup} />}
-                {pane === 'track' && <TrackPane {...{ config, settings, setup }} onSetup={toSetup} onCheck={busy || starting || configErrors.length > 0 ? undefined : () => leavePane(() => void check())} />}
+                {pane === 'find_jobs' && <FindPane {...{ config, settings }} />}
+                {pane === 'score_jobs' && <ScorePane {...{ config, settings }} />}
+                {pane === 'write_cvs' && <DraftPane {...{ config, settings }} />}
+                {pane === 'apply_to_jobs' && <ApplyPane {...{ config, settings, choice, onChoice, setup }} onSetup={toSetup} />}
+                {pane === 'check_replies' && <TrackPane {...{ config, settings, setup }} onSetup={toSetup} onCheck={busy || starting || configErrors.length > 0 ? undefined : () => leavePane(() => void check())} />}
                 <StepModels step={pane} {...{ config, settings }} />
               </>
             )}

@@ -59,7 +59,7 @@ def cli(*args: str) -> str:
 def test_real_postings_reach_the_send_button(data: Path) -> None:
     for url in URLS:
         print(cli("add", url))
-    print(cli("run", "enrich", "score", "draft"))
+    print(cli("run", "read_postings", "score_jobs", "write_cvs"))
 
     settings = load_settings()
     conn = connect(settings.data.db)

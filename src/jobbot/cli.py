@@ -17,6 +17,7 @@ from jobbot import paths
 from jobbot.db.connect import connect
 from jobbot.db.repo import add_discovered, count_by_status, known_job_note
 from jobbot.domain.models import RawJob, Status
+from jobbot.domain.stages import Stage
 from jobbot.domain.state import WORDS
 from jobbot.settings import ConfigError, Employers, Settings, load_employers, load_settings
 
@@ -133,7 +134,7 @@ def discover(
     from jobbot.sources.registry import build_sources
 
     settings, employers = _settings(), _employers()
-    _stop_if_blocked(["discover"])
+    _stop_if_blocked([Stage.FIND_JOBS])
     settings.data.ensure()
     conn = connect(settings.data.db)
 
@@ -232,7 +233,7 @@ def score(
     from jobbot.pipeline.score import score as run_score
 
     settings = _settings()
-    _stop_if_blocked(["score"])
+    _stop_if_blocked([Stage.SCORE_JOBS])
     material = _material()
     conn = connect(settings.data.db)
     report = asyncio.run(
@@ -257,7 +258,7 @@ def draft(
     from jobbot.pipeline.draft import draft as run_draft
 
     settings = _settings()
-    _stop_if_blocked(["draft"])
+    _stop_if_blocked([Stage.WRITE_CVS])
     material = _material()
     settings.data.ensure()
     conn = connect(settings.data.db)
@@ -287,7 +288,7 @@ def _write_covers(settings: Settings, conn: sqlite3.Connection) -> None:
     from jobbot.llm.client import LLM
     from jobbot.pipeline.cover import cover as run_cover
 
-    found = _blocked(["cover"])
+    found = _blocked([Stage.WRITE_COVER_LETTERS])
     if found:  # after `review --ready`, the moves are kept; the letters wait for the missing facts
         typer.secho("no cover letters written yet:", fg=typer.colors.YELLOW)
         _print_blockers(found)
@@ -337,7 +338,7 @@ def review(
 def cover() -> None:
     """Write cover letters for ready applications that have none (review --ready does it too)."""
     settings = _settings()
-    _stop_if_blocked(["cover"])
+    _stop_if_blocked([Stage.WRITE_COVER_LETTERS])
     conn = connect(settings.data.db)
     _write_covers(settings, conn)
     conn.close()
@@ -407,11 +408,11 @@ def apply_cmd(
     from jobbot.pipeline import progress
 
     settings = _settings()
-    _stop_if_blocked(["apply"])
+    _stop_if_blocked([Stage.APPLY_TO_JOBS])
     material = _material()
     conn = connect(settings.data.db)
     letters = settings.writes_letters
-    if letters and repo.count_pending(conn, repo.Stage.COVER):
+    if letters and repo.count_pending(conn, Stage.WRITE_COVER_LETTERS):
         _write_covers(settings, conn)
 
     async def approve(filled: Filled) -> bool:
@@ -431,7 +432,7 @@ def apply_cmd(
                 dry_run=dry_run,
                 limit=limit,
                 need_letter=letters,
-                warn=lambda text: progress.item("apply", "warn", text),
+                warn=lambda text: progress.item(Stage.APPLY_TO_JOBS, "warn", text),
             )
         )
         from jobbot.notify import report_run
@@ -449,13 +450,14 @@ def run(
     stages: Annotated[
         list[str] | None,
         typer.Argument(
-            help="Stages: discover enrich score draft cover track, or all. Default: all, with the letters "
+            help=f"Stages: {', '.join(stage for stage in Stage if stage != Stage.APPLY_TO_JOBS)}; or all. "
+            "Default: all, with the letters "
             "draft.cover_on_ready asks for."
         ),
     ] = None,
 ) -> None:
     """Run pipeline stages in order, then write the brief and send it where settings.notify says."""
-    from jobbot.pipeline.runner import UnknownStage, brief_after, build_stages, complete, resolve
+    from jobbot.pipeline.runner import UnknownStage, brief_after, build_stages, complete, resolve, run_label
     from jobbot.pipeline.runner import run as run_stages
 
     try:
@@ -482,7 +484,7 @@ def run(
         raise typer.Exit(1)
     settings.data.ensure()
     conn = connect(settings.data.db)
-    with _recorded(settings.data.db, "run", "run " + " ".join(names)) as log:
+    with _recorded(settings.data.db, "run", run_label(names)) as log:
         report = asyncio.run(run_stages(names, build_stages(settings, conn)))
         summary, problems = brief_after(conn, settings, report)
         log.summary = summary

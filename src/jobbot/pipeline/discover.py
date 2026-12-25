@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from jobbot.db import repo
 from jobbot.domain.ats import initial_ats
 from jobbot.domain.models import RawJob
+from jobbot.domain.stages import Stage
 from jobbot.pipeline import progress
 from jobbot.settings import SearchSettings
 from jobbot.sources.base import Source, SourceError
@@ -75,7 +76,7 @@ def store(
 
 async def discover(conn: sqlite3.Connection, sources: list[Source], search: SearchSettings) -> DiscoverReport:
     report = DiscoverReport()
-    progress.expect("discover", len(sources) * len(search.searches()))
+    progress.expect(Stage.FIND_JOBS, len(sources) * len(search.searches()))
     for source in sources:
         source_report = SourceReport(source.name)
         report.sources.append(source_report)
@@ -86,7 +87,7 @@ async def discover(conn: sqlite3.Connection, sources: list[Source], search: Sear
             except SourceError as error:
                 source_report.errors.append(f"'{query.keywords}': {error}")
                 log.warning("%s failed for %r: %s", source.name, query.keywords, error)
-                progress.item("discover", "error", f"'{query.keywords}': {error}", label=source.name)
+                progress.item(Stage.FIND_JOBS, "error", f"'{query.keywords}': {error}", label=source.name)
                 continue
             finally:
                 warnings = _drain(source)
@@ -94,7 +95,7 @@ async def discover(conn: sqlite3.Connection, sources: list[Source], search: Sear
             for raw in found:
                 store(conn, raw, search, source_report, query.keywords)
             progress.item(
-                "discover",
+                Stage.FIND_JOBS,
                 "warn" if warnings else "ok",
                 f"'{query.keywords}': {source_report.found - found_before} found,"
                 f" {source_report.new - new_before} new",

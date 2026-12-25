@@ -71,8 +71,6 @@ draft:
   paper: auto
 
 providers:
-  # The program that calls the model, on your own subscription: claude or codex.
-  default: claude
   # Where the claude program is, when jobbot does not find it.
   # claude_bin: /opt/homebrew/bin/claude
   # Where the codex program is, when jobbot does not find it.
@@ -80,22 +78,24 @@ providers:
   # How many seconds one model call may take.
   timeout_s: 600
 
-# The model of each step. A step can hold:
-#   model:        The model of this step, such as sonnet. Left out, or a model of the other program:
-#                 Claude uses opus to write CVs and sonnet to score, check, write letters and fill in
-#                 forms; anything else gets the program's own default.
-#   calls_a_day:  How many times a day this step may call the model; 0 turns it off.
-#   provider:     claude or codex, for this step only. Left out: providers.default.
-stages:
-  discover: {calls_a_day: 20}                 # reading career pages
-  enrich: {calls_a_day: 200}                  # reading a posting in full
-  score: {calls_a_day: 200}
-  draft: {calls_a_day: 50}                    # writing CVs
-  judge: {calls_a_day: 50}                    # checking them
-  cover: {calls_a_day: 50}
-  answer: {calls_a_day: 100}                  # open questions on forms
-  apply: {calls_a_day: 30}                    # filling in forms
-  mail: {calls_a_day: 100}                    # reading replies
+# What jobbot asks a model for, and which one. Each line can hold:
+#   provider:     The program that calls the model, on your own subscription: claude or codex. Left out:
+#                 the one of default.
+#   model:        The model, such as sonnet. Left out, or a model of the other program: the one of
+#                 default. With a provider of its own and no model: that program's own default.
+#   calls_a_day:  How many times a day this call may be made; 0 turns it off.
+# A line you take out is as it was when this file was written.
+models:
+  default: {provider: claude, model: sonnet}
+  read_career_pages: {calls_a_day: 20}
+  read_postings: {calls_a_day: 200}
+  score_jobs: {calls_a_day: 200}
+  write_cvs: {model: opus, calls_a_day: 50}
+  check_cvs: {calls_a_day: 50}
+  write_cover_letters: {calls_a_day: 50}
+  fill_in_forms: {calls_a_day: 30}
+  answer_questions: {calls_a_day: 100}
+  read_replies: {calls_a_day: 100}
 
 submit:
   # Send good applications without asking you. One with something to check always waits for you. A

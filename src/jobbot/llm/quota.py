@@ -1,9 +1,9 @@
 """What stops a model call before it is made, and the record of each one that was.
 
-A stage may make at most `stages.<stage>.calls_a_day` calls a day (the quota_ledger table), whichever
-program makes them; failed ones count too. A program whose subscription limit is reached is stopped until it
-resets (the provider_limits table), or until tomorrow when nobody says when that is. The stages that use
-the other program go on.
+A call may be made at most `models.<call>.calls_a_day` times a day (the quota_ledger table), whichever
+program makes it; failed ones count too. A program whose subscription limit is reached is stopped until it
+resets (the provider_limits table), or until tomorrow when nobody says when that is. The calls that go
+to the other program go on.
 """
 
 from __future__ import annotations
@@ -14,13 +14,14 @@ from datetime import UTC, datetime, time, timedelta
 
 from jobbot.db import repo, usage
 from jobbot.db.connect import transaction
+from jobbot.domain.stages import title
 from jobbot.llm.usage import Attempt, LimitWindow
 
 FULL = 100
 
 
 class QuotaExceeded(RuntimeError):
-    """No call now: the stage used its calls of today, or its program is at the subscription limit."""
+    """No call now: it was made as often as it may be today, or its program is at the subscription limit."""
 
 
 def back_at(until: datetime, now: datetime) -> str:
@@ -45,24 +46,24 @@ class QuotaGuard:
     def day(self) -> str:
         return self.now().astimezone().date().isoformat()
 
-    def remaining(self, stage: str) -> int | None:
-        """Calls left today for `stage`; None means no cap is configured."""
-        cap = self.daily_calls.get(stage)
+    def remaining(self, call: str) -> int | None:
+        """Calls left today for `call`; None means no cap is configured."""
+        cap = self.daily_calls.get(call)
         if cap is None:
             return None
-        return max(cap - repo.quota_used(self.conn, self.day, stage)["calls"], 0)
+        return max(cap - repo.quota_used(self.conn, self.day, call)["calls"], 0)
 
-    def check(self, stage: str, provider: str) -> None:
+    def check(self, call: str, provider: str) -> None:
         now = self.now()
         if until := usage.stopped_until(self.conn, provider, now):
             raise QuotaExceeded(f"{provider.capitalize()} limit reached, back at {back_at(until, now)}")
-        left = self.remaining(stage)
+        left = self.remaining(call)
         if left is not None and left <= 0:
-            raise QuotaExceeded(f"daily cap of {self.daily_calls[stage]} calls for '{stage}' reached")
+            raise QuotaExceeded(f"daily cap of {self.daily_calls[call]} calls reached ({title(call)})")
 
     def record(
         self,
-        stage: str,
+        call: str,
         provider: str,
         attempt: Attempt | None = None,
         *,
@@ -73,8 +74,8 @@ class QuotaGuard:
         now, limit = self.now(), done.outcome == "limit"
         with transaction(self.conn):
             turns = done.usage.turns or 0
-            repo.quota_add(self.conn, self.day, stage, provider, turns=turns, limit_hit=limit)
-            usage.add_call(self.conn, now, stage, provider, model, application_id, done)
+            repo.quota_add(self.conn, self.day, call, provider, turns=turns, limit_hit=limit)
+            usage.add_call(self.conn, now, call, provider, model, application_id, done)
             usage.save_windows(self.conn, provider, done.windows, now)
             if limit:
                 usage.stop(self.conn, provider, self._reset(provider, done.resets_at), now)

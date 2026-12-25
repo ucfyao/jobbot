@@ -26,6 +26,7 @@ from jobbot.db import repo
 from jobbot.db.connect import connect
 from jobbot.domain import state
 from jobbot.domain.models import Actor, ApplyRun, Note, Platform, Status
+from jobbot.domain.stages import Stage
 from jobbot.domain.state import InvalidTransition
 from jobbot.pipeline import progress
 from jobbot.render.cv_markdown import NotACv, from_markdown, to_markdown
@@ -83,7 +84,7 @@ from jobbot.server.contracts import (
 )
 from jobbot.server.tasks import Busy, Task, Tasks
 from jobbot.server.usage import stopped, usage_view
-from jobbot.settings import RECOMMENDED_MODELS, ConfigError, Settings, load_settings
+from jobbot.settings import ConfigError, Settings, load_settings
 
 if TYPE_CHECKING:
     from jobbot.facts.readiness import Facts
@@ -155,7 +156,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             counts = repo.count_by_status(conn)
             calls = repo.calls_by_stage(conn, date.today().isoformat())
             limits = stopped(conn)
-            waiting = {stage.value: repo.count_pending(conn, stage) for stage in repo.Stage}
+            waiting = repo.waiting(conn)
         return Overview(
             by_status={str(s): n for s, n in counts.items()},
             calls_today={stage: n for stage, (n, _) in calls.items()},
@@ -446,18 +447,20 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         if done and target == Status.READY and settings.writes_letters:
             tasks.follow(
                 "cover letters",
-                lambda: _stages_work(settings, ["cover"], config_dir=folder),
-                lambda: _waits(repo.Stage.COVER),
+                lambda: _stages_work(settings, [Stage.WRITE_COVER_LETTERS], config_dir=folder),
+                lambda: _waits(Stage.WRITE_COVER_LETTERS),
             )
         if done and target == Status.SCORED:
             tasks.follow(
                 f"CV for {_names(done)}",
-                lambda: _stages_work(settings, complete(["draft"], settings), only=done, config_dir=folder),
-                lambda: _waits(repo.Stage.DRAFT, done),
+                lambda: _stages_work(
+                    settings, complete([Stage.WRITE_CVS], settings), only=done, config_dir=folder
+                ),
+                lambda: _waits(Stage.WRITE_CVS, done),
             )
         return moved
 
-    def _waits(stage: repo.Stage, only: list[int] | None = None) -> bool:
+    def _waits(stage: Stage, only: list[int] | None = None) -> bool:
         with db() as conn:
             return bool(repo.pending(conn, stage, 1, only=only))
 
@@ -585,7 +588,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
     @api.post("/api/runs")
     def start_run(body: RunRequest) -> TaskState:
-        from jobbot.pipeline.runner import DASHBOARD_ORDER, UnknownStage, complete, resolve
+        from jobbot.pipeline.runner import DASHBOARD_ORDER, UnknownStage, complete, resolve, run_label
 
         try:
             names = resolve(body.stages or None, DASHBOARD_ORDER)
@@ -593,18 +596,19 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise HTTPException(422, str(error)) from error
         ids = body.application_ids
         if ids is not None:
-            if whole := [name for name in names if name in ("discover", "approve", "track")]:
+            whole_only = (Stage.FIND_JOBS, Stage.APPROVE_CVS, Stage.CHECK_REPLIES)
+            if whole := [name for name in names if name in whole_only]:
                 raise HTTPException(422, f"{', '.join(whole)} does not take chosen applications")
             with db() as conn:
-                if not any(repo.pending(conn, repo.Stage(name), only=ids) for name in names):
+                if not any(repo.pending(conn, Stage(name), only=ids) for name in names):
                     raise HTTPException(409, "it does not wait for this step, or its posting is closed")
-        applying = names == ["apply"]
+        applying = names == [Stage.APPLY_TO_JOBS]
         # Forms alone: the letters stage comes along only when one is missing.
-        letters = body.letters and (not applying or _waits(repo.Stage.COVER, ids))
+        letters = body.letters and (not applying or _waits(Stage.WRITE_COVER_LETTERS, ids))
         names = complete(names, settings, letters=letters)
         _ready(config, names)
-        dry = body.dry_run and "apply" in names
-        label = ("" if applying else "run ") + ("apply" if applying else " ".join(names))
+        dry = body.dry_run and Stage.APPLY_TO_JOBS in names
+        label = "apply" if applying else run_label(names)
         label += " (dry run)" if dry else ""
         work = _stages_work(
             settings,
@@ -758,14 +762,14 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             from jobbot.llm.client import LLM
 
             conn = connect(settings.data.db, migrate=False)
-            progress.stage_start("mail")
+            progress.stage_start(Stage.CHECK_REPLIES)
             try:
                 summary, errors, stopped = await _read_mail(conn, LLM(settings, conn), settings)
             finally:
                 conn.close()
             failed = bool(errors) and not summary  # nothing read because of an error: the whole read failed
             progress.stage_end(
-                "mail",
+                Stage.CHECK_REPLIES,
                 summary.rstrip("; ") or ("could not read Gmail" if failed else "Gmail is not connected"),
                 errors=errors,
                 stopped=stopped,
@@ -1102,7 +1106,6 @@ def _config_view(config: ConfigDir) -> ConfigView:
         indeed_available=_indeed_available(config.folder),
         problems=[*review.errors, *review.warnings, *review.searches],
         help=explanations(),
-        recommended_models={str(stage): model for stage, model in RECOMMENDED_MODELS.items()},
     )
 
 
@@ -1174,7 +1177,7 @@ def _stages_work(  # noqa: ANN202
         from jobbot.facts.readiness import blockers
         from jobbot.pipeline.runner import brief_after, build_stages, run
 
-        # The stages a review starts (cover, draft) come here without the checks of _ready.
+        # The stages a review starts (the letter, the CV) come here without the checks of _ready.
         found = blockers(names, config_dir)
         if found:
             for line in found.lines():
@@ -1185,14 +1188,17 @@ def _stages_work(  # noqa: ANN202
         conn = connect(settings.data.db, migrate=False)
         try:
             stages = build_stages(settings, conn, only)
-            stages["apply"] = _apply_stage(settings, conn, task, only, dry_run, letters)
+            stages[Stage.APPLY_TO_JOBS] = _apply_stage(settings, conn, task, only, dry_run, letters)
             report = await run(names, stages)
             if brief:
                 summary, problems = brief_after(conn, settings, report)
                 for problem in problems:
                     task.say(problem, "warn")
                 if task.log is not None:
-                    alone = set(names) <= {"cover", "apply"} and names[-1] == "apply"
+                    alone = (
+                        set(names) <= {Stage.WRITE_COVER_LETTERS, Stage.APPLY_TO_JOBS}
+                        and names[-1] == Stage.APPLY_TO_JOBS
+                    )
                     task.log.summary = report.stages[-1].summary if alone else summary
             elif report.stopped:
                 task.say(f"stopped early: {report.stopped}", "warn")
@@ -1210,7 +1216,7 @@ def _apply_stage(  # noqa: ANN202
     dry_run: bool,
     letters: bool,
 ):
-    """`apply` as a stage of a dashboard run: every send, and every question only the person can answer,
+    """The apply stage of a dashboard run: every send, and every question only the person can answer,
     waits for them in the dashboard."""
     from jobbot.pipeline.runner import StageResult
 
@@ -1240,10 +1246,12 @@ def _apply_stage(  # noqa: ANN202
             limit=settings.submit.max_per_run if only is None else None,
             only=only,
             need_letter=letters and settings.writes_letters,
-            warn=lambda text: progress.item("apply", "warn", text),
+            warn=lambda text: progress.item(Stage.APPLY_TO_JOBS, "warn", text),
             hold=task.hold,
         )
-        return StageResult("apply", got.summary(dry_run), stopped=got.stopped, data=got, details=got.lines)
+        return StageResult(
+            Stage.APPLY_TO_JOBS, got.summary(dry_run), stopped=got.stopped, data=got, details=got.lines
+        )
 
     return stage
 

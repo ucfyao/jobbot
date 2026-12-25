@@ -337,12 +337,11 @@ export interface SettingsValues {
   gate: { match_threshold: number; max_drafts_per_run: number; drop_high_ghost_risk: boolean }
   draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; skip_review: boolean; add_skills: boolean; cover_on_ready: boolean; paper: 'auto' | 'A4' | 'Letter' }
   providers: {
-    default: Program
     claude_bin: string | null
     codex_bin: string | null
     timeout_s: number
   }
-  stages: Record<string, { provider: Program | null; model: string | null; calls_a_day: number | null }>
+  models: Record<string, { provider: Program | null; model: string | null; calls_a_day: number | null }> // by call, and 'default'
   submit: { auto_submit: boolean; auto_min_score: number; max_per_run: number; agent_max_steps: number; by_hand_sites: string[] }
   track: { follow_up_days: number; ghost_days: number }
   mail: { search_days: number; max_messages: number; auto_confidence: number }
@@ -390,13 +389,12 @@ export interface ConfigView {
   indeed_available: boolean | null // null: no country set yet
   problems: string[]
   help: Record<string, string> // what each setting is for: "settings.gate.match_threshold"
-  recommended_models: Record<string, string> // by stage: what Claude uses when none is set
 }
 
 /** What the model calls used (GET /api/usage). */
 export interface UsageView {
   programs: ProgramUsage[]
-  calls_today: Record<string, number> // by stage
+  calls_today: Record<string, number> // by call
   days: { day: string; calls: Partial<Record<Program, number>>; tokens: Partial<Record<Program, number>> }[] // the last 14, today last; empty before the first call
   recent: ModelCall[] // newest first
 }

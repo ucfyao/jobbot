@@ -153,7 +153,9 @@ class SmartExtractSource:
             return []
         prompt = prompts.load("smartextract")
         listed = await self.llm.complete(
-            "discover", prompt.render(company=page.name, url=page.url, html=clean_html(html)), ListedJobs
+            "read_career_pages",
+            prompt.render(company=page.name, url=page.url, html=clean_html(html)),
+            ListedJobs,
         )
         return [
             RawJob(

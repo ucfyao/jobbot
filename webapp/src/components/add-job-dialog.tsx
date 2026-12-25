@@ -46,7 +46,7 @@ export function AddJobDialog({ open, onOpenChange, onAdded }: Props) {
           description: 'It is scored on the next run.',
           action: {
             label: 'Score now',
-            onClick: () => startRun(['enrich', 'score']).catch((error) => toast.error(errorText(error))),
+            onClick: () => startRun(['read_postings', 'score_jobs']).catch((error) => toast.error(errorText(error))),
           },
         })
     } catch (error) {

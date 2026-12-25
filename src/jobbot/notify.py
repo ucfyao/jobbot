@@ -19,6 +19,7 @@ from pathlib import Path
 
 from jobbot.db import repo
 from jobbot.domain.models import Status
+from jobbot.domain.stages import title
 from jobbot.pipeline.track import FollowUp
 from jobbot.settings import Settings
 
@@ -46,8 +47,8 @@ def brief(
     """The brief in Markdown, and a one-line summary of it. What waits is counted `now`."""
     now = now or datetime.now(UTC)
     counts = repo.count_by_status(conn)
-    title = f"{now.astimezone():%Y-%m-%d %H:%M}"
-    out = [f"# jobbot — {title}", ""]
+    heading = f"{now.astimezone():%Y-%m-%d %H:%M}"
+    out = [f"# jobbot — {heading}", ""]
     if lines:
         out += ["## This run", *[f"- {line}" for line in lines], ""]
     if stopped:
@@ -86,9 +87,10 @@ def brief(
     if used:
         caps = settings.daily_calls
         out += ["", "## Model calls today"]
-        for stage, (calls, hit) in sorted(used.items()):
+        for call, (calls, hit) in sorted(used.items()):
             out.append(
-                f"- {stage}: {calls}/{caps.get(stage, '-')}" + (" (subscription limit hit)" if hit else "")
+                f"- {title(call)}: {calls}/{caps.get(call, '-')}"
+                + (" (subscription limit hit)" if hit else "")
             )
     summary = ", ".join(short) or "nothing waiting"
     if stopped:

@@ -115,7 +115,7 @@ _MASTER = re.compile(r"^masters/[a-z0-9][a-z0-9_-]*\.md$")
 # What the forms may change: whole sections, or single keys of one ("submit.auto_submit"). The rest of
 # `notify`, and `server`, are left to the file editor.
 FORM_KEYS = {
-    "settings.yaml": {"search", "gate", "draft", "providers", "stages", "track", "mail"}
+    "settings.yaml": {"search", "gate", "draft", "providers", "models", "track", "mail"}
     | {"submit.auto_submit", "submit.auto_min_score", "submit.max_per_run"}
     | {"submit.agent_max_steps", "submit.by_hand_sites", "notify.macos"},
     "employers.yaml": set(Employers.model_fields),

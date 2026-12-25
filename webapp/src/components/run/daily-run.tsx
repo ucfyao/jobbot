@@ -11,10 +11,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import type { Config } from '@/hooks/useConfig'
 import { errorText } from '@/lib/format'
-import { STEPS, type StepId } from '@/lib/steps'
+import { STEPS, type StepId, titleOf } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
-const DAILY = STEPS.filter((step) => step.id !== 'apply') // it never applies
+const DAILY = STEPS.filter((step) => step.id !== 'apply_to_jobs') // it never applies
 
 interface Draft {
   on: boolean
@@ -97,7 +97,7 @@ export function DailyRun({ schedule, onChange, config, missing: all, stageNeeds 
           </Row>
           <Row title="Steps">
             {/* One step stays: with none there is nothing to run. */}
-            <Ticks label="Steps" options={DAILY} ticked={draft.steps} disabled={(id) => saving || String(draft.steps) === id} onChange={(steps) => void save({ ...draft, steps })} />
+            <Ticks label="Steps" options={DAILY.map(({ id }) => ({ id, title: titleOf(id) }))} ticked={draft.steps} disabled={(id) => saving || String(draft.steps) === id} onChange={(steps) => void save({ ...draft, steps })} />
           </Row>
           {config.view?.settings && <SwitchRow config={config} path="notify.macos" value={config.view.settings.notify.macos} title="Notify me after a run" explain />}
         </>

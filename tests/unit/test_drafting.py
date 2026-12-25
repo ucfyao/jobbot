@@ -628,7 +628,7 @@ async def test_draft_and_cover_report_each_application(conn: sqlite3.Connection,
     with progress.reporting(seen.append):
         await cover(conn, llm, MATERIAL, DraftSettings(), render=pdf_stub)
     [written] = [e for e in seen if e.kind == "item" and e.result != "busy"]
-    assert (written.stage, written.application_id) == ("cover", app_id)
+    assert (written.stage, written.application_id) == ("write_cover_letters", app_id)
     assert written.result in ("ok", "warn") and written.text.startswith(
         "written"
     )  # warn: the check flagged it
@@ -657,7 +657,7 @@ async def test_one_skipped_while_its_cv_is_written_does_not_end_the_run(
 
     async def print_and_skip(html: str, out: Path) -> Path:
         if not skipped:
-            app = repo.pending(conn, repo.Stage.DRAFT)[0]
+            app = repo.pending(conn, repo.Stage.WRITE_CVS)[0]
             skipped.append(app.id)
             repo.transition(conn, app.id, Status.SKIPPED, actor=Actor.HUMAN)
         return await pdf_stub(html, out)

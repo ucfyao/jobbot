@@ -16,6 +16,7 @@ from jobbot import paths
 from jobbot.apply.base import Applier, Approve, finished_cover
 from jobbot.apply.router import Route
 from jobbot.domain.models import Application, Job
+from jobbot.domain.stages import Stage
 from jobbot.facts.profile import Material
 from jobbot.pipeline.apply import ApplyReport, Hold
 from jobbot.settings import Settings
@@ -61,7 +62,7 @@ async def apply_ready(
     answerer = Answerer(material.profile, book, llm)
     plugins = load_plugins(folder / "plugins")
     state = state_file(settings.data.profiles, "linkedin")
-    pending = repo.pending(conn, repo.Stage.APPLY, limit, only=only, with_letter=need_letter)
+    pending = repo.pending(conn, Stage.APPLY_TO_JOBS, limit, only=only, with_letter=need_letter)
     jobs = [job for app in pending if (job := repo.get_job(conn, app.job_id))]
     needs_linkedin = any(route(job, settings.submit.by_hand_sites) == Route.EASY_APPLY for job in jobs)
     if needs_linkedin and not state.exists():

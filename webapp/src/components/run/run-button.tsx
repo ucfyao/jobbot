@@ -3,6 +3,7 @@ import { stopTask } from '@/api/client'
 import type { TaskState } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { errorText } from '@/lib/format'
+import { titleOf } from '@/lib/steps'
 
 interface Props {
   task: TaskState | null
@@ -46,7 +47,7 @@ export function RunButton({ task, onOpen, onShowConsole, onStopped, onError }: P
       ) : (
         <Button variant="outline" onClick={onShowConsole} className="border-sky-300 text-sky-700 dark:border-sky-800 dark:text-sky-300">
           <Loader2Icon className="animate-spin motion-reduce:animate-none" />
-          <span className="max-w-40 truncate max-sm:sr-only">{stage ? `${stage.stage} ${stage.total !== null ? `${stage.done}/${stage.total}` : ''}` : task.label}</span>
+          <span className="max-w-40 truncate max-sm:sr-only">{stage ? `${titleOf(stage.stage)} ${stage.total !== null ? `${stage.done}/${stage.total}` : ''}` : task.label}</span>
         </Button>
       )}
       <Button

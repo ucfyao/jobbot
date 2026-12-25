@@ -21,6 +21,7 @@ from pathlib import Path
 
 from jobbot.db import repo
 from jobbot.domain.models import Actor, Application, Job, Status
+from jobbot.domain.stages import Stage
 from jobbot.domain.state import EDITABLE, FILLING, REDRAFTABLE, InvalidTransition
 from jobbot.facts.profile import Material
 from jobbot.facts.resume import TailoredResume, assemble_resume_text
@@ -37,8 +38,8 @@ from jobbot.settings import DraftSettings, SubmitSettings
 
 log = logging.getLogger(__name__)
 
-STAGE = "draft"
-JUDGE_STAGE = "judge"
+CALL = "write_cvs"
+CHECK_CALL = "check_cvs"
 
 PdfRenderer = Callable[[str, Path], Awaitable[Path]]
 
@@ -151,7 +152,7 @@ async def judge(
         tailored=tailored,
         skills=JUDGE_SKILLS[add_skills],
     )
-    return parse_judgement(await llm.complete_text(JUDGE_STAGE, prompt))
+    return parse_judgement(await llm.complete_text(CHECK_CALL, prompt))
 
 
 async def tailor_resume(
@@ -177,7 +178,7 @@ async def tailor_resume(
         result.attempts = attempt + 1
         try:
             data = await llm.complete(
-                STAGE, user, TailoredResume, system=tailor_prompt(avoid, add_skills=cfg.add_skills)
+                CALL, user, TailoredResume, system=tailor_prompt(avoid, add_skills=cfg.add_skills)
             )
         except ProviderError as error:
             if isinstance(error, UsageLimitError):
@@ -227,8 +228,8 @@ async def draft(
     and move the application to drafted. `submit` holds the score `cfg.skip_review` approves from."""
     to_pdf = render or render_pdf
     report = DraftReport()
-    apps = repo.pending(conn, repo.Stage.DRAFT, limit, only=only)
-    progress.expect("draft", len(apps))
+    apps = repo.pending(conn, Stage.WRITE_CVS, limit, only=only)
+    progress.expect(Stage.WRITE_CVS, len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)
         evaluation = repo.latest_evaluation(conn, app.job_id)
@@ -240,7 +241,7 @@ async def draft(
             else next(iter(material.masters))
         )
         label = progress.job_label(job.company, job.title)
-        progress.item("draft", "busy", f"tailoring from {master}", application_id=app.id, label=label)
+        progress.item(Stage.WRITE_CVS, "busy", f"tailoring from {master}", application_id=app.id, label=label)
         try:
             with calls_for(app.id):
                 tailored = await tailor_resume(llm, material, master, job, cfg)
@@ -249,34 +250,40 @@ async def draft(
             break
         except ProviderError as error:
             report.errors.append(f"{job.company} — {job.title}: {error}")
-            progress.item("draft", "error", str(error), application_id=app.id, label=label)
+            progress.item(Stage.WRITE_CVS, "error", str(error), application_id=app.id, label=label)
             continue
         if not tailored.text:
             why = f"no usable CV after {tailored.attempts} attempts"
             report.errors.append(f"{job.company} — {job.title}: {why}")
-            progress.item("draft", "error", why, application_id=app.id, label=label)
+            progress.item(Stage.WRITE_CVS, "error", why, application_id=app.id, label=label)
             continue
         await _save(conn, app.id, output / str(job.id), master, tailored, to_pdf, paper)
         try:
             note = f"{master}: {tailored.status}"
             repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM, note=note)
         except InvalidTransition:  # skipped by the person while the CV was written
-            progress.item("draft", "skip", progress.MOVED_ON, application_id=app.id, label=label)
+            progress.item(Stage.WRITE_CVS, "skip", progress.MOVED_ON, application_id=app.id, label=label)
             continue
         report.drafted += 1
         report.flagged += bool(tailored.risk_flags)
         flags = len(tailored.risk_flags)
         if flags:
-            progress.item("draft", "warn", f"{master}: {flags} to check", application_id=app.id, label=label)
+            progress.item(
+                Stage.WRITE_CVS, "warn", f"{master}: {flags} to check", application_id=app.id, label=label
+            )
         else:
-            progress.item("draft", "ok", f"{master}: {tailored.status}", application_id=app.id, label=label)
+            progress.item(
+                Stage.WRITE_CVS, "ok", f"{master}: {tailored.status}", application_id=app.id, label=label
+            )
         if cfg.skip_review and submit is not None:
             score = evaluation.score if evaluation else None
             if second_look(score, tailored.risk_flags, submit.auto_min_score) is None and approve_one(
                 conn, app.id, score
             ):
                 report.approved += 1
-                progress.item("draft", "info", "approved without you", application_id=app.id, label=label)
+                progress.item(
+                    Stage.WRITE_CVS, "info", "approved without you", application_id=app.id, label=label
+                )
     return report
 
 

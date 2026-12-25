@@ -192,7 +192,7 @@ class AgentApplier:
             system += f"\n\n{SITE_NOTE}\n\n{about}"
         try:
             done = await self.llm.run_agent(
-                "apply",
+                "fill_in_forms",
                 self._brief(ctx, form_url, note),
                 system=system,
                 mcp_config=mcp_json,
@@ -218,7 +218,7 @@ class AgentApplier:
 
     async def apply(self, ctx: ApplyContext, approve: Approve) -> ApplyOutcome:
         self.run = EasyApplyRun()
-        self.llm.check("apply")  # before a browser opens for nothing
+        self.llm.check("fill_in_forms")  # before a browser opens for nothing
         folder = self.traces / str(ctx.application.id) / f"agent-{datetime.now(UTC):%Y%m%d-%H%M%S}"
         folder.mkdir(parents=True, exist_ok=True)
         form_url = self.form_url(ctx.job)

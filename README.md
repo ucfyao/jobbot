@@ -65,24 +65,26 @@ work and leaves the decisions to you:
 
 ```mermaid
 flowchart LR
-    D[discover] --> E[enrich] --> S[score] --> T[draft]
+    D[Find jobs] --> E[Read postings] --> S[Score jobs] --> T[Write CVs]
     T --> R{{you review}}
-    R -- ready --> C[cover] --> A[apply<br/>dry run or<br/>send on your click]
+    R -- ready --> C[Write cover letters] --> A[Apply to jobs<br/>dry run or<br/>send on your click]
     R -- skip --> X[skipped]
-    A --> K[track]
+    A --> K[Check replies]
     G[(Gmail)] -. replies .-> K
 ```
 
 | Stage | What happens | Model |
 |---|---|---|
-| discover | Finds postings on every enabled platform and filters them | only for plain careers pages |
-| enrich | Full descriptions and apply links, ATS detection, closed postings | only when a page needs it |
-| score | A 0-100 fit score with reasons, a ghost-job check, and the master CV to tailor from | 1 call per job |
-| draft | A tailored CV, validated and checked for fabrication, as text and PDF | about 2-3 calls per CV |
-| review | You mark each draft ready or skip. With *Skip my review for high scores* on, a new CV with a high score and nothing to check is approved as it is written | none |
-| cover | A cover letter for each approved application that has none, after the CVs and before the forms | 1 call each |
-| apply | Checks the posting is open, fills the form, stops at submit | a few calls per form |
-| track | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
+| `find_jobs` | Finds postings on every enabled platform and filters them | only for plain careers pages |
+| `read_postings` | Full descriptions and apply links, ATS detection, closed postings | only when a page needs it |
+| `score_jobs` | A 0-100 fit score with reasons, a ghost-job check, and the master CV to tailor from | 1 call per job |
+| `write_cvs` | A tailored CV, validated and checked for fabrication, as text and PDF | about 2-3 calls per CV |
+| your review | You mark each draft ready or skip. With *Skip my review for high scores* on, a new CV with a high score and nothing to check is approved as it is written. `approve_cvs`, only when named, does that for the CVs already waiting | none |
+| `write_cover_letters` | A cover letter for each approved application that has none, after the CVs and before the forms | 1 call each |
+| `apply_to_jobs` | Checks the posting is open, fills the form, stops at submit | a few calls per form |
+| `check_replies` | Reads Gmail, marks silent applications ghosted, lists follow-ups | 1 call per new email |
+
+Everywhere on the page and in the history, a stage goes by its name in words: *Score jobs* is `score_jobs`.
 
 Each stage stops at its own daily cap (**Settings → Models and limits**), and the stages after it go on with theirs;
 what is left carries over to the next run, and the run's summary says how many still wait. When a
@@ -140,20 +142,20 @@ at that step):
 
 | Setting | First look | Why |
 |---|---|---|
-| `stages.score`, `calls_a_day` | 15 | one call per job |
-| `stages.draft`, `calls_a_day` | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
-| `stages.judge`, `calls_a_day` | 4 | one call per draft that passes the fact check |
-| `gate.max_drafts_per_run` (Tailor CV → *CVs per run*) | 1 | |
+| `models.score_jobs`, `calls_a_day` | 15 | one call per job |
+| `models.write_cvs`, `calls_a_day` | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
+| `models.check_cvs`, `calls_a_day` | 4 | one call per draft that passes the fact check |
+| `gate.max_drafts_per_run` (Write CVs → *CVs per run*) | 1 | |
 
 A first run then looks something like this (your numbers will differ):
 
 ```
-discover: 188 new postings
-enrich: 188 enriched
-score: 15 scored: 2 a match, 13 not a match; 173 still waiting
-draft: 1 drafted, 0 with risk flags
-track: 0 to follow up, 0 without a reply
-stopped early: score: daily cap of 15 calls for 'score' reached
+Find jobs: 188 new postings
+Read postings: 188 enriched
+Score jobs: 15 scored: 2 a match, 13 not a match; 173 still waiting
+Write CVs: 1 drafted, 0 with risk flags
+Check replies: 0 to follow up, 0 without a reply
+stopped early: Score jobs: daily cap of 15 calls reached (Score jobs)
 stopped early; 1 new
 ```
 
@@ -164,7 +166,7 @@ run: here 173 postings to score.
 > **Nothing to review after the first run?** A job needs a score of at least 70 (Score → *Passing score*)
 > to be tailored, and with a low cap only the newest few postings are scored. The caps count calls per
 > day, so to try again today raise the score cap (say to 30), open **Run** and tick only *Score* and
-> *Tailor CV*; each run scores the next postings in line. Or lower the threshold, or let
+> *Write CVs*; each run scores the next postings in line. Or lower the threshold, or let
 > tomorrow's run go on.
 
 ## Setup guide
@@ -195,10 +197,10 @@ yourself or with Claude (see [Claude Code skills](#claude-code-skills)):
 |---|---|---|
 | `config/profile.yaml` | Your name, email and phone. Optional: links, where you live, work rights and sponsorship, notice period | **required** |
 | `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `main.md`, or `analyst.md` and `engineer.md`). Put everything true in them; tailoring only selects and rewords | **required** |
-| `config/preferences.md` | The work you want, on the page in **Run → Score**. The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
+| `config/preferences.md` | The work you want, on the page in **Run → Score jobs**. The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
 | `config/answers.yaml` | Fixed answers for application forms (Answers for forms: expected salary and others). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
-| `config/cv_template.md` | Instructions for every tailored CV: what to always keep or leave out, spelling, length (**Run → Tailor CV**). They cannot add what your master CV does not say. `init` does not write it | optional |
-| `config/cover_template.md` | Instructions for your cover letters: structure, length, tone, what to mention (**Run → Tailor CV**). They are not filled in like a form, and every letter ends with "Kind regards" and your name. `init` does not write it; the sparkle button there drafts one from your CV for you to edit. Without it the model picks the structure | optional |
+| `config/cv_template.md` | Instructions for every tailored CV: what to always keep or leave out, spelling, length (**Run → Write CVs**). They cannot add what your master CV does not say. `init` does not write it | optional |
+| `config/cover_template.md` | Instructions for your cover letters: structure, length, tone, what to mention (**Run → Write CVs**). They are not filled in like a form, and every letter ends with "Kind regards" and your name. `init` does not write it; the sparkle button there drafts one from your CV for you to edit. Without it the model picks the structure | optional |
 
 `jobbot init` writes the YAML files and `preferences.md` with comments that explain every field, with short examples. A master CV
 is plain Markdown in any layout; it must hold your name as in the profile. A common
@@ -244,29 +246,29 @@ In `config/settings.yaml` only (`</>` opens it there): places to keep or drop.
 The defaults work. In **Run**, each under the step it belongs to:
 
 - The work you want, in plain words, which every job is scored against with your CV, and the passing score
-  (Score). The sparkle button there drafts it from your CVs and searches, in one model call, for you to edit
+  (Score jobs). The sparkle button there drafts it from your CVs and searches, in one model call, for you to edit
   and save; add your deal-breakers yourself, as it never guesses them. A title or company you never want is better left out in Find jobs: it is then not scored at all.
-- How many CVs to tailor per run, and your instructions for them (Tailor CV).
-- *Add skills I could pick up* (Tailor CV, off by default): lets a CV list tools the job asks for that you
+- How many CVs to tailor per run, and your instructions for them (Write CVs).
+- *Add skills I could pick up* (Write CVs, off by default): lets a CV list tools the job asks for that you
   have not named. Each is marked for you to check.
-- What needs your yes. *Skip my review for high scores* (Tailor CV) approves a good new CV as it is written;
-  CVs already waiting, and ones you moved back, stay with you. *Send without asking* (Apply) sends good
+- What needs your yes. *Skip my review for high scores* (Write CVs) approves a good new CV as it is written;
+  CVs already waiting, and ones you moved back, stay with you. *Send without asking* (Apply to jobs) sends good
   applications. Both are off by default and use one score, and one with something to check always waits for you.
-- *Write a cover letter once approved* (Tailor CV, on by default). With it on, a run of Apply writes a missing
+- *Write a cover letter once approved* (Write CVs, on by default). With it on, a run of Apply to jobs writes a missing
   letter first, and leaves the application in *Applying* when it cannot be written. With the calls a day of
   *Write cover letters* set to Off, Apply does not wait for one.
-- Sites you apply on yourself (Apply): their jobs are found and scored all the same, and the form is handed to you.
-- The password for job sites that need an account (Apply).
+- Sites you apply on yourself (Apply to jobs): their jobs are found and scored all the same, and the form is handed to you.
+- The password for job sites that need an account (Apply to jobs).
 - The program (`claude` or `codex`), the model and the calls a day of the step, under *Models and limits* at the
-  end of it. Tailor CV and Apply say so when the calls a day are fewer than what you ask of one run.
+  end of it. Write CVs and Apply to jobs say so when the calls a day are fewer than what you ask of one run.
 
-**Settings → Models and limits** has the same choices for every step on one page, the default program, how much of
+**Settings → Models and limits** has the same choices for every step on one page, the default model that the others follow, how much of
 your subscriptions is used and when they reset, and the calls and tokens of the last 14 days. Failed calls and
 retries count too. Start low, and raise the calls a day once you have seen what a run uses. jobbot keeps when each
 call was made, its model, its tokens and how it ended, for 90 days, and never what was asked or answered.
 
-By default, on Claude, opus tailors, and sonnet scores, checks, writes letters and fills in forms. A model named for one provider is not used with the
-other: the step then runs on that program's own default.
+Every call follows the default model, Claude's sonnet to begin with, but for Write CVs, which has opus. A model of the
+other program is passed over: the call then goes to the default model.
 
 ### 4. Check it
 
@@ -336,7 +338,7 @@ In **Run → Daily run**, turn it on, pick a time and its steps, and click **Sav
 uv run jobbot schedule install --at 08:00      # status, remove
 ```
 
-Every day it runs the steps you picked (from the terminal: discover → enrich → score → draft → track), then writes the brief. **It never
+Every day it runs the steps you picked (from the terminal: `find_jobs`, `read_postings`, `score_jobs`, `write_cvs`, `check_replies`), then writes the brief. **It never
 applies.** On macOS it is a launch agent. On Linux the command prints a crontab line to add; on Windows,
 a PowerShell command to run once, which registers a Task Scheduler task (`jobbot schedule remove`
 prints the one that takes it away). The dashboard shows the same line.
@@ -353,11 +355,11 @@ After upgrading jobbot, run `jobbot schedule install` again so the launch agent 
 Check replies; the button at the bottom runs them in order. The settings of each step are beside it and
 are saved as you change them. **Check now**, in Check replies, checks for them at once, without the other steps.
 
-- **Hands off:** tick everything and turn on *Skip my review for high scores* (Tailor CV). Good new CVs are
-  approved, and *Apply* fills their forms. Each one still waits for your click before it is sent, unless you
+- **Hands off:** tick everything and turn on *Skip my review for high scores* (Write CVs). Good new CVs are
+  approved, and *Apply to jobs* fills their forms. Each one still waits for your click before it is sent, unless you
   turn on *Send without asking*.
-- **One step, or a few:** tick only those. Each takes what waits for it, whenever that was found: Score first
-  reads postings not read yet, and Apply first writes missing letters.
+- **One step, or a few:** tick only those. Each takes what waits for it, whenever that was found: Score jobs first
+  reads postings not read yet, and Apply to jobs first writes missing letters.
 - **Chosen applications:** tick them in the *Applying* or *All* list, then **Run step**.
 - **By hand:** the buttons on the open application do one thing to that one.
 
@@ -428,7 +430,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 | `init` | Write empty config files to fill in, and the database |
 | `serve [--no-open]` | Start the dashboard and print its address, http://127.0.0.1:8420 (`server.port` to change it) |
 | `status` | Count applications per status |
-| `run [stages…]` | Run stages in order. The default is `discover enrich score draft track`; `score` reads postings first, and `draft` adds the letters `draft.cover_on_ready` asks for; `approve` runs only when you name it, and approves every waiting CV that scores high with nothing to check. It stops before starting if the config has errors, and writes the brief at the end |
+| `run [stages…]` | Run stages in order. The default is `find_jobs read_postings score_jobs write_cvs check_replies`; `score_jobs` reads postings first, and `write_cvs` adds the letters `draft.cover_on_ready` asks for; `approve_cvs` runs only when you name it, and approves every waiting CV that scores high with nothing to check. It stops before starting if the config has errors, and writes the brief at the end |
 | `discover` · `enrich` · `score` · `draft` · `cover` | Run one stage |
 | `review [--ready ID…] [--skip ID…]` | List drafts, or move them on |
 | `apply [--live] [--limit N]` | Fill ready applications. It is a dry run unless you pass `--live`, and `--live` asks before each send |
@@ -446,7 +448,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 - **Sending** happens only:
   - on your click on the dashboard;
   - after your yes in the terminal (`apply --live`);
-  - or, if you turn on *Send without asking* in **Run → Apply** (`submit.auto_submit`, off by default), for applications
+  - or, if you turn on *Send without asking* in **Run → Apply to jobs** (`submit.auto_submit`, off by default), for applications
     scoring at least `auto_min_score` (85 by default) with no risk flags.
 
   A dry run never sends.
@@ -489,7 +491,7 @@ ready in the meantime. Jobs on company sites apply without it.
 </details>
 
 <details>
-<summary><b>"stopped early: daily cap of N calls for 'draft' reached"</b></summary>
+<summary><b>"stopped early: daily cap of N calls reached (Write CVs)"</b></summary>
 
 That is the cap working as intended. Only that stage stops; the others go on with their own caps, and
 the rest carries over to the next run. Raise it in **Settings → Models and limits** if you want more per day.
@@ -559,10 +561,10 @@ JOBBOT_E2E_URLS="https://jobs.ashbyhq.com/… https://jobs.lever.co/…" uv run 
 
 ```
 src/jobbot/
-  domain/    models, application state machine, fingerprints
+  domain/    models, application state machine, stages of a run, fingerprints
   db/        SQLite schema and repository (all SQL lives here)
   sources/   one module per platform -> RawJob
-  pipeline/  stages: discover, enrich, score, draft, cover, apply, track; the runner
+  pipeline/  one module per stage of a run (domain/stages.py names them); the runner
   llm/       claude / codex CLI providers, quota, cache, versioned prompts
   facts/     fact bank and traceability checks
   browser/   Chrome, per-platform profiles, sign-in

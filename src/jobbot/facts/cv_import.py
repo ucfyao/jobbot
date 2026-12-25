@@ -16,7 +16,7 @@ from jobbot.llm import prompts
 from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError
 
-STAGE = "import"
+CALL = "read_your_cv"
 MAX_BYTES = 10 * 1024 * 1024
 
 
@@ -45,7 +45,7 @@ class ImportedCV(BaseModel):
 async def read_cv(llm: LLM, *, pdf: bytes | None = None, text: str = "") -> ImportedCV:
     prompt = "The CV is the attached PDF." if pdf is not None else f"<cv>\n{text.strip()}\n</cv>"
     system = prompts.load("import_cv").render()
-    found = await llm.complete(STAGE, prompt, ImportedCV, system=system, use_cache=False, pdf=pdf)
+    found = await llm.complete(CALL, prompt, ImportedCV, system=system, use_cache=False, pdf=pdf)
     if not found.markdown.strip():
         raise ProviderError("no CV was found in it")
     return found

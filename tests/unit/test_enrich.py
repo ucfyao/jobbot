@@ -92,7 +92,7 @@ async def test_unreadable_page_is_reported_and_not_retried(conn: sqlite3.Connect
     report = await enrich(conn, mock_http(lambda _: httpx.Response(404), retries=0))
     assert (report.enriched, report.no_description) == (1, 1)
     assert "HTTP 404" in report.errors[0]
-    assert repo.pending(conn, repo.Stage.ENRICH) == []
+    assert repo.pending(conn, repo.Stage.READ_POSTINGS) == []
 
 
 async def test_enrich_never_changes_the_status(conn: sqlite3.Connection) -> None:

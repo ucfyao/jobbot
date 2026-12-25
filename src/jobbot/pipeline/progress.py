@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal
 
+from jobbot.domain.stages import title
+
 log = logging.getLogger(__name__)
 
 Kind = Literal["start", "item", "end"]
@@ -96,9 +98,9 @@ def line(event: Event, *, ids: bool = False) -> str | None:
     application's id leads its label (for `jobbot track --submitted <id>`)."""
     clock = event.at.astimezone().strftime("%H:%M:%S")
     if event.kind == "start":
-        return None if event.total is None else f"{clock}   {event.stage:<9} {event.total} to do"
+        return None if event.total is None else f"{clock}   {title(event.stage):<19} {event.total} to do"
     if event.kind == "end":
-        return f"{clock} {MARKS[event.result]} {event.stage:<9} done: {event.text}"
+        return f"{clock} {MARKS[event.result]} {title(event.stage):<19} done: {event.text}"
     tag = f"#{event.application_id} " if ids and event.application_id is not None else ""
     who = f"{tag}{event.label}: " if event.label else ""
-    return f"{clock} {MARKS[event.result]} {event.stage:<9} {who}{event.text}"
+    return f"{clock} {MARKS[event.result]} {title(event.stage):<19} {who}{event.text}"

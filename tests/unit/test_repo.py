@@ -171,23 +171,23 @@ def test_pending_follows_the_pipeline(conn: sqlite3.Connection, raw_job: RawJob,
     job, _ = repo.add_discovered(conn, raw_job)
     app = repo.application_for_job(conn, job.id)
     assert app is not None
-    assert [a.id for a in repo.pending(conn, repo.Stage.ENRICH)] == [app.id]
-    assert repo.pending(conn, repo.Stage.SCORE) == []
+    assert [a.id for a in repo.pending(conn, repo.Stage.READ_POSTINGS)] == [app.id]
+    assert repo.pending(conn, repo.Stage.SCORE_JOBS) == []
 
     repo.mark_enriched(conn, job.id, apply_url="https://boards.greenhouse.io/acme/jobs/1", ats=Ats.GREENHOUSE)
-    assert repo.pending(conn, repo.Stage.ENRICH) == []
-    assert [a.id for a in repo.pending(conn, repo.Stage.SCORE)] == [app.id]
+    assert repo.pending(conn, repo.Stage.READ_POSTINGS) == []
+    assert [a.id for a in repo.pending(conn, repo.Stage.SCORE_JOBS)] == [app.id]
     enriched = repo.get_job(conn, job.id)
     assert enriched is not None and enriched.ats == Ats.GREENHOUSE and enriched.description == "Build things."
 
     repo.transition(conn, app.id, Status.SCORED, actor=Actor.SYSTEM)
-    assert [a.id for a in repo.pending(conn, repo.Stage.DRAFT)] == [app.id]
+    assert [a.id for a in repo.pending(conn, repo.Stage.WRITE_CVS)] == [app.id]
 
     repo.update_application(conn, app.id, cv_path=tmp_path / "cv.pdf", risk_flags=["no Kafka"])
     repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM)
     repo.transition(conn, app.id, Status.READY, actor=Actor.HUMAN, note="looks good")
-    assert [a.id for a in repo.pending(conn, repo.Stage.COVER)] == [app.id]
-    assert [a.id for a in repo.pending(conn, repo.Stage.APPLY)] == [app.id]
+    assert [a.id for a in repo.pending(conn, repo.Stage.WRITE_COVER_LETTERS)] == [app.id]
+    assert [a.id for a in repo.pending(conn, repo.Stage.APPLY_TO_JOBS)] == [app.id]
 
     current = repo.get_application(conn, app.id)
     assert current is not None and current.risk_flags == ["no Kafka"]
@@ -213,15 +213,15 @@ def _discovered(
 def test_scoring_takes_hand_added_jobs_then_the_newest(conn: sqlite3.Connection, raw_job: RawJob) -> None:
     manual = _discovered(conn, raw_job, 1, source="manual")
     old, new = _discovered(conn, raw_job, 2), _discovered(conn, raw_job, 3)
-    assert [a.id for a in repo.pending(conn, repo.Stage.SCORE)] == [manual, new, old]
+    assert [a.id for a in repo.pending(conn, repo.Stage.SCORE_JOBS)] == [manual, new, old]
 
 
 def test_enriching_takes_hand_added_jobs_then_the_newest(conn: sqlite3.Connection, raw_job: RawJob) -> None:
     manual = _discovered(conn, raw_job, 1, source="manual", enriched=False)
     old, new = _discovered(conn, raw_job, 2, enriched=False), _discovered(conn, raw_job, 3, enriched=False)
-    assert [a.id for a in repo.pending(conn, repo.Stage.ENRICH)] == [manual, new, old]
-    assert [a.id for a in repo.pending(conn, repo.Stage.ENRICH, limit=None)] == [manual, new, old]
-    assert repo.count_pending(conn, repo.Stage.ENRICH) == 3
+    assert [a.id for a in repo.pending(conn, repo.Stage.READ_POSTINGS)] == [manual, new, old]
+    assert [a.id for a in repo.pending(conn, repo.Stage.READ_POSTINGS, limit=None)] == [manual, new, old]
+    assert repo.count_pending(conn, repo.Stage.READ_POSTINGS) == 3
 
 
 def test_drafting_takes_hand_added_jobs_then_the_highest_score(
@@ -245,13 +245,13 @@ def test_drafting_takes_hand_added_jobs_then_the_highest_score(
         )
         repo.transition(conn, app_id, Status.SCORED, actor=Actor.SYSTEM)
         ids[n] = app_id
-    assert [a.id for a in repo.pending(conn, repo.Stage.DRAFT)] == [ids[3], ids[2], ids[4], ids[1]]
+    assert [a.id for a in repo.pending(conn, repo.Stage.WRITE_CVS)] == [ids[3], ids[2], ids[4], ids[1]]
 
 
 def test_closed_jobs_are_not_scored(conn: sqlite3.Connection, raw_job: RawJob) -> None:
     job, _ = repo.add_discovered(conn, raw_job)
     repo.mark_enriched(conn, job.id, closed=True)
-    assert repo.pending(conn, repo.Stage.SCORE) == []
+    assert repo.pending(conn, repo.Stage.SCORE_JOBS) == []
 
 
 def test_illegal_transition_changes_nothing(conn: sqlite3.Connection, raw_job: RawJob) -> None:
@@ -317,9 +317,9 @@ def test_apply_runs_and_answers(conn: sqlite3.Connection, raw_job: RawJob) -> No
 
 
 def test_quota_accumulates_per_day_and_stage(conn: sqlite3.Connection) -> None:
-    repo.quota_add(conn, "2026-12-19", "score", "claude")
-    repo.quota_add(conn, "2026-12-19", "score", "claude", turns=3)
-    repo.quota_add(conn, "2026-12-19", "draft", "claude", limit_hit=True)
-    assert repo.quota_used(conn, "2026-12-19", "score") == {"calls": 2, "turns": 3, "limit_hit": 0}
+    repo.quota_add(conn, "2026-12-19", "score_jobs", "claude")
+    repo.quota_add(conn, "2026-12-19", "score_jobs", "claude", turns=3)
+    repo.quota_add(conn, "2026-12-19", "write_cvs", "claude", limit_hit=True)
+    assert repo.quota_used(conn, "2026-12-19", "score_jobs") == {"calls": 2, "turns": 3, "limit_hit": 0}
     assert repo.quota_used(conn, "2026-12-19") == {"calls": 3, "turns": 3, "limit_hit": 1}
     assert repo.quota_used(conn, "2026-12-20") == {"calls": 0, "turns": 0, "limit_hit": 0}

@@ -191,7 +191,7 @@ async def read_posting(
     prompt = prompts.load("enrich_detail")
     try:
         read = await llm.complete(
-            "enrich", prompt.render(url=url, title=title, html=clean_html(html)), ReadDetail
+            "read_postings", prompt.render(url=url, title=title, html=clean_html(html)), ReadDetail
         )
     except (ProviderError, QuotaExceeded):
         return found

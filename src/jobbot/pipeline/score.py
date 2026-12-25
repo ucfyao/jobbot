@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from jobbot.db import repo
 from jobbot.domain.models import Actor, Evaluation, GhostRisk, Job, Status
+from jobbot.domain.stages import Stage
 from jobbot.domain.state import InvalidTransition
 from jobbot.facts.profile import Material, candidate_context
 from jobbot.llm import prompts
@@ -26,7 +27,8 @@ from jobbot.settings import GateSettings, SearchQuery
 
 log = logging.getLogger(__name__)
 
-STAGE = "score"
+STAGE = Stage.SCORE_JOBS
+CALL = "score_jobs"
 LEGIT = {"likely-real": GhostRisk.LOW, "caution": GhostRisk.MEDIUM, "suspicious": GhostRisk.HIGH}
 
 
@@ -127,8 +129,8 @@ async def score(
 ) -> ScoreReport:
     report = ScoreReport()
     version = prompts.load("score").version
-    provider_name = llm.route(STAGE)[0].name
-    apps = repo.pending(conn, repo.Stage.SCORE, limit, only=only)
+    provider_name = llm.route(CALL)[0].name
+    apps = repo.pending(conn, Stage.SCORE_JOBS, limit, only=only)
     progress.expect(STAGE, len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)
@@ -139,7 +141,7 @@ async def score(
         preferred = master_for(conn, job.id, queries, material.masters)
         try:
             with calls_for(app.id):
-                reply = await llm.complete_text(STAGE, prompt_for(job, material, preferred))
+                reply = await llm.complete_text(CALL, prompt_for(job, material, preferred))
         except (UsageLimitError, QuotaExceeded) as error:
             report.stopped = str(error)
             break
@@ -179,5 +181,5 @@ async def score(
         else:
             report.scored += 1
             progress.item(STAGE, "ok", f"{assessment.score} → draft", application_id=app.id, label=label)
-    report.waiting = repo.count_pending(conn, repo.Stage.SCORE)
+    report.waiting = repo.count_pending(conn, Stage.SCORE_JOBS)
     return report

@@ -89,6 +89,6 @@ def test_the_schedule_is_installed_and_removed(client: TestClient, monkeypatch: 
     assert client.get("/api/schedule").json()["installed"] is False
     assert client.put("/api/schedule", json={"at": "25:00"}).status_code == 422
     assert client.put("/api/schedule", json={"at": "07:30", "stages": ["nope"]}).status_code == 422
-    view = client.put("/api/schedule", json={"at": "07:30", "stages": ["discover", "score"]}).json()
-    assert view["installed"] and view["at"] == "07:30" and view["stages"] == ["discover", "score"]
+    view = client.put("/api/schedule", json={"at": "07:30", "stages": ["find_jobs", "score_jobs"]}).json()
+    assert view["installed"] and view["at"] == "07:30" and view["stages"] == ["find_jobs", "score_jobs"]
     assert client.delete("/api/schedule").json()["installed"] is False

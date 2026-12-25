@@ -7,8 +7,8 @@ export interface LiveRow {
   running: boolean // the run is still going
 }
 
-const DOING: Record<string, string> = { enrich: 'reading', score: 'scoring', draft: 'drafting CV', cover: 'writing letter', apply: 'filling form' }
-const DONE: Record<string, string> = { enrich: 'read', score: 'scored', draft: 'CV drafted', cover: 'letter written', apply: 'form filled' }
+const DOING: Record<string, string> = { read_postings: 'reading', score_jobs: 'scoring', write_cvs: 'drafting CV', write_cover_letters: 'writing letter', apply_to_jobs: 'filling form' }
+const DONE: Record<string, string> = { read_postings: 'read', score_jobs: 'scored', write_cvs: 'CV drafted', write_cover_letters: 'letter written', apply_to_jobs: 'form filled' }
 
 /** The current or last run, by application. */
 export function liveRows(task: TaskState | null): Map<number, LiveRow> {
@@ -26,8 +26,8 @@ export function liveRows(task: TaskState | null): Map<number, LiveRow> {
 export function liveText({ event, busy }: LiveRow): string {
   if (busy) return DOING[event.stage] ?? 'working'
   if (event.result === 'error') return 'failed'
-  if (event.result === 'skip') return event.stage === 'score' ? 'not a match' : 'skipped'
-  if (event.stage === 'apply') {
+  if (event.result === 'skip') return event.stage === 'score_jobs' ? 'not a match' : 'skipped'
+  if (event.stage === 'apply_to_jobs') {
     if (event.text.startsWith('submitted')) return 'sent'
     if (event.result === 'warn') return 'check the log'
   }

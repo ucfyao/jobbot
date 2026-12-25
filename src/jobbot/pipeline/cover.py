@@ -17,6 +17,7 @@ from pathlib import Path
 
 from jobbot.db import repo
 from jobbot.domain.models import Actor, Job
+from jobbot.domain.stages import Stage
 from jobbot.facts.profile import Material
 from jobbot.facts.validate import sanitize_text, validate_cover_letter
 from jobbot.llm import prompts
@@ -29,7 +30,7 @@ from jobbot.pipeline.draft import NotEditable, PdfRenderer, editable
 from jobbot.render.pdf import build_cover_html, render_pdf
 from jobbot.settings import DraftSettings
 
-STAGE = "cover"
+CALL = "write_cover_letters"
 UNFINISHED = "cover: has [TODO] placeholders to fill in"
 SIGN_OFFS = {"kind regards,", "regards,", "sincerely,", "best regards,"}
 
@@ -133,14 +134,14 @@ async def cover(
     to_pdf = render or render_pdf
     report = CoverReport()
     name = material.profile.full_name
-    apps = repo.pending(conn, repo.Stage.COVER, limit, only=only)
-    progress.expect("cover", len(apps))
+    apps = repo.pending(conn, Stage.WRITE_COVER_LETTERS, limit, only=only)
+    progress.expect(Stage.WRITE_COVER_LETTERS, len(apps))
     for app in apps:
         job = repo.get_job(conn, app.job_id)
         if job is None or app.cv_path is None:
             continue
         label = progress.job_label(job.company, job.title)
-        progress.item("cover", "busy", "writing", application_id=app.id, label=label)
+        progress.item(Stage.WRITE_COVER_LETTERS, "busy", "writing", application_id=app.id, label=label)
         cv_text_file = Path(app.cv_path).with_name("cv.txt")
         cv_text = cv_text_file.read_text(encoding="utf-8") if cv_text_file.is_file() else ""
         evaluation = repo.latest_evaluation(conn, job.id)
@@ -150,13 +151,13 @@ async def cover(
         prompt, system = cover_prompt(job, material, cv_text, master)
         try:
             with calls_for(app.id):
-                letter = normalize_cover(await llm.complete_text(STAGE, prompt, system=system), name)
+                letter = normalize_cover(await llm.complete_text(CALL, prompt, system=system), name)
         except (UsageLimitError, QuotaExceeded) as error:
             report.stopped = str(error)
             break
         except ProviderError as error:
             report.errors.append(f"{job.company} — {job.title}: {error}")
-            progress.item("cover", "error", str(error), application_id=app.id, label=label)
+            progress.item(Stage.WRITE_COVER_LETTERS, "error", str(error), application_id=app.id, label=label)
             continue
         folder = Path(app.cv_path).parent
         (folder / "cover.txt").write_text(letter, encoding="utf-8")
@@ -170,7 +171,13 @@ async def cover(
         report.flagged += len(flags) > len(app.risk_flags)
         added = len(flags) - len(app.risk_flags)
         if added:
-            progress.item("cover", "warn", f"written, {added} to check", application_id=app.id, label=label)
+            progress.item(
+                Stage.WRITE_COVER_LETTERS,
+                "warn",
+                f"written, {added} to check",
+                application_id=app.id,
+                label=label,
+            )
         else:
-            progress.item("cover", "ok", "written", application_id=app.id, label=label)
+            progress.item(Stage.WRITE_COVER_LETTERS, "ok", "written", application_id=app.id, label=label)
     return report

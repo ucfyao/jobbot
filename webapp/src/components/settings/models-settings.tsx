@@ -10,7 +10,7 @@ import type { Config } from '@/hooks/useConfig'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { compact, errorText } from '@/lib/format'
 import { callText, PROGRAMS, resetText } from '@/lib/models'
-import { MODEL_STAGES, STEPS } from '@/lib/steps'
+import { titleOf } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 import { FileSection } from './as-text'
 import { Section } from './form-kit'
@@ -63,14 +63,12 @@ function Limits({ program }: { program: ProgramUsage }) {
   )
 }
 
-const stageTitle = (id: string) => MODEL_STAGES.find((stage) => stage.id === id)?.title ?? 'Read your CV'
-
 function Call({ call }: { call: ModelCall }) {
   const tokens = [call.input_tokens !== null && `${compact(call.input_tokens)} in`, call.output_tokens !== null && `${compact(call.output_tokens)} out`].filter(Boolean).join(' · ')
   return (
     <li className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] gap-x-3 py-1.5 text-sm sm:grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_3rem]">
       <span className="text-muted-foreground tabular-nums">{resetText(call.at)}</span>
-      <span>{stageTitle(call.stage)}</span>
+      <span>{titleOf(call.stage)}</span>
       <span className="truncate text-muted-foreground max-sm:col-start-2 max-sm:row-start-2">{callText(call.provider, call.model)}</span>
       <span className={cn('min-w-0 break-words tabular-nums max-sm:col-start-2 max-sm:row-start-3', call.outcome === 'ok' ? 'text-muted-foreground' : 'text-destructive')}>{call.outcome === 'ok' ? tokens : call.error}</span>
       <span className="text-right text-muted-foreground tabular-nums max-sm:col-start-3 max-sm:row-start-1">{Math.round(call.seconds)}s</span>
@@ -119,8 +117,8 @@ export function ModelsSettings({ config, busy }: { config: Config; busy: boolean
         {data === null ? <Skeleton className="h-16" /> : known ? <div className="-my-2 divide-y">{programs.map((p) => <Limits key={p.id} program={p} />)}</div> : NOTHING}
       </Section>
 
-      <FileSection id="models" title="Models" file="settings.yaml" at="providers" broken={config.view?.settings === null} onSaved={config.reload}>
-        <ModelRows steps={STEPS.map((step) => step.id)} config={config} usage={data} />
+      <FileSection id="models" title="Models" file="settings.yaml" at="models" broken={config.view?.settings === null} onSaved={config.reload}>
+        <ModelRows config={config} usage={data} />
       </FileSection>
 
       <Section title="Last 14 days" action={data !== null && data.days.length > 0 && <MeasurePick value={measure} onChange={setMeasure} />}>

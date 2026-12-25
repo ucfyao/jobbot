@@ -126,7 +126,7 @@ def test_jobs_are_listed_filtered_and_shown(client: TestClient, db) -> None:  # 
     assert detail["has_cv"] is False and client.get(f"/api/applications/{a}/cv").status_code == 404
     assert client.get("/api/jobs/999").status_code == 404
     status = client.get("/api/status").json()
-    assert status["by_status"] == {"drafted": 2, "scored": 1} and status["caps"]["score"] == 80
+    assert status["by_status"] == {"drafted": 2, "scored": 1} and status["caps"]["score_jobs"] == 80
 
 
 def test_a_dry_run_shows_its_notes_answers_and_screenshot(client: TestClient, db, tmp_path: Path) -> None:  # noqa: ANN001
@@ -327,10 +327,10 @@ def test_review_moves_drafts_and_writes_cover_letters(
     a, b = add(db, 1, 90), add(db, 2, 80)
     moved = client.post("/api/review", json={"application_ids": [a, 999], "decision": "ready"}).json()
     assert moved[0] == {"application_id": a, "status": "ready", "error": None} and moved[1]["error"]
-    assert started == [["cover"]] and texts(settle(client)) == ["cover: 1 written"]
+    assert started == [["write_cover_letters"]] and texts(settle(client)) == ["cover: 1 written"]
     client.post("/api/review", json={"application_ids": [b], "decision": "skip"})
     assert repo.get_application(db, b).status == Status.SKIPPED  # type: ignore[union-attr]
-    assert started == [["cover"]]  # skipping writes nothing
+    assert started == [["write_cover_letters"]]  # skipping writes nothing
 
     # A skip can be taken back; a ready one can go back to review.
     assert client.post(f"/api/applications/{b}/restore").json()["status"] == "drafted"
@@ -342,7 +342,7 @@ def test_review_moves_drafts_and_writes_cover_letters(
     # Ready again with its letter already written: no new run.
     repo.update_application(db, a, cover_path=Path("/nonexistent/cover.pdf"))
     client.post("/api/review", json={"application_ids": [a], "decision": "ready"})
-    assert started == [["cover"]]
+    assert started == [["write_cover_letters"]]
 
 
 def test_a_cover_letter_is_edited_by_hand(
@@ -477,12 +477,12 @@ def test_a_run_from_the_dashboard_is_kept_in_the_history(client: TestClient, tmp
     assert client.post("/api/runs", json={"stages": ["fly"]}).status_code == 422
     assert client.post("/api/task/stop").status_code == 409
     assert client.get("/api/task").json() is None
-    state = client.post("/api/runs", json={"stages": ["track"]}).json()
-    assert state["label"] == "run track" and state["running"] and state["run_id"]
+    state = client.post("/api/runs", json={"stages": ["check_replies"]}).json()
+    assert state["label"] == "run: Check replies" and state["running"] and state["run_id"]
     task = settle(client)
     assert task["error"] is None
     assert texts(task, "end") == ["0 to follow up, 0 without a reply"]
-    assert [s["stage"] for s in task["stages"]] == ["track"] and task["stages"][0]["state"] == "done"
+    assert [s["stage"] for s in task["stages"]] == ["check_replies"] and task["stages"][0]["state"] == "done"
     assert "# jobbot" in (tmp_path / "data" / "brief.md").read_text()
 
     [run] = client.get("/api/runs").json()
@@ -494,7 +494,7 @@ def test_a_run_from_the_dashboard_is_kept_in_the_history(client: TestClient, tmp
     )
     assert run["summary"] == "nothing waiting"
     detail = client.get(f"/api/runs/{run['id']}").json()
-    assert [(e["stage"], e["kind"]) for e in detail["events"]][-1] == ("track", "end")
+    assert [(e["stage"], e["kind"]) for e in detail["events"]][-1] == ("check_replies", "end")
     assert client.get("/api/runs/999").status_code == 404
     assert client.get("/api/brief").status_code == 404
 
@@ -527,8 +527,10 @@ def test_every_send_waits_for_a_click(
         return ApplyReport(submitted=1, filled=1, lines=["Acme: sent", "Beta: filled"])
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
-    client.post("/api/runs", json={"stages": ["apply"], "dry_run": False})
-    assert client.post("/api/runs", json={"stages": ["track"]}).status_code == 409  # one task at a time
+    client.post("/api/runs", json={"stages": ["apply_to_jobs"], "dry_run": False})
+    assert (
+        client.post("/api/runs", json={"stages": ["check_replies"]}).status_code == 409
+    )  # one task at a time
 
     task = settle(client, lambda t: t["decisions"])
     question = task["decisions"][0]
@@ -587,13 +589,13 @@ def test_a_dry_run_never_asks(client: TestClient, db, monkeypatch: pytest.Monkey
         return ApplyReport(filled=1)
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
-    client.post("/api/runs", json={"stages": ["apply"]})
+    client.post("/api/runs", json={"stages": ["apply_to_jobs"]})
     task = settle(client)
     assert answers == [False] and task["label"] == "apply (dry run)" and task["decisions"] == []
 
     # One application only, and only when it is ready.
     a = add(db, 1, 90)
-    one = {"stages": ["apply"], "application_ids": [a]}
+    one = {"stages": ["apply_to_jobs"], "application_ids": [a]}
     assert client.post("/api/runs", json=one).status_code == 409
     repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
     assert client.post("/api/runs", json=one).status_code == 200
@@ -604,14 +606,14 @@ def test_a_dry_run_never_asks(client: TestClient, db, monkeypatch: pytest.Monkey
 def test_a_run_takes_only_the_chosen_applications(client: TestClient, db, config_dir: Path) -> None:  # noqa: ANN001
     ids = [add(db, n, score) for n, score in ((1, 90), (2, 95), (3, 99))]
     listed = client.get("/api/jobs").json()["items"]
-    assert {tuple(item["waiting_for"]) for item in listed} == {("approve",)}
-    assert client.get("/api/status").json()["waiting"]["approve"] == 3
-    chosen = {"stages": ["approve"], "application_ids": ids[:1]}
+    assert {tuple(item["waiting_for"]) for item in listed} == {("approve_cvs",)}
+    assert client.get("/api/status").json()["waiting"]["approve_cvs"] == 3
+    chosen = {"stages": ["approve_cvs"], "application_ids": ids[:1]}
     assert client.post("/api/runs", json=chosen).status_code == 422  # not a step for chosen ones
     for app_id in ids:
         repo.transition(db, app_id, Status.READY, actor=Actor.HUMAN)
     waiting = client.get(f"/api/jobs/{ids[0]}").json()["waiting_for"]
-    assert waiting == ["cover", "apply"]
+    assert waiting == ["write_cover_letters", "apply_to_jobs"]
 
 
 def test_a_whole_run_approves_and_goes_on_to_apply(
@@ -624,7 +626,7 @@ def test_a_whole_run_approves_and_goes_on_to_apply(
     order: list[str] = []
 
     async def apply_ready(settings, conn, material, **options):  # noqa: ANN001, ANN003, ANN202
-        order.extend(str(app.id) for app in repo.pending(conn, repo.Stage.APPLY))
+        order.extend(str(app.id) for app in repo.pending(conn, repo.Stage.APPLY_TO_JOBS))
         return ApplyReport(filled=1)
 
     async def cover(conn, llm, material, cfg, **options):  # noqa: ANN001, ANN003, ANN202
@@ -632,10 +634,15 @@ def test_a_whole_run_approves_and_goes_on_to_apply(
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
     monkeypatch.setattr("jobbot.pipeline.cover.cover", cover)
-    client.post("/api/runs", json={"stages": ["track", "apply", "approve"]})
+    client.post("/api/runs", json={"stages": ["check_replies", "apply_to_jobs", "approve_cvs"]})
     task = settle(client)
-    assert task["label"] == "run approve cover apply track (dry run)"
-    assert [s["stage"] for s in task["stages"]] == ["approve", "cover", "apply", "track"]
+    assert task["label"] == "run: Approve CVs, Write cover letters, Apply to jobs, Check replies (dry run)"
+    assert [s["stage"] for s in task["stages"]] == [
+        "approve_cvs",
+        "write_cover_letters",
+        "apply_to_jobs",
+        "check_replies",
+    ]
     assert order == [str(good)]
     assert texts(task)[:3] == ["90 → ready", "left for you: score 70, below 85", "left for you: 1 to check"]
     assert {i: repo.get_application(db, i).status for i in (low, flagged)} == {  # type: ignore[union-attr]
@@ -647,8 +654,8 @@ def test_a_whole_run_approves_and_goes_on_to_apply(
 @pytest.mark.parametrize(
     ("body", "stages", "needs"),
     [
-        ({}, ["cover", "apply"], True),  # the letter is written first
-        ({"letters": False}, ["apply"], False),  # "Fill in the form without the letter"
+        ({}, ["write_cover_letters", "apply_to_jobs"], True),  # the letter is written first
+        ({"letters": False}, ["apply_to_jobs"], False),  # "Fill in the form without the letter"
     ],
 )
 def test_forms_wait_for_the_letter_unless_the_person_says_otherwise(
@@ -672,7 +679,7 @@ def test_forms_wait_for_the_letter_unless_the_person_says_otherwise(
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
     monkeypatch.setattr("jobbot.pipeline.cover.cover", cover)
-    client.post("/api/runs", json={"stages": ["apply"], "application_ids": [a], **body})
+    client.post("/api/runs", json={"stages": ["apply_to_jobs"], "application_ids": [a], **body})
     task = settle(client)
     assert [s["stage"] for s in task["stages"]] == stages and asked == [needs]
     assert task["label"] == "apply (dry run)" and task["summary"].startswith("applied 0, filled in 1")
@@ -703,18 +710,23 @@ def test_usage_before_and_after_the_first_call(
         LimitWindow(10080, 18, now + timedelta(days=2)),
     )
     guard.record(
-        "score", "claude", Attempt("ok", 6, "", Usage(1000, 3000, 90), [gone, later]), model="sonnet"
+        "score_jobs", "claude", Attempt("ok", 6, "", Usage(1000, 3000, 90), [gone, later]), model="sonnet"
     )
-    guard.record("draft", "codex", Attempt("limit", 2, "Limit reached", resets_at=now + timedelta(hours=1)))
+    guard.record(
+        "write_cvs", "codex", Attempt("limit", 2, "Limit reached", resets_at=now + timedelta(hours=1))
+    )
     seen = client.get("/api/usage").json()
     claude, codex = seen["programs"]
     assert [(w["minutes"], w["used_percent"]) for w in claude["windows"]] == [(300, None), (10080, 18)]
     assert claude["stopped_until"] is None and codex["stopped_until"]
     assert len(seen["days"]) == 14 and seen["days"][-1]["calls"] == {"claude": 1, "codex": 1}
-    assert seen["days"][-1]["tokens"]["claude"] == 4090 and seen["calls_today"] == {"score": 1, "draft": 1}
+    assert seen["days"][-1]["tokens"]["claude"] == 4090 and seen["calls_today"] == {
+        "score_jobs": 1,
+        "write_cvs": 1,
+    }
     assert [(c["stage"], c["input_tokens"], c["error"]) for c in seen["recent"]] == [
-        ("draft", None, "Limit reached"),
-        ("score", 4000, ""),
+        ("write_cvs", None, "Limit reached"),
+        ("score_jobs", 4000, ""),
     ]
     assert [s["program"] for s in client.get("/api/status").json()["stopped"]] == ["codex"]
 
@@ -744,10 +756,10 @@ def test_apply_does_not_wait_for_letters_whose_calls_are_off(
         return ApplyReport(filled=1)
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
-    body = {"name": "settings.yaml", "values": {"stages.cover.calls_a_day": 0}}
+    body = {"name": "settings.yaml", "values": {"models.write_cover_letters.calls_a_day": 0}}
     assert client.patch("/api/config/values", json=body).status_code == 200
-    client.post("/api/runs", json={"stages": ["apply"]})
-    assert [s["stage"] for s in settle(client)["stages"]] == ["apply"] and asked == [False]
+    client.post("/api/runs", json={"stages": ["apply_to_jobs"]})
+    assert [s["stage"] for s in settle(client)["stages"]] == ["apply_to_jobs"] and asked == [False]
 
 
 def test_a_run_waiting_for_the_person_can_be_stopped(
@@ -762,20 +774,25 @@ def test_a_run_waiting_for_the_person_can_be_stopped(
             ended.append("browser closed")
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
-    client.post("/api/runs", json={"stages": ["apply", "track"], "dry_run": False})
+    client.post("/api/runs", json={"stages": ["apply_to_jobs", "check_replies"], "dry_run": False})
     settle(client, lambda t: t["decisions"])
     assert client.post("/api/task/stop").json()["stopping"]
     client.post("/api/task/stop")  # asking twice changes nothing
     task = settle(client)
     assert ended == ["browser closed"] and task["decisions"] == [] and task["error"] is None
-    assert [s["stage"] for s in task["stages"]] == ["cover", "apply"]  # track did not run
+    assert [s["stage"] for s in task["stages"]] == [
+        "write_cover_letters",
+        "apply_to_jobs",
+    ]  # the replies were not read
     [run] = client.get("/api/runs").json()
     assert (run["outcome"], run["summary"]) == ("stopped", "Stopped by you")
-    client.post("/api/runs", json={"stages": ["track"]})  # and another can start
+    client.post("/api/runs", json={"stages": ["check_replies"]})  # and another can start
     assert settle(client)["stopping"] is False
 
 
-@pytest.mark.parametrize("off", [{"draft.cover_on_ready": False}, {"stages.cover.calls_a_day": 0}])
+@pytest.mark.parametrize(
+    "off", [{"draft.cover_on_ready": False}, {"models.write_cover_letters.calls_a_day": 0}]
+)
 def test_marking_ready_writes_no_letter_when_that_is_off(client: TestClient, db, off: dict) -> None:  # noqa: ANN001
     a = add(db, 1, 90)
     body = {"name": "settings.yaml", "values": off}
@@ -913,7 +930,7 @@ def test_letters_asked_for_during_a_run_are_written_after_it(
         async def work(task) -> None:  # noqa: ANN001
             started.append((names, only))
             conn = connect(settings.data.db, migrate=False)
-            for app in repo.pending(conn, repo.Stage.COVER):
+            for app in repo.pending(conn, repo.Stage.WRITE_COVER_LETTERS):
                 repo.update_application(conn, app.id, cover_path=Path("/tmp/cover.pdf"))
             conn.close()
 
@@ -938,7 +955,7 @@ def test_letters_asked_for_during_a_run_are_written_after_it(
     ):
         time.sleep(0.01)
     # Once for both. Stopped by the person, nothing starts by itself.
-    assert started == ([] if stopped else [(["cover"], None)])
+    assert started == ([] if stopped else [(["write_cover_letters"], None)])
 
 
 def test_one_that_is_not_a_match_can_get_a_cv_anyway(
@@ -961,7 +978,7 @@ def test_one_that_is_not_a_match_can_get_a_cv_anyway(
     [moved] = client.post("/api/review", json={"application_ids": [a], "decision": "rescue"}).json()
     assert moved["status"] == "scored"
     settle(client)
-    assert started == [(["draft", "cover"], [a])]
+    assert started == [(["write_cvs", "write_cover_letters"], [a])]
     assert _moves(client, a) == ["skipped"]
 
 

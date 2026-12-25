@@ -16,7 +16,7 @@ from jobbot.llm.codex_cli import CodexCLI
 from jobbot.llm.provider import AgentResult, ProviderError, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
 from jobbot.llm.usage import LimitWindow, calls_for
-from jobbot.settings import ProviderSettings, Settings, StageSettings
+from jobbot.settings import ModelSettings, ProviderSettings, Settings
 from tests.fakes import FakeProvider, usage_limit
 from tests.llm.conftest import ScriptedRunner, fail
 
@@ -33,11 +33,10 @@ def make(
     cap: int = 5,
 ) -> LLM:
     settings = Settings(
-        providers=ProviderSettings(default="claude"),
-        stages={
-            "score": StageSettings(model="sonnet", calls_a_day=cap),
-            "draft": StageSettings(provider="codex", model="gpt-x", calls_a_day=cap),
-            "apply": StageSettings(calls_a_day=cap),
+        models={
+            "score_jobs": ModelSettings(model="sonnet", calls_a_day=cap),
+            "write_cvs": ModelSettings(provider="codex", model="gpt-x", calls_a_day=cap),
+            "fill_in_forms": ModelSettings(calls_a_day=cap),
         },
     )
     providers = {"claude": claude, "codex": codex or FakeProvider()}
@@ -51,11 +50,11 @@ def calls_today(llm: LLM, stage: str) -> int:
 async def test_routes_stage_to_provider_and_model(conn: sqlite3.Connection, tmp_path: Path) -> None:
     claude, codex = FakeProvider([{"score": 80}]), FakeProvider(["draft text"])
     llm = make(conn, tmp_path, claude, codex)
-    assert (await llm.complete("score", "rate", Score)).score == 80
-    assert await llm.complete_text("draft", "write") == "draft text"
+    assert (await llm.complete("score_jobs", "rate", Score)).score == 80
+    assert await llm.complete_text("write_cvs", "write") == "draft text"
     assert claude.calls[0].model == "sonnet"
     assert codex.calls[0].model == "gpt-x"
-    assert calls_today(llm, "score") == 1 and calls_today(llm, "draft") == 1
+    assert calls_today(llm, "score_jobs") == 1 and calls_today(llm, "write_cvs") == 1
 
 
 @pytest.mark.parametrize(
@@ -76,67 +75,72 @@ def test_a_model_of_the_other_program_is_not_passed_on(
     assert model_for(provider, model) == used
 
 
-async def test_unconfigured_stage_uses_default(conn: sqlite3.Connection, tmp_path: Path) -> None:
+async def test_a_call_without_a_model_uses_the_default_one(conn: sqlite3.Connection, tmp_path: Path) -> None:
     claude = FakeProvider(["ok"])
     llm = make(conn, tmp_path, claude)
-    await llm.complete_text("mail", "read")
-    assert claude.calls[0].model is None
+    await llm.complete_text("read_replies", "read")
+    assert claude.calls[0].model == "sonnet"
 
 
 @pytest.mark.parametrize(
-    ("default", "stage", "used"),
+    ("default", "call", "used"),
     [
-        ("claude", StageSettings(), ("claude", "opus")),  # nothing set: the recommended one
-        ("claude", StageSettings(model="haiku"), ("claude", "haiku")),
-        ("claude", StageSettings(provider="codex"), ("codex", None)),  # its own default, not opus
-        ("claude", StageSettings(provider="codex", model="opus"), ("codex", None)),
-        ("codex", StageSettings(), ("codex", None)),
-        ("codex", StageSettings(provider="claude"), ("claude", "opus")),
-        ("codex", StageSettings(provider="claude", model="gpt-x"), ("claude", "opus")),  # and back again
-        ("claude", StageSettings(model=""), ("claude", "opus")),
+        ("claude", ModelSettings(), ("claude", "sonnet")),
+        ("claude", ModelSettings(model="haiku"), ("claude", "haiku")),
+        ("claude", ModelSettings(provider="codex"), ("codex", None)),  # its own default, not sonnet
+        ("claude", ModelSettings(provider="codex", model="opus"), ("codex", None)),
+        ("codex", ModelSettings(), ("codex", "gpt-x")),
+        ("codex", ModelSettings(model="opus"), ("codex", "gpt-x")),  # a model of the other program
+        ("codex", ModelSettings(provider="codex"), ("codex", None)),  # said so: not the usual one
+        ("codex", ModelSettings(provider="claude"), ("claude", None)),
+        ("codex", ModelSettings(provider="claude", model="gpt-x"), ("claude", None)),
+        ("claude", ModelSettings(model=""), ("claude", "sonnet")),
     ],
 )
-def test_the_model_of_a_step(
-    conn: sqlite3.Connection, tmp_path: Path, default: str, stage: StageSettings, used: tuple[str, str | None]
+def test_the_model_of_a_call(
+    conn: sqlite3.Connection, tmp_path: Path, default: str, call: ModelSettings, used: tuple[str, str | None]
 ) -> None:
-    settings = Settings.model_validate({"providers": {"default": default}, "stages": {"draft": stage}})
+    usual = ModelSettings.model_validate(
+        {"provider": default, "model": "sonnet" if default == "claude" else "gpt-x"}
+    )
+    settings = Settings(models={"default": usual, "write_cvs": call})
     providers = {"claude": FakeProvider(), "codex": FakeProvider()}
     llm = LLM(settings, conn, providers=providers, cache=Cache(tmp_path))  # type: ignore[arg-type]
-    provider, model = llm.route("draft")
+    provider, model = llm.route("write_cvs")
     assert (provider, model) == (providers[used[0]], used[1])
 
 
 async def test_cache_hit_costs_no_call(conn: sqlite3.Connection, tmp_path: Path) -> None:
     claude = FakeProvider([{"score": 80}])
     llm = make(conn, tmp_path, claude)
-    first = await llm.complete("score", "rate this", Score, system="s")
-    second = await llm.complete("score", "rate this", Score, system="s")
+    first = await llm.complete("score_jobs", "rate this", Score, system="s")
+    second = await llm.complete("score_jobs", "rate this", Score, system="s")
     assert first == second and len(claude.calls) == 1
-    assert calls_today(llm, "score") == 1
+    assert calls_today(llm, "score_jobs") == 1
 
 
 async def test_different_prompt_or_system_is_not_a_hit(conn: sqlite3.Connection, tmp_path: Path) -> None:
     claude = FakeProvider([{"score": 1}, {"score": 2}, {"score": 3}])
     llm = make(conn, tmp_path, claude)
-    await llm.complete("score", "a", Score)
-    await llm.complete("score", "b", Score)
-    await llm.complete("score", "a", Score, system="other")
+    await llm.complete("score_jobs", "a", Score)
+    await llm.complete("score_jobs", "b", Score)
+    await llm.complete("score_jobs", "a", Score, system="other")
     assert len(claude.calls) == 3
 
 
 async def test_cache_can_be_bypassed(conn: sqlite3.Connection, tmp_path: Path) -> None:
     claude = FakeProvider(["one", "two"])
     llm = make(conn, tmp_path, claude)
-    assert await llm.complete_text("score", "x", use_cache=False) == "one"
-    assert await llm.complete_text("score", "x", use_cache=False) == "two"
+    assert await llm.complete_text("score_jobs", "x", use_cache=False) == "one"
+    assert await llm.complete_text("score_jobs", "x", use_cache=False) == "two"
 
 
 async def test_cap_stops_before_calling(conn: sqlite3.Connection, tmp_path: Path) -> None:
     claude = FakeProvider(["a", "b"])
     llm = make(conn, tmp_path, claude, cap=1)
-    await llm.complete_text("score", "1")
+    await llm.complete_text("score_jobs", "1")
     with pytest.raises(QuotaExceeded):
-        await llm.complete_text("score", "2")
+        await llm.complete_text("score_jobs", "2")
     assert len(claude.calls) == 1
 
 
@@ -144,10 +148,10 @@ async def test_usage_limit_is_recorded_and_pauses_the_day(conn: sqlite3.Connecti
     claude = FakeProvider([usage_limit()])
     llm = make(conn, tmp_path, claude)
     with pytest.raises(UsageLimitError):
-        await llm.complete("score", "rate", Score)
+        await llm.complete("score_jobs", "rate", Score)
     assert repo.quota_used(conn, llm.quota.day)["limit_hit"] == 1
     with pytest.raises(QuotaExceeded, match="Fake limit reached, back at"):
-        await llm.complete_text("cover", "anything")
+        await llm.complete_text("write_cover_letters", "anything")
 
 
 async def test_agent_runs_are_counted_with_turns_and_never_cached(
@@ -157,10 +161,10 @@ async def test_agent_runs_are_counted_with_turns_and_never_cached(
     llm = make(conn, tmp_path, claude)
     for _ in range(2):
         await llm.run_agent(
-            "apply", "fill", system="rules", mcp_config=tmp_path / "m.json", allowed_tools=["t"]
+            "fill_in_forms", "fill", system="rules", mcp_config=tmp_path / "m.json", allowed_tools=["t"]
         )
     assert len(claude.calls) == 2
-    assert repo.quota_used(conn, llm.quota.day, "apply") == {"calls": 2, "turns": 20, "limit_hit": 0}
+    assert repo.quota_used(conn, llm.quota.day, "fill_in_forms") == {"calls": 2, "turns": 20, "limit_hit": 0}
 
 
 def test_build_providers_uses_settings(tmp_path: Path) -> None:
@@ -175,8 +179,8 @@ async def test_a_pdf_reaches_the_provider_and_is_never_cached(
 ) -> None:
     claude = FakeProvider([{"score": 1}, {"score": 2}])
     llm = make(conn, tmp_path, claude)
-    assert (await llm.complete("import", "p", Score, pdf=b"%PDF-1")).score == 1
-    assert (await llm.complete("import", "p", Score, pdf=b"%PDF-1")).score == 2
+    assert (await llm.complete("read_your_cv", "p", Score, pdf=b"%PDF-1")).score == 1
+    assert (await llm.complete("read_your_cv", "p", Score, pdf=b"%PDF-1")).score == 2
     assert claude.calls[0].extra["pdf"] == b"%PDF-1"
     assert not list((tmp_path / "cache").rglob("*.json"))
 
@@ -190,10 +194,10 @@ def limited(conn: sqlite3.Connection, tmp_path: Path, claude: FakeProvider, code
 async def test_a_limit_of_one_program_leaves_the_other(conn: sqlite3.Connection, tmp_path: Path) -> None:
     llm = limited(conn, tmp_path, FakeProvider([usage_limit()]), FakeProvider(["a cv"]))
     with pytest.raises(UsageLimitError):
-        await llm.complete_text("score", "rate")
+        await llm.complete_text("score_jobs", "rate")
     with pytest.raises(QuotaExceeded, match="Claude limit reached"):
-        llm.check("apply")
-    assert await llm.complete_text("draft", "write") == "a cv"
+        llm.check("fill_in_forms")
+    assert await llm.complete_text("write_cvs", "write") == "a cv"
 
 
 async def test_a_program_at_its_limit_is_asked_when_it_is_back(
@@ -204,7 +208,7 @@ async def test_a_program_at_its_limit_is_asked_when_it_is_back(
     codex.windows = [LimitWindow(43200, 100, back)]
     llm = limited(conn, tmp_path, FakeProvider(), codex)
     with pytest.raises(UsageLimitError):
-        await llm.complete_text("draft", "write")
+        await llm.complete_text("write_cvs", "write")
     assert usage.stopped_until(conn, "codex", datetime.now(UTC)) == back
 
 
@@ -212,15 +216,15 @@ async def test_every_real_call_is_kept_without_its_words(conn: sqlite3.Connectio
     replies = [ProviderError("secret answer", short="Wrong format"), "secret answer"]
     llm = limited(conn, tmp_path, FakeProvider(replies), FakeProvider())
     with pytest.raises(ProviderError):
-        await llm.complete_text("score", "secret prompt")
+        await llm.complete_text("score_jobs", "secret prompt")
     for _ in range(2):  # the second time from the cache
-        await llm.complete_text("score", "secret prompt")
+        await llm.complete_text("score_jobs", "secret prompt")
     rows = [dict(row) for row in usage.recent_calls(conn)]
     assert [(r["outcome"], r["error"], r["model"]) for r in rows] == [
         ("ok", "", "sonnet"),
         ("error", "Wrong format", "sonnet"),
     ]
-    assert "secret" not in str(rows) and calls_today(llm, "score") == 2
+    assert "secret" not in str(rows) and calls_today(llm, "score_jobs") == 2
 
 
 async def test_retries_count_and_stop_at_the_cap(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -230,8 +234,8 @@ async def test_retries_count_and_stop_at_the_cap(conn: sqlite3.Connection, tmp_p
     cli = ClaudeCLI(str(binary), runner=runner, retry_wait=0, workdir=tmp_path / "cwd")
     llm = make(conn, tmp_path, cli, cap=2)  # type: ignore[arg-type]
     with pytest.raises(ProviderError, match="exited 1"):
-        await llm.complete_text("score", "rate")
-    assert len(runner.calls) == 2 and calls_today(llm, "score") == 2
+        await llm.complete_text("score_jobs", "rate")
+    assert len(runner.calls) == 2 and calls_today(llm, "score_jobs") == 2
 
 
 async def test_a_call_is_kept_with_its_application(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -242,6 +246,6 @@ async def test_a_call_is_kept_with_its_application(conn: sqlite3.Connection, tmp
     assert app is not None
     llm = make(conn, tmp_path, FakeProvider(["a", "b"]))
     with calls_for(app.id):
-        await llm.complete_text("score", "1")
-    await llm.complete_text("score", "2")
+        await llm.complete_text("score_jobs", "1")
+    await llm.complete_text("score_jobs", "2")
     assert [row["application_id"] for row in usage.recent_calls(conn)] == [None, app.id]
