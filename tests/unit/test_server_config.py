@@ -27,38 +27,33 @@ def test_the_view_lists_files_and_the_values_in_effect(client: TestClient) -> No
     assert any(name.startswith("masters/") for name in names)
     assert view["settings"]["gate"]["match_threshold"] == 70
     assert view["settings"]["search"]["queries"][0]["keywords"] == "Software Engineer"
-    assert view["employers"] is not None and view["sites"] is not None
+    assert view["employers"] is not None
 
 
 def test_a_form_section_is_saved_in_place_and_applies_at_once(client: TestClient, config_dir: Path) -> None:
-    quota = client.get("/api/config").json()["settings"]["quota"]
-    quota["daily_calls"]["score"] = 5
-    saved = client.patch("/api/config/values", json={"name": "settings.yaml", "values": {"quota": quota}})
+    stages = client.get("/api/config").json()["settings"]["stages"]
+    stages["score"]["calls_a_day"] = 5
+    saved = client.patch("/api/config/values", json={"name": "settings.yaml", "values": {"stages": stages}})
     assert saved.status_code == 200, saved.text
     text = (config_dir / "settings.yaml").read_text()
-    assert "score: 5" in text
+    assert "score: {model: sonnet, calls_a_day: 5}" in text
     assert "# Filters applied to every posting found" in text  # comments elsewhere stay
     assert (config_dir / "settings.yaml.bak").is_file()
     assert client.get("/api/status").json()["caps"]["score"] == 5  # the running server uses it
 
 
-def test_sections_saved_together_are_one_write(client: TestClient, config_dir: Path) -> None:
+def test_values_saved_together_are_one_write(client: TestClient, config_dir: Path) -> None:
     path = config_dir / "settings.yaml"
     before = path.read_text()
-    view = client.get("/api/config").json()["settings"]
-    view["quota"]["daily_calls"]["score"] = 5
-    view["gate"]["match_threshold"] = 60
-    body = {"name": "settings.yaml", "values": {"quota": view["quota"], "gate": view["gate"]}}
+    body = {"name": "settings.yaml", "values": {"stages.score.calls_a_day": 5, "gate.match_threshold": 60}}
     assert client.patch("/api/config/values", json=body).status_code == 200
     settings = load_settings(config_dir)
-    assert settings.quota.daily_calls["score"] == 5 and settings.gate.match_threshold == 60
+    assert settings.daily_calls["score"] == 5 and settings.gate.match_threshold == 60
     assert (config_dir / "settings.yaml.bak").read_text() == before  # the file as it was before this save
 
-    # One bad section and nothing is written.
+    # One bad value and nothing is written.
     saved = path.read_text()
-    view["quota"]["daily_calls"]["score"] = 7
-    view["gate"]["match_threshold"] = 150
-    body = {"name": "settings.yaml", "values": {"quota": view["quota"], "gate": view["gate"]}}
+    body = {"name": "settings.yaml", "values": {"stages.score.calls_a_day": 7, "gate.match_threshold": 150}}
     refused = client.patch("/api/config/values", json=body)
     assert refused.status_code == 422
     assert refused.json()["detail"]["errors"][0]["loc"] == "gate.match_threshold"
@@ -66,20 +61,14 @@ def test_sections_saved_together_are_one_write(client: TestClient, config_dir: P
 
 
 def test_the_profile_is_a_form_too(client: TestClient, config_dir: Path) -> None:
-    profile = client.get("/api/config").json()["profile"]
-    assert profile["personal"]["first_name"] == "Alex"
-    profile["personal"]["first_name"] = "Sam"
-    profile["personal"]["last_name"] = "Lee"
-    saved = client.patch(
-        "/api/config/values", json={"name": "profile.yaml", "values": {"personal": profile["personal"]}}
-    )
+    assert client.get("/api/config").json()["profile"]["first_name"] == "Alex"
+    values = {"first_name": "Sam", "last_name": "Lee", "city": "Hull"}
+    saved = client.patch("/api/config/values", json={"name": "profile.yaml", "values": values})
     assert saved.status_code == 200, saved.text
-    level = {"name": "profile.yaml", "values": {"education_level": "Bachelor of Science"}}
-    assert client.patch("/api/config/values", json=level).status_code == 200
     text = (config_dir / "profile.yaml").read_text()
-    assert 'first_name: "Sam"' in text and 'last_name: "Lee"' in text and "Bachelor of Science" in text
-    assert "# Who you are and what a tailored CV must keep." in text  # comments stay
-    assert client.get("/api/config").json()["profile"]["personal"]["first_name"] == "Sam"
+    assert 'first_name: "Sam"' in text and 'last_name: "Lee"' in text and "city: Hull" in text
+    assert "# Who you are, for tests" in text  # comments stay
+    assert client.get("/api/config").json()["profile"]["first_name"] == "Sam"
 
 
 def test_editing_one_item_of_a_list_changes_only_its_field(client: TestClient, config_dir: Path) -> None:
@@ -92,7 +81,7 @@ def test_editing_one_item_of_a_list_changes_only_its_field(client: TestClient, c
     assert "ML Engineer" in text
     # The other values keep their quotes.
     assert 'keywords: "Software Engineer"' in text and 'country: "Australia"' in text
-    assert "remote_ok" not in text and "where: null" not in text  # defaults the file leaves out stay out
+    assert "remote_ok" not in text and "city: ''" not in text  # defaults the file leaves out stay out
 
 
 def test_an_invalid_value_is_refused_with_its_field(client: TestClient, config_dir: Path) -> None:
@@ -122,9 +111,11 @@ def test_only_config_files_and_form_values_can_be_changed(client: TestClient) ->
     send = {"name": "settings.yaml", "values": {"submit": {"auto_submit": True}}}
     # of `submit`, only single named keys
     assert client.patch("/api/config/values", json=send).status_code == 404
-    for path in ("submit.auto_require_no_risk_flags", "data_dir", "notify.command", "gate.typo", "gate.a.b"):
+    refused = {"submit.auto_require_no_risk_flags": 404, "data_dir": 404, "notify.command": 404}
+    refused |= {"gate.typo": 422, "gate.a.b": 422, "stages.scoring.model": 422}  # names jobbot does not know
+    for path, code in refused.items():
         body = {"name": "settings.yaml", "values": {path: "x"}}
-        assert client.patch("/api/config/values", json=body).status_code == 404, path
+        assert client.patch("/api/config/values", json=body).status_code == code, path
 
 
 def test_a_value_is_set_alone_and_leaves_edits_made_since(client: TestClient, config_dir: Path) -> None:
@@ -143,12 +134,12 @@ def test_a_value_is_set_alone_and_leaves_edits_made_since(client: TestClient, co
     assert settings.submit.auto_submit and settings.submit.auto_min_score == 85
     assert "# mine" in path.read_text()
 
-    assert save({"providers.stages.answer.model": "opus", "providers.stages.score.model": None}) == 200
-    stages = load_settings(config_dir).providers.stages
+    assert save({"stages.answer.model": "opus", "stages.score.model": None}) == 200
+    stages = load_settings(config_dir).stages
     assert stages["answer"].model == "opus" and stages["score"].model is None
     assert stages["draft"].model == "opus"
-    assert save({"quota.daily_calls.score": 9}) == 200
-    caps = load_settings(config_dir).quota.daily_calls
+    assert save({"stages.score.calls_a_day": 9}) == 200
+    caps = load_settings(config_dir).daily_calls
     assert caps["score"] == 9 and caps["draft"] == 20
     assert save({"gate.match_threshold": 60, "submit.max_per_run": 0}) == 422  # one bad value: none is saved
     assert load_settings(config_dir).gate.match_threshold == 73
@@ -156,9 +147,9 @@ def test_a_value_is_set_alone_and_leaves_edits_made_since(client: TestClient, co
 
 def test_saving_unchanged_forms_leaves_the_files_as_they_are(client: TestClient, config_dir: Path) -> None:
     view = client.get("/api/config").json()
-    names = ("settings.yaml", "employers.yaml", "sites.yaml")
+    names = ("settings.yaml", "employers.yaml")
     before = {name: (config_dir / name).read_text() for name in names}
-    for key in ("search", "platforms", "gate", "draft", "providers", "quota", "track"):
+    for key in ("search", "platforms", "gate", "draft", "providers", "stages", "track"):
         body = {"name": "settings.yaml", "values": {key: view["settings"][key]}}
         assert client.patch("/api/config/values", json=body).status_code == 200
     for key in ("greenhouse", "lever", "ashby", "workday", "career_pages"):
@@ -167,17 +158,22 @@ def test_saving_unchanged_forms_leaves_the_files_as_they_are(client: TestClient,
     assert {name: (config_dir / name).read_text() for name in before} == before
 
 
-def test_a_partial_dict_is_never_written_where_it_would_replace_the_defaults(
-    client: TestClient, config_dir: Path
-) -> None:
+def test_one_step_can_be_set_in_a_file_that_names_none(client: TestClient, config_dir: Path) -> None:
     path = config_dir / "settings.yaml"
-    path.write_text("gate:\n  match_threshold: 70\n")  # no quota section: the default caps apply
-    quota = client.get("/api/config").json()["settings"]["quota"]
-    quota["daily_calls"]["score"] = 40
-    body = {"name": "settings.yaml", "values": {"quota": quota}}
+    path.write_text("gate:\n  match_threshold: 70\n")  # no stages section: the default caps apply
+    body = {"name": "settings.yaml", "values": {"stages.score.calls_a_day": 40}}
     assert client.patch("/api/config/values", json=body).status_code == 200
-    caps = load_settings(config_dir).quota.daily_calls
+    caps = load_settings(config_dir).daily_calls
     assert caps["score"] == 40 and caps["draft"] == 20
+    assert "draft" not in path.read_text()  # what stays at its default is not written
+
+
+def test_an_unknown_name_is_reported_with_where_it_is(client: TestClient, config_dir: Path) -> None:
+    path = config_dir / "profile.yaml"
+    path.write_text(path.read_text() + "personal:\n  email: a@b.c\n")
+    problems = client.get("/api/config/file", params={"name": "profile.yaml"}).json()["problems"]
+    assert problems[0]["loc"] == "personal" and "does not know this name" in problems[0]["message"]
+    assert client.get("/api/config").json()["profile"] is None
 
 
 def test_config_check_reports_what_would_not_load(config_dir: Path) -> None:
@@ -218,12 +214,11 @@ def test_a_master_cv_is_deleted_unless_it_is_needed(client: TestClient, config_d
 
 @pytest.mark.parametrize("answer", ["yes", "no", "Yes", "on", "2026-12-21", "90000", "null"])
 def test_a_text_that_yaml_reads_as_something_else_stays_text(client: TestClient, answer: str) -> None:
-    values = {"work_authorization.sponsorship_needed": answer, "availability.salary": answer}
+    values = {"needs_sponsorship": answer, "notice_period": answer}
     saved = client.patch("/api/config/values", json={"name": "profile.yaml", "values": values})
     assert saved.status_code == 200, saved.text
     profile = client.get("/api/config").json()["profile"]
-    assert profile["work_authorization"]["sponsorship_needed"] == answer
-    assert profile["availability"]["salary"] == answer
+    assert profile["needs_sponsorship"] == answer and profile["notice_period"] == answer
 
 
 def test_a_search_with_its_own_city_is_added_without_rewriting_the_file(
@@ -232,7 +227,7 @@ def test_a_search_with_its_own_city_is_added_without_rewriting_the_file(
     queries = client.get("/api/config").json()["settings"]["search"]["queries"]
     added = {
         "keywords": "Data Engineer",
-        "where": {"city": "Melbourne"},
+        "city": "Melbourne",
         "remote_ok": True,
         "enabled": True,
         "master": "",
@@ -242,13 +237,13 @@ def test_a_search_with_its_own_city_is_added_without_rewriting_the_file(
     text = (config_dir / "settings.yaml").read_text()
     assert 'keywords: "Software Engineer"' in text and 'country: "Australia"' in text  # quotes stay
     assert "# Filters applied to every posting found" in text  # comments stay
-    assert "where:\n        city: Melbourne" in text and "region: ''" not in text
+    assert "city: Melbourne" in text
 
 
 def test_fixed_answers_are_a_form_and_keep_the_file_comments(client: TestClient, config_dir: Path) -> None:
     view = client.get("/api/config").json()
     rules = view["answers"]["answers"]
-    assert rules and set(rules[0]) == {"match", "answer"}  # `sensitive`, in older files, is ignored
+    assert rules and set(rules[0]) == {"match", "answer"}
     path = config_dir / "answers.yaml"
     path.write_text("# my own note\n" + path.read_text())
     new = [{"match": ["notice period"], "answer": "1 month"}]
@@ -285,7 +280,7 @@ def test_a_search_that_names_a_missing_cv_is_reported(client: TestClient, config
 
 
 def test_a_refused_value_is_explained_in_plain_words(client: TestClient) -> None:
-    body = {"name": "profile.yaml", "values": {"personal.phone": "call me"}}
+    body = {"name": "profile.yaml", "values": {"phone": "call me"}}
     errors = client.patch("/api/config/values", json=body).json()["detail"]["errors"]
     assert errors[0]["message"] == "a phone number holds digits, spaces, dashes and brackets only"
 

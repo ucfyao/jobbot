@@ -38,7 +38,7 @@ from jobbot.apply.base import (
     OutcomeKind,
     finished_cover,
 )
-from jobbot.apply.router import Route, Sites, route
+from jobbot.apply.router import Route, route
 from jobbot.db import repo
 from jobbot.domain.ats import detect_ats
 from jobbot.domain.models import Actor, Application, ApplyRun, Job, Status
@@ -155,7 +155,6 @@ async def apply(
     appliers: Appliers,
     approve: Approve,
     *,
-    sites: Sites,
     check: Check,
     submit: SubmitSettings,
     dry_run: bool = True,
@@ -168,7 +167,6 @@ async def apply(
             conn,
             appliers,
             approve,
-            sites=sites,
             check=check,
             submit=submit,
             dry_run=dry_run,
@@ -197,7 +195,6 @@ async def fill(
     appliers: Appliers,
     approve: Approve,
     *,
-    sites: Sites,
     check: Check,
     submit: SubmitSettings,
     dry_run: bool,
@@ -238,7 +235,7 @@ async def fill(
             report.closed += 1
             _said(report, "skip", app.id, label, who, "closed")
             continue
-        which = route(job, sites)
+        which = route(job, submit.by_hand_sites)
         applier = appliers(which, job, app) if which != Route.MANUAL else None
         if applier is None and which == Route.EASY_APPLY:
             _said(
@@ -254,7 +251,7 @@ async def fill(
             if not target:
                 why = "no link to apply to"
             elif which == Route.MANUAL:
-                why = "sites.yaml: manual only"
+                why = "a site you apply to yourself"
             else:
                 why = f"{job.ats} form: no applier for it"
             tried = ApplyRun(application_id=app.id, applier="none", result="blocked", reason=why)

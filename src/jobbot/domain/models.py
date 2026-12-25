@@ -12,7 +12,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 
 class Platform(StrEnum):
@@ -195,18 +195,12 @@ class ApplyRun(BaseModel):
 # ── Candidate profile ────────────────────────────────────────────────────────
 
 
-class Address(BaseModel):
-    """Where the person lives, for forms that ask (Workday, Breezy). All optional."""
+class CandidateProfile(BaseModel):
+    """Who the person is (profile.yaml). Each fact may be empty while the person fills the file in;
+    facts/readiness.py says which stages need it."""
 
-    street: str = ""
-    city: str = ""
-    region: str = ""  # state / province / county
-    postal_code: str = ""
-    country: str = ""
+    model_config = ConfigDict(extra="forbid")  # a misspelt name must not look saved
 
-
-class Personal(BaseModel):
-    # Each may be empty while the person fills the file in; facts/readiness.py says which stages need it.
     first_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
     last_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
     email: str = ""
@@ -216,7 +210,17 @@ class Personal(BaseModel):
     linkedin_url: str = ""
     github_url: str = ""
     website_url: str = ""
-    address: Address = Field(default_factory=Address)
+    # Facts a posting's requirements may hinge on: given to scoring.
+    work_rights: str = ""
+    needs_sponsorship: str = ""  # "yes" or "no"
+    notice_period: str = ""
+    # For forms that ask (Workday, Breezy). All optional.
+    street: str = ""
+    city: str = ""
+    region: str = ""  # state / province / county
+    postal_code: str = ""
+    country: str = ""
+    highest_degree: str = ""
 
     @field_validator("phone_country_code")
     @classmethod
@@ -255,23 +259,3 @@ class Personal(BaseModel):
     def phone_display(self) -> str:
         """As the CV header shows it: the code, a space, the number as the person wrote it."""
         return " ".join(part for part in (self.phone_country_code, self.phone) if part) if self.phone else ""
-
-
-class ResumeFacts(BaseModel):
-    """What a tailored CV must keep as it is."""
-
-    preserved_companies: list[str] = Field(default_factory=list)
-    preserved_projects: list[str] = Field(default_factory=list)
-    preserved_school: str = ""
-    real_metrics: list[str] = Field(default_factory=list)
-
-
-class CandidateProfile(BaseModel):
-    personal: Personal = Field(default_factory=Personal)
-    # Facts a posting's requirements may hinge on (work rights, notice period, salary...): given to scoring.
-    work_authorization: dict[str, str] = Field(default_factory=dict)
-    availability: dict[str, str] = Field(default_factory=dict)
-    education_level: str = ""
-    # The only skills a tailored CV may list, by category.
-    skills_boundary: dict[str, list[str]] = Field(default_factory=dict)
-    resume_facts: ResumeFacts = Field(default_factory=ResumeFacts)

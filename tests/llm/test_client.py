@@ -13,7 +13,7 @@ from jobbot.llm.client import LLM, build_providers
 from jobbot.llm.codex_cli import CodexCLI
 from jobbot.llm.provider import AgentResult, UsageLimitError
 from jobbot.llm.quota import QuotaExceeded
-from jobbot.settings import ProviderSettings, QuotaSettings, Settings, StageModel
+from jobbot.settings import ProviderSettings, Settings, StageSettings
 from tests.fakes import FakeProvider, usage_limit
 
 
@@ -30,14 +30,12 @@ def make(
 ) -> LLM:
     settings = Settings(
         data_dir=tmp_path,
-        providers=ProviderSettings(
-            default="claude",
-            stages={
-                "score": StageModel(model="sonnet"),
-                "draft": StageModel(provider="codex", model="gpt-x"),
-            },
-        ),
-        quota=QuotaSettings(daily_calls={"score": cap, "draft": cap, "apply": cap}),
+        providers=ProviderSettings(default="claude"),
+        stages={
+            "score": StageSettings(model="sonnet", calls_a_day=cap),
+            "draft": StageSettings(provider="codex", model="gpt-x", calls_a_day=cap),
+            "apply": StageSettings(calls_a_day=cap),
+        },
     )
     providers = {"claude": claude, "codex": codex or FakeProvider()}
     return LLM(settings, conn, providers=providers, cache=Cache(tmp_path / "cache"))  # type: ignore[arg-type]

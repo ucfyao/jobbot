@@ -46,7 +46,7 @@ async def apply_ready(
     from jobbot.apply.answers import AnswerBook, Answerer
     from jobbot.apply.easy_apply import EasyApplyApplier
     from jobbot.apply.email import EmailApplier
-    from jobbot.apply.router import Sites, route
+    from jobbot.apply.router import route
     from jobbot.browser.session import open_session, state_file
     from jobbot.db import repo
     from jobbot.llm.client import LLM
@@ -55,14 +55,14 @@ async def apply_ready(
     from jobbot.sources.liveness import Liveness, liveness
 
     folder = paths.config_dir()
-    book, sites = AnswerBook.load(folder / "answers.yaml"), Sites.load(folder / "sites.yaml")
+    book = AnswerBook.load(folder / "answers.yaml")
     llm = LLM(settings, conn)
     answerer = Answerer(material.profile, book, llm)
     plugins = load_plugins(folder / "plugins")
     state = state_file(settings.data.profiles, "linkedin")
     pending = repo.pending(conn, repo.Stage.APPLY, limit, only=only)
     jobs = [job for app in pending if (job := repo.get_job(conn, app.job_id))]
-    needs_linkedin = any(route(job, sites) == Route.EASY_APPLY for job in jobs)
+    needs_linkedin = any(route(job, settings.submit.by_hand_sites) == Route.EASY_APPLY for job in jobs)
     if needs_linkedin and not state.exists():
         warn(NO_LINKEDIN)
 
@@ -89,10 +89,9 @@ async def apply_ready(
                     material.profile,
                     book,
                     plugins=plugins,
-                    sites=sites,
                     profile_dir=settings.data.profiles / "agent",
                     traces=settings.data.traces,
-                    max_steps=settings.quota.agent_max_steps,
+                    max_steps=settings.submit.agent_max_steps,
                     cover_text=letter,
                 )
             return None
@@ -105,7 +104,6 @@ async def apply_ready(
             conn,
             appliers,
             approve,
-            sites=sites,
             check=check,
             submit=settings.submit,
             dry_run=dry_run,

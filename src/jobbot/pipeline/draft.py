@@ -84,32 +84,9 @@ class DraftReport:
     stopped: str = ""
 
 
-def _skills(material: Material) -> str:
-    """The master's own skills, then the extra ones the profile lists, if any."""
-    boundary = material.profile.skills_boundary.items()
-    extra = [f"{cat.replace('_', ' ').title()}: {', '.join(items)}" for cat, items in boundary if items]
-    return "\n".join(["Every skill the base resume names", *extra])
-
-
-def _education(material: Material) -> str:
-    facts = material.profile.resume_facts
-    parts = [part for part in (facts.preserved_school, material.profile.education_level) if part]
-    return f'"{" | ".join(parts)}"' if parts else "the degree and the school, as the base resume writes them"
-
-
-def tailor_prompt(material: Material, avoid: list[str]) -> str:
-    facts = material.profile.resume_facts
+def tailor_prompt(avoid: list[str]) -> str:
     notes = "\n## AVOID THESE ISSUES (from previous attempt):\n" + "\n".join(f"- {n}" for n in avoid[-5:])
-    return prompts.load("tailor").render(
-        skills=_skills(material),
-        banned=", ".join(BANNED_WORDS),
-        metrics=", ".join(facts.real_metrics) or "N/A",
-        companies=", ".join(facts.preserved_companies) or "N/A",
-        projects=", ".join(facts.preserved_projects) or "N/A",
-        school=facts.preserved_school or "N/A",
-        education=_education(material),
-        avoid=notes if avoid else "",
-    )
+    return prompts.load("tailor").render(banned=", ".join(BANNED_WORDS), avoid=notes if avoid else "")
 
 
 def job_text(job: Job) -> dict[str, str]:
@@ -131,10 +108,7 @@ def parse_judgement(reply: str) -> Judgement:
 
 
 async def judge(llm: LLM, material: Material, original: str, tailored: str, title: str) -> Judgement:
-    facts = material.profile.resume_facts
-    extra = [s for items in material.profile.skills_boundary.values() for s in items]
-    skills = ", ".join(["those in the original resume", *extra])
-    me = material.profile.personal
+    me = material.profile
     contact = [
         me.full_name,
         me.location,
@@ -146,8 +120,6 @@ async def judge(llm: LLM, material: Material, original: str, tailored: str, titl
     ]
     prompt = prompts.load("judge").render(
         header=" | ".join(part for part in contact if part),
-        skills=skills,
-        metrics=", ".join(facts.real_metrics) or "N/A",
         title=title,
         original=original,
         tailored=tailored,
@@ -171,14 +143,14 @@ async def tailor_resume(
     for attempt in range(cfg.max_retries + 1):
         result.attempts = attempt + 1
         try:
-            data = await llm.complete(STAGE, user, TailoredResume, system=tailor_prompt(material, avoid))
+            data = await llm.complete(STAGE, user, TailoredResume, system=tailor_prompt(avoid))
         except ProviderError as error:
             if isinstance(error, UsageLimitError):
                 raise
             avoid.append("Output was not valid JSON. Return ONLY the JSON object, nothing else.")
             result.errors = [f"invalid output: {error}"]
             continue
-        validation = validate_resume(data, material.profile, cfg.validation_mode, resume)
+        validation = validate_resume(data, cfg.validation_mode, resume)
         result.text = assemble_resume_text(data, material.profile, job.title)
         result.warnings, result.errors = validation.warnings, validation.errors
         if not validation.passed:

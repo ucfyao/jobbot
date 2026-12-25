@@ -34,11 +34,11 @@ def test_controls_the_agent_may_not_press(words: str, refused: bool) -> None:
 
 
 def test_the_agent_stays_on_the_forms_site() -> None:
-    guard = Guard(allowed_hosts(GREENHOUSE, ("greenhouse.io",)), blocked_sso=["accounts.google.com"])
+    guard = Guard(allowed_hosts(GREENHOUSE, ("greenhouse.io",)))
     assert guard.hosts == ["boards.greenhouse.io", "greenhouse.io"]
     assert not guard.where_allowed("https://job-boards.greenhouse.io/acme/jobs/1")
     assert "not the form's site" in guard.where_allowed("https://www.google.com/search?q=acme")
-    assert "third-party sign-in" in Guard(["google.com"], ["accounts.google.com"]).where_allowed(
+    assert "third-party sign-in" in Guard(["google.com"]).where_allowed(
         "https://accounts.google.com/o/oauth2"
     )
     assert not guard.where_allowed("about:blank")

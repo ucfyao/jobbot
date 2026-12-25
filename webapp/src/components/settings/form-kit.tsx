@@ -1,4 +1,4 @@
-import { Loader2Icon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { ChevronRightIcon, Loader2Icon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, saveConfigValues } from '@/api/client'
@@ -38,14 +38,13 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
   values: T | null,
   keys: K[],
   onSaved: () => void,
-  toFile: (key: string, value: unknown) => unknown = (_key, value) => value, // the shape written to the file
   check: (draft: Pick<T, K>) => FieldProblem[] = () => [], // what must be fixed before the draft can be written
 ) {
   const pick = (v: T | null): Pick<T, K> | null => (v ? (Object.fromEntries(keys.map((k) => [k, copy(v[k])])) as Pick<T, K>) : null)
   const [draft, setDraft] = useState(() => pick(values))
   const [saving, setSaving] = useState(false)
   const [problems, setProblems] = useState<FieldProblem[]>([])
-  const changed = values && draft ? keys.filter((k) => !same(toFile(k, values[k]), toFile(k, draft[k]))) : []
+  const changed = values && draft ? keys.filter((k) => !same(values[k], draft[k])) : []
   const blocking = draft ? check(draft) : []
   const all = [...blocking, ...problems]
   useUnsaved(FORM_NAMES[file] ?? file, changed.length > 0 || blocking.length > 0)
@@ -66,7 +65,7 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
     setSaving(true)
     setProblems([])
     try {
-      const result = await saveConfigValues(file, Object.assign({}, ...changed.map((key) => changes(key, toFile(key, values?.[key]), toFile(key, draft[key])))))
+      const result = await saveConfigValues(file, Object.assign({}, ...changed.map((key) => changes(key, values?.[key], draft[key]))))
       toast.success('Saved', { id: 'settings-saved' })
       for (const warning of result.warnings) toast.warning(warning)
       onSaved()
@@ -102,16 +101,45 @@ export function useConfigForm<T extends object, K extends keyof T & string>(
 
 export type ConfigForm = ReturnType<typeof useConfigForm>
 
-/** `locked`: shown, but not to be changed now, as another block of the page is open as text. */
-export function Section({ title, description, action, locked = false, children }: { title: string; description?: string; action?: React.ReactNode; locked?: boolean; children: React.ReactNode }) {
+/** A block that shows one line, its title and how it stands, until it is opened. */
+export interface Fold {
+  open: boolean
+  status: string
+  onToggle: () => void
+}
+
+interface SectionProps {
+  id?: string
+  title: string
+  description?: string
+  action?: React.ReactNode
+  locked?: boolean // shown, but not to be changed now, as another block of the page is open as text
+  fold?: Fold
+  children?: React.ReactNode
+}
+
+export function Section({ id, title, description, action, locked = false, fold, children }: SectionProps) {
+  const closed = fold !== undefined && !fold.open
+  const under = closed ? fold.status : description
   return (
-    <Card className={cn('gap-4', locked && 'opacity-50')} inert={locked}>
+    <Card id={id} className={cn('scroll-mt-4 gap-4', locked && 'opacity-50')} inert={locked}>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
+        <CardTitle>
+          <h2>
+            {fold ? (
+              <button type="button" aria-expanded={fold.open} onClick={fold.onToggle} className="-ml-1 flex cursor-pointer items-center gap-1 rounded-md pr-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11">
+                <ChevronRightIcon className={cn('size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', fold.open && 'rotate-90')} />
+                {title}
+              </button>
+            ) : (
+              title
+            )}
+          </h2>
+        </CardTitle>
+        {under && <CardDescription className={cn(fold && 'pl-4')}>{under}</CardDescription>}
         {action && <CardAction>{action}</CardAction>}
       </CardHeader>
-      <CardContent className="space-y-5">{children}</CardContent>
+      {children && !closed && <CardContent className="space-y-5">{children}</CardContent>}
     </Card>
   )
 }
@@ -161,14 +189,14 @@ export function TagInput({
   return (
     <div
       aria-invalid={invalid || undefined}
-      className="flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-transparent px-1.5 py-1 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:bg-input/30"
+      className="flex min-h-8 w-full flex-wrap items-center gap-1.5 rounded-lg pointer-coarse:min-h-11 pointer-coarse:gap-2 border border-input bg-transparent px-1.5 py-1 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:bg-input/30"
     >
       {value.map((item) => (
-        <Badge key={item} variant="secondary" className="gap-1 pr-1 font-normal">
+        <Badge key={item} variant="secondary" className="gap-1 pr-1 font-normal pointer-coarse:h-9 pointer-coarse:gap-2 pointer-coarse:pr-3">
           {item}
           <button
             type="button"
-            className="cursor-pointer rounded-sm p-0.5 hover:bg-foreground/10"
+            className="relative cursor-pointer rounded-sm p-0.5 hover:bg-foreground/10 pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5"
             aria-label={`Remove ${item}`}
             onClick={() => onChange(value.filter((v) => v !== item))}
           >

@@ -32,7 +32,7 @@ export function checksFailed(job: JobDetail): boolean {
 
 // Reasons jobbot writes for its log, in words for the person.
 const PLAIN: [RegExp, string][] = [
-  [/^sites\.yaml: manual only$/, 'You chose to apply on this site yourself.'],
+  [/^a site you apply to yourself$/, 'You chose to apply on this site yourself.'],
   [/^no link to apply to$/, 'jobbot found no link to apply with.'],
   [/form: no applier for it$/, 'jobbot cannot fill in the forms of this site.'],
 ]

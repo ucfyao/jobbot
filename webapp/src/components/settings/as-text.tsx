@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { FileEditorProps } from './file-editor'
-import { Section } from './form-kit'
+import { type Fold, Section } from './form-kit'
 
 // The editor (CodeMirror) loads only when a file is opened. A tab opened before an update asks for a file the
 // update removed: say so, as a failed load would otherwise take the whole page down.
@@ -51,25 +51,41 @@ export function TextToggle({ of, on = false, onClick }: { of: string; on?: boole
 }
 
 interface FileSectionProps {
+  id: string
   title: string
   description?: string
   file: FormFile
-  at: string // where in the file this block is
   broken?: boolean // the file does not load: only its text can be shown
   open: boolean // shown as text
   locked: boolean // another block is open as text
+  fold?: Fold
+  action?: React.ReactNode
   onToggle: () => void
   onClose: () => void
   onSaved: () => void
-  children: React.ReactNode
+  children?: React.ReactNode
 }
 
-/** A block of a form that turns into the text of its file, in place. */
-export function FileSection({ title, description, file, at, broken = false, open, locked, onToggle, onClose, onSaved, children }: FileSectionProps) {
+/** The block of a file: its form, which turns into the text of the file in place. */
+export function FileSection({ id, title, description, file, broken = false, open, locked, fold, action, onToggle, onClose, onSaved, children }: FileSectionProps) {
   const text = broken || open
   return (
-    <Section title={title} description={text ? file : description} locked={locked} action={!broken && <TextToggle of={title} on={open} onClick={onToggle} />}>
-      {text ? <FileText file={file} at={at} onSaved={onSaved} onClose={broken ? undefined : onClose} /> : children}
+    <Section
+      id={id}
+      title={title}
+      description={text ? file : description}
+      locked={locked}
+      fold={text ? undefined : fold}
+      action={
+        !broken && (
+          <div className="flex items-center gap-1">
+            {!text && action}
+            <TextToggle of={title} on={open} onClick={onToggle} />
+          </div>
+        )
+      }
+    >
+      {text ? <FileText file={file} at="" onSaved={onSaved} onClose={broken ? undefined : onClose} /> : children}
     </Section>
   )
 }

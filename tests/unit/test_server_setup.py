@@ -69,12 +69,12 @@ def test_runs_do_not_start_before_the_facts_are_in(fresh: TestClient) -> None:
     assert refused.status_code == 422
     detail = refused.json()["detail"]
     assert detail["message"].startswith("Fill these in first")
-    assert any("profile.personal.first_name" in error["message"] for error in detail["errors"])
+    assert any("profile.first_name" in error["message"] for error in detail["errors"])
     assert fresh.get("/api/task").json() is None
 
 
 def test_runs_do_not_start_on_config_that_would_fail(client: TestClient, config_dir: Path) -> None:
-    (config_dir / "profile.yaml").write_text("personal: [not, a, mapping]\n")
+    (config_dir / "profile.yaml").write_text("first_name: [not, a, text]\n")
     assert client.get("/api/setup").json()["errors"]
     assert items(client)["profile"]["done"] is False
     refused = client.post("/api/runs", json={"stages": ["score"]})

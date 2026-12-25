@@ -13,17 +13,16 @@ export function lineOf(text: string, path: string): number {
   return line + 1
 }
 
-const ABOUT_YOU: FormFile[] = ['profile.yaml', 'answers.yaml']
-const RUN: FormFile[] = ['settings.yaml', 'employers.yaml', 'sites.yaml']
+/** The block of the Settings page that edits each file. */
+export const BLOCK_OF: Record<FormFile, string> = {
+  'profile.yaml': 'details',
+  'answers.yaml': 'fixed-answers',
+  'settings.yaml': 'run-settings',
+  'employers.yaml': 'companies',
+}
 
-/** The first file a list of config errors ("profile.yaml: line 3: …") names that the dashboard edits, and where. */
-export function brokenFile(errors: string[]): { file: FormFile; page: 'about' | 'run' } | null {
-  for (const error of errors) {
-    const name = error.split(':')[0]
-    const about = ABOUT_YOU.find((file) => file === name)
-    if (about) return { file: about, page: 'about' }
-    const run = RUN.find((file) => file === name)
-    if (run) return { file: run, page: 'run' }
-  }
-  return null
+/** The first file a list of config errors ("profile.yaml: line 3: …") names that the dashboard edits. */
+export function brokenFile(errors: string[]): FormFile | null {
+  const names = errors.map((error) => error.split(':')[0])
+  return names.find((name): name is FormFile => name in BLOCK_OF) ?? null
 }

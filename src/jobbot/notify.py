@@ -84,7 +84,7 @@ def brief(
         short.append(f"{len(follow_ups)} to follow up")
     used = repo.calls_by_stage(conn, now.astimezone().date().isoformat())  # the quota's day is local
     if used:
-        caps = settings.quota.daily_calls
+        caps = settings.daily_calls
         out += ["", "## Model calls today"]
         for stage, (calls, hit) in sorted(used.items()):
             out.append(

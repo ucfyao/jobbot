@@ -26,7 +26,7 @@ from ruamel.yaml.representer import RoundTripRepresenter
 
 from jobbot.apply.answers import AnswerRule
 from jobbot.domain.models import CandidateProfile
-from jobbot.settings import Employers, Settings
+from jobbot.settings import ConfigModel, Employers, Settings, explain
 
 Kind = Literal["yaml", "markdown"]
 
@@ -52,19 +52,7 @@ class InUse(Exception):
     """A file that cannot be deleted, with the reason to show."""
 
 
-class _SitesDomains(BaseModel):
-    domains: list[str] = Field(default_factory=list)
-
-
-class SitesFile(BaseModel):
-    """sites.yaml as written (apply/router.py reads it into Sites)."""
-
-    blocked: _SitesDomains = Field(default_factory=_SitesDomains)
-    manual_only: _SitesDomains = Field(default_factory=_SitesDomains)
-    blocked_sso: list[str] = Field(default_factory=list)
-
-
-class AnswersFile(BaseModel):
+class AnswersFile(ConfigModel):
     answers: list[AnswerRule] = Field(default_factory=list)
     account_password: str = ""
 
@@ -72,7 +60,6 @@ class AnswersFile(BaseModel):
 _MODELS: dict[str, type[BaseModel]] = {
     "settings.yaml": Settings,
     "employers.yaml": Employers,
-    "sites.yaml": SitesFile,
     "profile.yaml": CandidateProfile,
     "answers.yaml": AnswersFile,
 }
@@ -81,19 +68,12 @@ _MASTER = re.compile(r"^masters/[a-z0-9][a-z0-9_-]*\.md$")
 # What the forms may change: whole sections, or single keys of one ("submit.auto_submit"). The rest of
 # `submit`, `notify`, `server` and `data_dir` are left to the file editor.
 FORM_KEYS = {
-    "settings.yaml": {"search", "platforms", "gate", "draft", "providers", "quota", "track", "mail"}
-    | {"submit.auto_submit", "submit.auto_min_score", "submit.max_per_run"},
-    "employers.yaml": {"greenhouse", "lever", "ashby", "workday", "career_pages"},
-    "sites.yaml": {"blocked", "manual_only"},
-    "profile.yaml": {
-        "personal",
-        "work_authorization",
-        "availability",
-        "education_level",
-        "skills_boundary",
-        "resume_facts",
-    },
-    "answers.yaml": {"answers", "account_password"},
+    "settings.yaml": {"search", "platforms", "gate", "draft", "providers", "stages", "track", "mail"}
+    | {"submit.auto_submit", "submit.auto_min_score", "submit.max_per_run"}
+    | {"submit.agent_max_steps", "submit.by_hand_sites"},
+    "employers.yaml": set(Employers.model_fields),
+    "profile.yaml": set(CandidateProfile.model_fields),
+    "answers.yaml": set(AnswersFile.model_fields),
 }
 
 
@@ -167,10 +147,7 @@ class ConfigDir:
         try:
             return _MODELS[name].model_validate(data)
         except ValidationError as error:
-            errors = [
-                FieldError(loc=".".join(map(str, e["loc"])), message=e["msg"].removeprefix("Value error, "))
-                for e in error.errors()
-            ]
+            errors = [FieldError(loc=loc, message=message) for loc, message in explain(error)]
             raise Invalid(errors) from error
 
     def review(self) -> Review:
@@ -262,14 +239,12 @@ class ConfigDir:
                 if not isinstance(at, dict):
                     raise KeyError(path)
                 at[keys[-1]] = value
-            meant = self._valid(name, {**current, **sections}).model_dump(mode="json")
-            for path, value in values.items():  # a key the model does not know is dropped by it
-                if value is not None and not _has(meant, path.split(".")):
-                    raise KeyError(path)
-            self._update_sections(name, sections)
+            wanted = self._valid(name, {**current, **sections}).model_dump(mode="json")
+            self._update_sections(name, sections, wanted)
 
-    def _update_sections(self, name: str, sections: dict[str, Any]) -> None:
-        """Write whole sections, keeping the file's comments and other keys."""
+    def _update_sections(self, name: str, sections: dict[str, Any], wanted: dict[str, Any]) -> None:
+        """Write whole sections, keeping the file's comments and other keys. `wanted`: what the file is to
+        mean then, defaults filled in."""
         rt = YAML()
         rt.Representer = _Representer
         rt.preserve_quotes = True
@@ -294,23 +269,15 @@ class ConfigDir:
             return
         merged = _dump(rt, doc)
         # Leaving defaults out is only safe where a partial mapping is filled in key by key; a plain
-        # dict field (quota.daily_calls) is replaced whole. If the file would not mean what the form
+        # dict field is replaced whole. If the file would not mean what the form
         # says, write that section in full.
         meant = self.check(name, merged).model_dump(mode="json")
-        redo = [key for key, new in changed.items() if _drop_none(meant.get(key)) != new]
+        redo = [key for key in changed if meant.get(key) != wanted.get(key)]
         for key in redo:
             doc[key] = changed[key]
         if redo:
             merged = _dump(rt, doc)
         self.write(name, merged)
-
-
-def _has(data: Any, keys: list[str]) -> bool:
-    for key in keys:
-        if not isinstance(data, dict) or key not in data:
-            return False
-        data = data[key]
-    return True
 
 
 class _Representer(RoundTripRepresenter):

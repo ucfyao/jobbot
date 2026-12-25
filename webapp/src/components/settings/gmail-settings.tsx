@@ -9,7 +9,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText } from '@/lib/format'
-import { Section } from './form-kit'
 
 const CONSOLE = 'https://console.cloud.google.com'
 
@@ -55,10 +54,13 @@ export function GmailSettings({ busy }: { busy: boolean }) {
   }
 
   return (
-    <Section
-      title="Gmail"
-      description="Reads replies from employers on each run (read-only) and updates the applications they are about. Sure answers change the status at once and can be undone; the rest wait under Applications → Sent for you to confirm."
-    >
+    <div className="space-y-3">
+      <div>
+        <h3 className="font-medium">Gmail</h3>
+        <p className="text-muted-foreground">
+          Reads replies from employers on each run (read-only) and updates the applications they are about. Sure answers change the status at once and can be undone; the rest wait under Applications → Sent for you to confirm.
+        </p>
+      </div>
       {!account && <Skeleton className="h-24" />}
       {account?.connected && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3">
@@ -122,6 +124,6 @@ export function GmailSettings({ busy }: { busy: boolean }) {
         </div>
       )}
       {busy && <p className="text-xs text-muted-foreground">Something is running: connect when it is done.</p>}
-    </Section>
+    </div>
   )
 }

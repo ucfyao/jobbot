@@ -4,7 +4,7 @@ import { ApiError, getConfig, saveConfigValues } from '@/api/client'
 import type { ConfigView, FieldProblem, FormFile } from '@/api/types'
 import { errorText } from '@/lib/format'
 
-const PART = { 'settings.yaml': 'settings', 'employers.yaml': 'employers', 'sites.yaml': 'sites', 'profile.yaml': 'profile', 'answers.yaml': 'answers' } as const
+const PART = { 'settings.yaml': 'settings', 'employers.yaml': 'employers', 'profile.yaml': 'profile', 'answers.yaml': 'answers' } as const
 
 /** `data` with the value at a dotted path replaced; what is not on the path is kept as it is. */
 function withValue(data: unknown, path: string[], value: unknown): unknown {
@@ -45,7 +45,7 @@ export function useRunConfig(open: boolean, onSaved?: () => void) {
         await saveConfigValues(file, { [path]: toFile })
         toast.success('Saved', { id: 'run-config', duration: 1500 })
         onSaved?.()
-        if (path === 'search.where.country' || path === 'search.where') {
+        if (path === 'search.country') {
           // Whether Indeed has a site there is the server's answer: only that is read again, so changes still queued stay shown.
           const fresh = await getConfig().catch(() => null)
           if (fresh) setView((v) => (v ? { ...v, indeed_available: fresh.indeed_available } : v))

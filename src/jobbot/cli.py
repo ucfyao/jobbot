@@ -36,7 +36,6 @@ TEMPLATES = (
     "profile.yaml",
     "answers.yaml",
     "employers.yaml",
-    "sites.yaml",
     "preferences.md",
 )
 

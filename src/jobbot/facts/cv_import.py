@@ -11,7 +11,7 @@ import re
 
 from pydantic import BaseModel, ValidationError
 
-from jobbot.domain.models import Personal
+from jobbot.domain.models import CandidateProfile
 from jobbot.llm import prompts
 from jobbot.llm.client import LLM
 from jobbot.llm.provider import ProviderError
@@ -57,7 +57,7 @@ def contact_values(contact: Contact) -> dict[str, str]:
         if not value:
             continue
         try:
-            Personal.model_validate({key: value})
+            CandidateProfile.model_validate({key: value})
         except ValidationError:
             continue
         values[key] = value

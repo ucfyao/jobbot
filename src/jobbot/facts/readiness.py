@@ -20,7 +20,7 @@ from jobbot.domain.models import CandidateProfile
 from jobbot.facts.profile import load_masters
 from jobbot.settings import ConfigError, Settings, load_settings, load_yaml
 
-ABOUT = "Settings → About you"
+ABOUT = "Settings"
 FIND = "Run… → Find jobs"
 
 
@@ -36,7 +36,7 @@ class Facts:
 
 @dataclass(frozen=True)
 class Need:
-    what: str  # where it lives: "profile.personal.email"
+    what: str  # where it lives: "profile.email"
     label: str  # how the person calls it: "email"
     where: str  # where to fill it in
     why: str  # what needs it
@@ -65,57 +65,52 @@ def has_text(markdown: str) -> bool:
     return any(line.strip() and not line.lstrip().startswith("#") for line in body.splitlines())
 
 
-def _rights(facts: Facts) -> dict[str, str]:
-    rights = facts.profile.work_authorization.items()
-    return {key: str(value).strip() for key, value in rights if str(value).strip()}
-
-
 def _all_keywords(facts: Facts) -> bool:
     return all(query.keywords.strip() for query in facts.settings.search.active)
 
 
 NEEDS: dict[str, Need] = {
     "name": Need(
-        "profile.personal.first_name / last_name",
+        "profile.first_name / last_name",
         "first and last name",
         ABOUT,
         "your name heads every CV and cover letter, and forms ask for both parts",
-        lambda f: bool(f.profile.personal.first_name and f.profile.personal.last_name),
+        lambda f: bool(f.profile.first_name and f.profile.last_name),
     ),
     "email": Need(
-        "profile.personal.email",
+        "profile.email",
         "email",
         ABOUT,
         "the contact line of every CV and form",
-        lambda f: bool(f.profile.personal.email.strip()),
+        lambda f: bool(f.profile.email.strip()),
     ),
     "phone": Need(
-        "profile.personal.phone_country_code / phone",
+        "profile.phone_country_code / phone",
         "phone (country code and number)",
         ABOUT,
         "most application forms require it",
-        lambda f: bool(f.profile.personal.phone_country_code and f.profile.personal.phone),
+        lambda f: bool(f.profile.phone_country_code and f.profile.phone),
     ),
     "location": Need(
-        "profile.personal.location",
+        "profile.location",
         "location",
         ABOUT,
         "scoring and the CV header use it",
-        lambda f: bool(f.profile.personal.location.strip()),
+        lambda f: bool(f.profile.location.strip()),
     ),
     "work_rights": Need(
-        "profile.work_authorization",
+        "profile.work_rights",
         "work rights",
         ABOUT,
         "scoring checks what a posting asks of your work rights",
-        lambda f: bool(_rights(f).get("status")),
+        lambda f: bool(f.profile.work_rights.strip()),
     ),
     "sponsorship": Need(
-        "profile.work_authorization.sponsorship_needed",
+        "profile.needs_sponsorship",
         "sponsorship (yes or no)",
         ABOUT,
         "forms ask whether you need visa sponsorship",
-        lambda f: _rights(f).get("sponsorship_needed", "").lower() in ("yes", "no"),
+        lambda f: f.profile.needs_sponsorship.strip().lower() in ("yes", "no"),
     ),
     "masters": Need(
         "masters/",
@@ -139,12 +134,12 @@ NEEDS: dict[str, Need] = {
         lambda f: bool(f.settings.search.active) and _all_keywords(f),
     ),
     "country": Need(
-        "search.where.country",
+        "search.country",
         "the country you look for work in",
         FIND,
         "every search is made in a country",
         lambda f: (
-            bool(f.settings.search.where.country.strip())
+            bool(f.settings.search.country.strip())
             and all(f.settings.search.place(query).country.strip() for query in f.settings.search.active)
         ),
     ),

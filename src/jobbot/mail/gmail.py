@@ -1,7 +1,7 @@
 """Gmail through its API, read-only, with the person's own OAuth client.
 
 The person creates a "Desktop app" OAuth client in Google Cloud and gives jobbot its JSON (pasted on
-the Integrations page, or `jobbot login gmail --client file.json`). It is kept as
+Settings, or `jobbot login gmail --client file.json`). It is kept as
 <data>/profiles/gmail_client.json next to the token, out of the config folder, since it holds a secret.
 Authorizing runs the OAuth code flow with PKCE against a loopback address and keeps the refresh token in
 <data>/profiles/gmail_token.json, readable only by the person. Only the gmail.readonly scope is asked for.
@@ -77,7 +77,7 @@ def parse_client(text: str) -> Client:
 def load_client(profiles: Path) -> Client:
     path = profiles / CLIENT_FILE
     if not path.is_file():
-        raise NotConnected("no Gmail OAuth client yet: add one on the Integrations page")
+        raise NotConnected("no Gmail OAuth client yet: add one in Settings")
     return parse_client(path.read_text(encoding="utf-8"))
 
 
@@ -208,9 +208,7 @@ class Gmail:
         self.http = http
         token = read_token(profiles)
         if not token or not token.get("refresh_token"):
-            raise NotConnected(
-                "Gmail is not connected: connect it on the Integrations page or with `jobbot login gmail`"
-            )
+            raise NotConnected("Gmail is not connected: connect it in Settings or with `jobbot login gmail`")
         self.token = token
 
     async def _access(self) -> str:
@@ -227,7 +225,7 @@ class Gmail:
         )
         if response.status_code == 400 and "invalid_grant" in response.text:
             # Google drops tokens of apps in "testing" after 7 days, and when access is removed.
-            raise NotConnected("Gmail access expired: connect it again on the Integrations page")
+            raise NotConnected("Gmail access expired: connect it again in Settings")
         data = _json(response, "token refresh")
         self.token |= {
             "access_token": data["access_token"],

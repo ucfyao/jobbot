@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useRefreshable } from '@/hooks/useRefreshable'
 import { errorText, formatDate } from '@/lib/format'
-import { Section } from './form-kit'
 import { GmailSettings } from './gmail-settings'
 
 const PLATFORMS: Record<string, { title: string; why: string }> = {
@@ -38,7 +37,7 @@ function SessionState({ account }: { account: Account }) {
   )
 }
 
-/** Sign-ins jobbot applies with, Gmail for replies, and the daily run. */
+/** Sign-ins jobbot applies with, and Gmail for replies. */
 export function IntegrationsSettings({ busy }: { busy: boolean }) {
   const accounts = useRefreshable(getAccounts)
 
@@ -61,7 +60,11 @@ export function IntegrationsSettings({ busy }: { busy: boolean }) {
 
   return (
     <div className="space-y-6">
-      <Section title="Sign-ins" description="Sessions are kept on this computer only. You sign in yourself in a visible browser window; jobbot never sees the password.">
+      <div className="space-y-3">
+        <div>
+          <h3 className="font-medium">Sign-ins</h3>
+          <p className="text-muted-foreground">Sessions are kept on this computer only. You sign in yourself in a visible browser window; jobbot never sees the password.</p>
+        </div>
         <div className="divide-y rounded-lg border">
           {!accounts.data &&
             Array.from({ length: 3 }, (_, i) => (
@@ -89,10 +92,9 @@ export function IntegrationsSettings({ busy }: { busy: boolean }) {
           })}
         </div>
         {busy && <p className="text-xs text-muted-foreground">Something is running: sign in when it is done.</p>}
-      </Section>
+      </div>
 
       <GmailSettings busy={busy} />
-
     </div>
   )
 }

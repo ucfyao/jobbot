@@ -22,7 +22,7 @@ import { useRefreshable } from '@/hooks/useRefreshable'
 import { useUnseen } from '@/hooks/useUnseen'
 import { useView } from '@/hooks/useView'
 import { useWide } from '@/hooks/useWide'
-import { brokenFile } from '@/lib/config-files'
+import { BLOCK_OF, brokenFile } from '@/lib/config-files'
 import { type Filters, sortKey } from '@/lib/filters'
 import { type Handled, whereIs, withHandled } from '@/lib/handled'
 import { errorText, plainSummary, sentence } from '@/lib/format'
@@ -32,7 +32,7 @@ import { countOf, type Segment, segmentInfo } from '@/lib/segments'
 import { ROUNDS } from '@/lib/sent'
 import { DEFAULT_CHOICE, type RunChoice } from '@/lib/steps'
 import { cn } from '@/lib/utils'
-import { type SettingsTab, viewAt } from '@/lib/view'
+import { viewAt } from '@/lib/view'
 import { STATES } from '@/lib/states'
 import type { TabId } from '@/lib/workbench'
 
@@ -48,6 +48,7 @@ export default function App() {
   const [consoleOpen, setConsoleOpen] = useState(false)
   const [runOpen, setRunOpen] = useState(false)
   const [runPane, setRunPane] = useState<RunPane>('find')
+  const [settingsAt, setSettingsAt] = useState<{ id: string } | null>(null) // the block of Settings to show
   const [storedChoice, setChoice] = useLocalStorageState<RunChoice>('jobbot-run', DEFAULT_CHOICE)
   const choice = { ...DEFAULT_CHOICE, ...storedChoice }
   const wide = useWide() // the list and the open application side by side, or one at a time
@@ -80,7 +81,8 @@ export default function App() {
   const main = useRef<HTMLElement>(null)
   useEffect(() => {
     main.current?.scrollTo(0, 0) // another page starts at its top. Not returned: newer browsers give a promise, which React would call
-  }, [tab, view.settings])
+    if (tab !== 'settings') setSettingsAt(null) // the next visit starts at its top
+  }, [tab])
 
   function changeFilters(change: Partial<Filters>) {
     // Any change but paging starts again from page 1 with nothing selected.
@@ -374,18 +376,9 @@ export default function App() {
     else decide([openId], decision)
   }
 
-  function openSettings(settings: SettingsTab) {
-    go({ tab: 'settings', settings })
-  }
-
-  /** About you, at one of its blocks (opened when it is folded away). */
-  function openAbout(id: string) {
-    openSettings('profile')
-    window.setTimeout(() => {
-      const block = document.getElementById(id)
-      block?.closest('details')?.setAttribute('open', '')
-      block?.scrollIntoView({ block: 'start' })
-    }, 300)
+  /** Settings, at one of its blocks. */
+  function openSettings(id: string | null = null) {
+    if (go({ tab: 'settings' })) setSettingsAt(id === null ? null : { id })
   }
 
   function openRun(pane: RunPane) {
@@ -395,20 +388,18 @@ export default function App() {
   }
 
   function goSetup(id: SetupId) {
-    if (id === 'profile') openSettings('profile')
-    else if (id === 'masters') openSettings('profile') // the first block, under what is still needed
-    else if (id === 'preferences') openAbout('p-wants')
-    else if (id === 'answers') openAbout('fixed-answers')
+    if (id === 'profile' || id === 'masters') openSettings() // the first blocks, under what is still needed
+    else if (id === 'preferences') openSettings('p-wants')
+    else if (id === 'answers') openSettings(BLOCK_OF['answers.yaml'])
     else if (id === 'searches' || id === 'first_run') openRun('find')
     else if (id === 'schedule') openRun('daily')
-    else openSettings('integrations') // sign-ins and Gmail
+    else openSettings('sign-ins')
   }
 
   /** To the block that shows the first file that does not load, as text. */
   function openBrokenFile(errors: string[]) {
-    const broken = brokenFile(errors)
-    if (broken?.page === 'run') openRun('find')
-    else if (broken) openAbout(broken.file === 'answers.yaml' ? 'fixed-answers' : 'contact')
+    const file = brokenFile(errors)
+    if (file) openSettings(BLOCK_OF[file])
   }
 
   /** What opens when these leave the list: the next one, or the one before when there is none after. */
@@ -744,7 +735,18 @@ export default function App() {
           )}
           {tab === 'stats' && <StatsPage />}
           {tab === 'settings' && (
-            <SettingsPage busy={running} view={view} onGo={go} onSaved={setup.refresh} onFix={() => openRun('find')} onNext={setup.data?.items.some((item) => item.id === 'searches' && !item.done) ? () => openRun('find') : null} />
+            <SettingsPage
+              busy={running}
+              setup={setup.data?.items ?? []}
+              at={settingsAt}
+              runOpen={runOpen}
+              onSaved={() => {
+                setup.refresh()
+                config.refresh()
+              }}
+              onRun={() => openRun('find')}
+              onNext={setup.data?.items.some((item) => item.id === 'searches' && !item.done) ? () => openRun('find') : null}
+            />
           )}
         </main>
         <RunConsole
@@ -782,8 +784,7 @@ export default function App() {
         onFill={(item) => {
           if (item.where.startsWith('Run')) return setRunPane('find') // filled in here, in Find jobs
           setRunOpen(false)
-          if (item.key === 'preferences') openAbout('p-wants')
-          else openSettings('profile')
+          openSettings(item.key === 'preferences' ? 'p-wants' : null)
         }}
         onFixConfig={() => {
           setRunOpen(false)

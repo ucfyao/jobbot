@@ -1,24 +1,30 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import type { AnswersValues, CvImported, FormFile, ProfileValues } from '@/api/types'
+import type { ConfigView, CvImported, FormFile, ProfileValues } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { BLOCK_OF } from '@/lib/config-files'
 import { COUNTRY_LIST, CountryList } from '@/lib/countries'
 import { saysSomething } from '@/lib/markdown'
 import { joinPhone, type Phone, splitPhone } from '@/lib/phone'
 import { mayLeave } from '@/lib/unsaved'
 import { FileSection } from './as-text'
 import { YourCv } from './cv-list'
-import { ANSWER_KEYS, type AnswersForm, FixedAnswers, answerProblems, salaryRule } from './fixed-answers'
+import { ANSWER_KEYS, FixedAnswers, answerProblems } from './fixed-answers'
 import { LongInput, Problems, SaveBar, Section, useConfigForm } from './form-kit'
+import { IntegrationsSettings } from './integrations-settings'
 import { useTextFile } from './use-text-file'
 
-const KEYS = ['personal', 'work_authorization', 'availability', 'education_level'] as const
+const KEYS = [
+  ...(['first_name', 'last_name', 'email', 'phone_country_code', 'phone', 'location', 'linkedin_url', 'github_url', 'website_url'] as const),
+  ...(['work_rights', 'needs_sponsorship', 'notice_period'] as const),
+  ...(['street', 'city', 'region', 'postal_code', 'country', 'highest_degree'] as const),
+]
 
 interface Contact {
-  key: Exclude<keyof ProfileValues['personal'], 'address' | keyof Phone>
+  key: 'first_name' | 'last_name' | 'email' | 'location' | 'linkedin_url' | 'github_url' | 'website_url'
   label: string
   placeholder?: string
   type?: 'email' | 'tel' | 'url'
@@ -69,57 +75,42 @@ const CONTACT: Contact[] = [
   },
 ]
 
-// The facts of these sections with a field on the page; an emptied one leaves the file, others stay as they are.
-type FactKey = 'work_authorization' | 'availability'
-const FIELDS: Record<FactKey, string[]> = {
-  work_authorization: ['status', 'sponsorship_needed'],
-  availability: ['notice_period'],
-}
-
-const toFile = (key: string, value: unknown) => {
-  const fields = FIELDS[key as FactKey]
-  if (!fields) return value
-  return Object.fromEntries(Object.entries(value as Record<string, string>).filter(([name, fact]) => fact.trim() || !fields.includes(name)))
-}
-
 /** Whether a CV says the same as the page, written another way ("Leeds" for "Leeds, UK", an address without https). */
 function sameDetail(key: string, now: string, given: string): boolean {
   const plain = (v: string) => v.trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
   return plain(now) === plain(given) || (key === 'location' && plain(now).startsWith(`${plain(given)},`))
 }
 
-/** The parts of the page with a file behind them, and where in it they are. */
-type Block = 'contact' | 'forms' | 'answers' | 'address'
-const SOURCE: Record<Block, { file: FormFile; at: string }> = {
-  contact: { file: 'profile.yaml', at: 'personal' },
-  forms: { file: 'profile.yaml', at: 'work_authorization' },
-  answers: { file: 'answers.yaml', at: 'answers' },
-  address: { file: 'profile.yaml', at: 'personal.address' },
-}
-
 interface Props {
-  values: ProfileValues | null // null: profile.yaml does not load
-  answers: AnswersValues | null
-  cvs: string[] // "masters/main.md", …
+  config: ConfigView
+  signIns: string // how the sign-ins and Gmail stand, in a few words
+  busy: boolean
+  at: { id: string } | null // the block to show, opened when it is folded; a new object goes there again
   onSaved: () => void
+  onRun: () => void // where the settings of a run have their forms
   onNext: (() => void) | null // what to set up after this page, when something is left
 }
 
-export function ProfileSettings({ values, answers, cvs, onSaved, onNext }: Props) {
-  const form = useConfigForm('profile.yaml', values, [...KEYS], onSaved, toFile)
-  const answersForm = useConfigForm('answers.yaml', answers, [...ANSWER_KEYS], onSaved, undefined, answerProblems)
+/** Every config file, one block each: what every run needs first, and the rest folded to a line. */
+export function ConfigBlocks({ config, signIns, busy, at, onSaved, onRun, onNext }: Props) {
+  const { profile, answers, settings, employers } = config
+  const cvs = config.files.filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name)
+  const form = useConfigForm('profile.yaml', profile, KEYS, onSaved)
+  const answersForm = useConfigForm('answers.yaml', answers, [...ANSWER_KEYS], onSaved, answerProblems)
   const wants = useTextFile('preferences.md', 'the work you want', onSaved, { notes: true })
   const letter = useTextFile('cover_template.md', 'your cover letter style', onSaved)
   const forms = [{ ...form, file: 'profile.yaml' }, { ...answersForm, file: 'answers.yaml' }, wants, letter]
   const [fromCv, setFromCv] = useState('') // what a CV just filled in, not saved yet
-  const [asText, setAsText] = useState<Block | null>(null)
+  const [asText, setAsText] = useState<FormFile | null>(null)
+  const [unfolded, setUnfolded] = useState<string[]>([])
   const latest = useRef(form) // reading a CV takes a while: fill in what is still empty when it is done
   latest.current = form
-  const more = useRef<HTMLDetailsElement>(null)
-  const openMore = answersForm.problems.length > 0 || !answers // a field to fix is in there
+
   useEffect(() => {
-    if (openMore && more.current) more.current.open = true
-  }, [openMore])
+    if (!at) return
+    setUnfolded((ids) => [...ids, at.id])
+    requestAnimationFrame(() => document.getElementById(at.id)?.scrollIntoView({ block: 'start' }))
+  }, [at])
 
   useEffect(() => {
     if (!form.dirty) setFromCv('') // saved, or discarded
@@ -127,58 +118,70 @@ export function ProfileSettings({ values, answers, cvs, onSaved, onNext }: Props
 
   /** A new CV fills in what is empty; one that replaces another also changes what it says differently. */
   function fillContact(contact: CvImported['contact'], replaced: boolean) {
-    const personal = latest.current.draft?.personal
-    if (!personal) return
-    const { phone = '', phone_country_code = '', ...rest } = contact
-    const change: Partial<ProfileValues['personal']> = {}
+    const now = latest.current.draft
+    if (!now) return
+    const { phone = '', phone_country_code = '' } = contact
     const names: string[] = []
     for (const { key, label } of CONTACT) {
-      const given = rest[key]
-      if (!given || (personal[key].trim() && (!replaced || sameDetail(key, personal[key], given)))) continue
-      change[key] = given
+      const given = contact[key]
+      if (!given || (now[key].trim() && (!replaced || sameDetail(key, now[key], given)))) continue
+      latest.current.set(key, given)
       names.push(label)
     }
     // A number and its code belong together.
     const digits = (p: Phone) => joinPhone(p).replace(/\D/g, '')
-    const empty = !personal.phone.trim() && !personal.phone_country_code.trim()
-    if (phone && (empty || (replaced && !digits(personal).endsWith(digits({ phone, phone_country_code }))))) {
-      Object.assign(change, { phone, phone_country_code })
+    const empty = !now.phone.trim() && !now.phone_country_code.trim()
+    if (phone && (empty || (replaced && !digits(now).endsWith(digits({ phone, phone_country_code }))))) {
+      latest.current.set('phone', phone)
+      latest.current.set('phone_country_code', phone_country_code)
       names.push('Phone')
     }
     if (names.length === 0) return
-    latest.current.set('personal', { ...personal, ...change })
     setFromCv(replaced ? `Changed to match your new CV: ${names.join(', ')}.` : `Filled in ${names.length} ${names.length === 1 ? 'detail' : 'details'} from your CV.`)
   }
 
-  function toggle(block: Block) {
+  function toggle(file: FormFile) {
     if (!mayLeave()) return
     for (const each of forms) each.reset()
-    setAsText(asText === block ? null : block)
+    setAsText(asText === file ? null : file)
   }
-  const section = (block: Block) => ({
-    ...SOURCE[block],
-    open: asText === block,
-    locked: asText !== null && asText !== block,
-    onToggle: () => toggle(block),
+  const block = (file: FormFile) => ({
+    id: BLOCK_OF[file],
+    file,
+    broken: config[VALUES[file]] === null,
+    open: asText === file,
+    locked: asText !== null && asText !== file,
+    onToggle: () => toggle(file),
     onClose: () => setAsText(null),
     onSaved,
   })
+  const fold = (id: string, status: string, mustShow = false) => ({
+    open: mustShow || unfolded.includes(id),
+    status,
+    onToggle: () => setUnfolded((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id])),
+  })
+  const inRun = (
+    <Button variant="outline" size="sm" onClick={onRun}>
+      Open Run…
+    </Button>
+  )
 
   const d = form.draft
-  const loads = values !== null && d !== null
-  const status = factField(form, 'work_authorization', 'status')
-  const sponsorship = factField(form, 'work_authorization', 'sponsorship_needed').value.trim().toLowerCase()
+  const loads = profile !== null && d !== null
+  const sponsorship = d?.needs_sponsorship.trim().toLowerCase() ?? ''
+  const answered = answersForm.draft?.answers.filter((rule) => rule.answer.trim()).length ?? 0
+  const companies = employers ? Object.values(employers).reduce((n, list) => n + list.length, 0) : 0
 
   // The same facts the server asks for before a run (facts/readiness.py), as the page stands now.
   const needed: [boolean, string, string][] = loads
     ? [
         [cvs.length === 0, 'your CV', 'your-cv'],
-        [!d.personal.first_name.trim(), 'first name', 'p-first_name'],
-        [!d.personal.last_name.trim(), 'last name', 'p-last_name'],
-        [!d.personal.email.trim(), 'email', 'p-email'],
-        [!d.personal.phone_country_code.trim() || !d.personal.phone.trim(), 'phone', 'p-phone'],
-        [!d.personal.location.trim(), 'location', 'p-location'],
-        [!status.value.trim(), 'work rights', 'p-status'],
+        [!d.first_name.trim(), 'first name', 'p-first_name'],
+        [!d.last_name.trim(), 'last name', 'p-last_name'],
+        [!d.email.trim(), 'email', 'p-email'],
+        [!d.phone_country_code.trim() || !d.phone.trim(), 'phone', 'p-phone'],
+        [!d.location.trim(), 'location', 'p-location'],
+        [!d.work_rights.trim(), 'work rights', 'p-work_rights'],
         [sponsorship !== 'yes' && sponsorship !== 'no', 'sponsorship', 'p-sponsorship'],
         [wants.loaded && !saysSomething(wants.text), 'the work you want', 'p-wants'],
       ]
@@ -186,7 +189,7 @@ export function ProfileSettings({ values, answers, cvs, onSaved, onNext }: Props
   const left = needed.filter(([missing]) => missing)
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {left.length > 0 && asText === null && (
         <p className="text-sm text-muted-foreground">
           Still needed:{' '}
@@ -202,51 +205,36 @@ export function ProfileSettings({ values, answers, cvs, onSaved, onNext }: Props
       )}
       <YourCv files={cvs} onSaved={onSaved} onContact={fillContact} locked={asText !== null} />
 
-      <div id="contact">
-        <FileSection title="Contact" description="The header of every CV and cover letter, and the answers to contact questions on forms." broken={!loads} {...section('contact')}>
-          {fromCv && form.dirty && (
-            <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
-              {fromCv} Check, then save.
-            </p>
-          )}
-          <FieldGroup className="grid gap-4 sm:grid-cols-2">
-            {CONTACT.map((contact) => (
-              <Fragment key={contact.key}>
-                <ContactField form={form} contact={contact} />
-                {contact.key === 'email' && <PhoneField form={form} />}
-              </Fragment>
-            ))}
-          </FieldGroup>
-        </FileSection>
-      </div>
-
-      {loads && (
-        <FileSection title="For application forms" description="Your own words: jobbot never reads these from your CV, and never guesses them." {...section('forms')}>
-          <FieldGroup className="grid gap-4 sm:grid-cols-2">
-            <Field className="sm:col-span-2">
-              <FieldLabel htmlFor="p-status">
-                Work rights <Required value={status.value} />
-              </FieldLabel>
-              <LongInput id="p-status" placeholder="e.g. citizen, permanent resident, or a visa with its subclass and end date" {...status} />
+      <FileSection title="Your details" description="The header of every CV and cover letter, and the answers to these questions on forms." {...block('profile.yaml')}>
+        {fromCv && form.dirty && (
+          <p role="status" className="rounded-md bg-muted px-3 py-2 text-sm">
+            {fromCv} Check, then save.
+          </p>
+        )}
+        <FieldGroup className="grid gap-4 sm:grid-cols-2">
+          {CONTACT.map((contact) => (
+            <Fragment key={contact.key}>
+              <ContactField form={form} contact={contact} />
+              {contact.key === 'email' && <PhoneField form={form} />}
+            </Fragment>
+          ))}
+        </FieldGroup>
+        <Group title="Right to work" about="Your own words: jobbot never reads these from your CV, and never guesses them.">
+          <LongField form={form} name="work_rights" label="Work rights" placeholder="e.g. citizen, permanent resident, or a visa with its subclass and end date" required wide />
+          <Sponsorship form={form} />
+          <LongField form={form} name="notice_period" label="Notice period" placeholder="e.g. 2 weeks" />
+        </Group>
+        <Group title="Address and education" about="Optional: some forms ask. What is left empty is asked of you.">
+          {ADDRESS.map(([part, label, auto]) => (
+            <Field key={part} className={part === 'street' ? 'sm:col-span-2' : undefined}>
+              <FieldLabel htmlFor={`p-${part}`}>{label}</FieldLabel>
+              <Input id={`p-${part}`} autoComplete={auto} list={part === 'country' ? COUNTRY_LIST : undefined} value={d?.[part] ?? ''} onChange={(e) => form.set(part, e.target.value)} />
+              {part === 'country' && <CountryList />}
             </Field>
-            <Sponsorship form={form} />
-            <Field>
-              <FieldLabel htmlFor="p-notice">Notice period</FieldLabel>
-              <LongInput id="p-notice" placeholder="e.g. 2 weeks" {...factField(form, 'availability', 'notice_period')} />
-            </Field>
-            {answers ? (
-              <Salary form={answersForm} />
-            ) : (
-              <p className="text-sm text-amber-700 dark:text-amber-400">
-                Expected salary is in answers.yaml, which does not load.{' '}
-                <button type="button" className={LINK} onClick={() => show('fixed-answers')}>
-                  Fix it
-                </button>
-              </p>
-            )}
-          </FieldGroup>
-        </FileSection>
-      )}
+          ))}
+          <LongField form={form} name="highest_degree" label="Highest degree" placeholder="e.g. Bachelor's degree in your field" />
+        </Group>
+      </FileSection>
 
       <Section title="The work you want" description="Every posting is scored against this." locked={asText !== null}>
         <Textarea
@@ -260,53 +248,42 @@ export function ProfileSettings({ values, answers, cvs, onSaved, onNext }: Props
         />
       </Section>
 
-      <details ref={more}>
-        <summary className="cursor-pointer rounded-md py-1 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-          <span className="font-medium">More</span>
-          <span className="text-muted-foreground">: other form answers, address, cover letter style</span>
-        </summary>
-        <div className="mt-4 space-y-6">
-          <div id="fixed-answers">
-            <FileSection title="Other answers for forms" description="Used whenever a form asks. A question with no answer here is asked of you." broken={!answers} {...section('answers')}>
-              <FixedAnswers form={answersForm} />
-            </FileSection>
-          </div>
-          {loads && (
-            <FileSection title="Address and education" description="Some forms ask for them. What is left empty is asked of you." {...section('address')}>
-              <FieldGroup className="grid gap-4 sm:grid-cols-2">
-                {ADDRESS.map(([part, label, auto]) => (
-                  <Field key={part} className={part === 'street' ? 'sm:col-span-2' : undefined}>
-                    <FieldLabel htmlFor={`p-address-${part}`}>{label}</FieldLabel>
-                    <Input
-                      id={`p-address-${part}`}
-                      autoComplete={auto}
-                      list={part === 'country' ? COUNTRY_LIST : undefined}
-                      value={d.personal.address[part]}
-                      onChange={(e) => form.set('personal', { ...d.personal, address: { ...d.personal.address, [part]: e.target.value } })}
-                    />
-                    {part === 'country' && <CountryList />}
-                  </Field>
-                ))}
-                <Field className="sm:col-span-2">
-                  <FieldLabel htmlFor="p-education">Highest degree</FieldLabel>
-                  <LongInput id="p-education" placeholder="e.g. Bachelor's degree in your field" value={d.education_level} onChange={(value) => form.set('education_level', value)} />
-                </Field>
-              </FieldGroup>
-            </FileSection>
-          )}
-          <Section title="Cover letter style" description="Every cover letter follows this. Empty: jobbot decides." locked={asText !== null}>
-            <Textarea
-              id="p-letter"
-              aria-label="Cover letter style"
-              className="max-h-96 min-h-28"
-              placeholder="How your letters should read: their structure, length and tone, and how you sign off."
-              disabled={!letter.loaded}
-              value={letter.text}
-              onChange={(e) => letter.setText(e.target.value)}
-            />
-          </Section>
-        </div>
-      </details>
+      <FileSection
+        title="Answers for forms"
+        description="Expected salary and other questions forms ask. One with no answer here is asked of you."
+        fold={fold(BLOCK_OF['answers.yaml'], answered ? `${answered} ${answered === 1 ? 'answer' : 'answers'}` : 'Expected salary and other questions. None answered: you are asked.', answersForm.problems.length > 0)}
+        {...block('answers.yaml')}
+      >
+        <FixedAnswers form={answersForm} />
+      </FileSection>
+
+      <Section
+        title="Cover letter style"
+        description="Every cover letter follows this. Empty: jobbot decides."
+        locked={asText !== null}
+        fold={fold('letter', letter.text.trim() ? 'Yours' : 'jobbot decides')}
+      >
+        <Textarea
+          id="p-letter"
+          aria-label="Cover letter style"
+          className="max-h-96 min-h-28"
+          placeholder="How your letters should read: their structure, length and tone, and how you sign off."
+          disabled={!letter.loaded}
+          value={letter.text}
+          onChange={(e) => letter.setText(e.target.value)}
+        />
+      </Section>
+
+      <FileSection title="Search and run settings" description="Searches, scoring, models, limits and sending." action={inRun} {...block('settings.yaml')} />
+      <FileSection
+        title="Companies you follow"
+        description={companies ? `${companies} ${companies === 1 ? 'company' : 'companies'}, searched directly` : 'None yet. Their own job boards are searched directly.'}
+        action={settings && inRun}
+        {...block('employers.yaml')}
+      />
+      <Section id="sign-ins" title="Sign-ins and Gmail" description="To apply on LinkedIn, Indeed and SEEK, and to read replies." locked={asText !== null} fold={fold('sign-ins', signIns)}>
+        <IntegrationsSettings busy={busy} />
+      </Section>
 
       <SaveBar forms={forms} />
       {/* In the place of the save bar, once everything needed is saved. */}
@@ -321,6 +298,9 @@ export function ProfileSettings({ values, answers, cvs, onSaved, onNext }: Props
     </div>
   )
 }
+
+// Where the config view holds the values of each file.
+const VALUES = { 'profile.yaml': 'profile', 'answers.yaml': 'answers', 'settings.yaml': 'settings', 'employers.yaml': 'employers' } as const
 
 const LINK = 'cursor-pointer rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none'
 
@@ -339,19 +319,16 @@ function show(id: string) {
   target?.focus({ preventScroll: true })
 }
 
-const SALARY = ['salary expectation', 'expected salary', 'desired salary']
-
-/** The fixed answer about salary, as a field of its own. */
-function Salary({ form }: { form: AnswersForm }) {
-  const rules = form.draft?.answers ?? []
-  const at = salaryRule(rules)
-  const change = (answer: string) =>
-    form.set('answers', at < 0 ? [...rules, { match: SALARY, answer }] : rules.map((rule, i) => (i === at ? { ...rule, answer } : rule)))
+/** Some fields of a block, under a heading of their own. */
+function Group({ title, about, children }: { title: string; about: string; children: React.ReactNode }) {
   return (
-    <Field>
-      <FieldLabel htmlFor="p-salary">Expected salary</FieldLabel>
-      <LongInput id="p-salary" placeholder="As forms expect it. Empty: you are asked each time" value={rules[at]?.answer ?? ''} onChange={change} />
-    </Field>
+    <div className="space-y-4 border-t pt-5">
+      <div>
+        <h3 className="font-medium">{title}</h3>
+        <p className="text-muted-foreground">{about}</p>
+      </div>
+      <FieldGroup className="grid gap-4 sm:grid-cols-2">{children}</FieldGroup>
+    </div>
   )
 }
 
@@ -363,7 +340,7 @@ const Required = ({ value }: { value: string }) => (value.trim() ? null : <span 
 /** One contact detail. Leaving the field checks what it looks like; that is a hint only, it can still be saved. */
 function ContactField({ form, contact: { key, label, looksRight, hint, required, ...input } }: { form: ProfileForm; contact: Contact }) {
   const [editing, setEditing] = useState(false)
-  const value = form.draft?.personal[key] ?? ''
+  const value = form.draft?.[key] ?? ''
   const odd = !editing && looksRight !== undefined && value.trim() !== '' && !looksRight.test(value.trim())
   return (
     <Field>
@@ -375,19 +352,19 @@ function ContactField({ form, contact: { key, label, looksRight, hint, required,
         {...input}
         id={`p-${key}`}
         aria-required={required ? true : undefined}
-        aria-invalid={form.invalid(`personal.${key}`) || undefined}
+        aria-invalid={form.invalid(key) || undefined}
         aria-describedby={odd ? `p-${key}-hint` : undefined}
         value={value}
         onFocus={() => setEditing(true)}
         onBlur={() => setEditing(false)}
-        onChange={(e) => form.draft && form.set('personal', { ...form.draft.personal, [key]: e.target.value })}
+        onChange={(e) => form.set(key, e.target.value)}
       />
       {odd && (
         <p id={`p-${key}-hint`} className="text-sm text-amber-700 dark:text-amber-400">
           {hint}
         </p>
       )}
-      <Problems errors={form.problemsAt(`personal.${key}`)} />
+      <Problems errors={form.problemsAt(key)} />
     </Field>
   )
 }
@@ -395,9 +372,9 @@ function ContactField({ form, contact: { key, label, looksRight, hint, required,
 /** One field for the phone, typed as people write it; the profile keeps the country code apart, as many forms ask for it. */
 function PhoneField({ form }: { form: ProfileForm }) {
   const [typed, setTyped] = useState<string | null>(null) // as typed, while in the field
-  const { phone_country_code = '', phone = '' } = form.draft?.personal ?? {}
+  const { phone_country_code = '', phone = '' } = form.draft ?? {}
   const noCode = typed === null && phone.trim() !== '' && !phone_country_code.trim()
-  const invalid = form.invalid('personal.phone') || form.invalid('personal.phone_country_code')
+  const invalid = form.invalid('phone') || form.invalid('phone_country_code')
   return (
     <Field>
       <FieldLabel htmlFor="p-phone">
@@ -415,7 +392,9 @@ function PhoneField({ form }: { form: ProfileForm }) {
         onBlur={() => setTyped(null)}
         onChange={(e) => {
           setTyped(e.target.value)
-          if (form.draft) form.set('personal', { ...form.draft.personal, ...splitPhone(e.target.value) })
+          const parts = splitPhone(e.target.value)
+          form.set('phone_country_code', parts.phone_country_code)
+          form.set('phone', parts.phone)
         }}
       />
       {noCode && (
@@ -423,20 +402,29 @@ function PhoneField({ form }: { form: ProfileForm }) {
           Start with your country code, such as +44.
         </p>
       )}
-      <Problems errors={[...form.problemsAt('personal.phone_country_code'), ...form.problemsAt('personal.phone')]} />
+      <Problems errors={[...form.problemsAt('phone_country_code'), ...form.problemsAt('phone')]} />
     </Field>
   )
 }
 
-/** The value of a fact, and how to change it. */
-function factField(form: ProfileForm, group: FactKey, name: string) {
-  const facts = form.draft?.[group] ?? {}
-  return { value: facts[name] ?? '', onChange: (value: string) => form.set(group, { ...facts, [name]: value }) }
+/** A detail that may take more than a line. */
+function LongField({ form, name, label, placeholder, required = false, wide = false }: { form: ProfileForm; name: 'work_rights' | 'notice_period' | 'highest_degree'; label: string; placeholder: string; required?: boolean; wide?: boolean }) {
+  const value = form.draft?.[name] ?? ''
+  return (
+    <Field className={wide ? 'sm:col-span-2' : undefined}>
+      <FieldLabel htmlFor={`p-${name}`}>
+        {label}
+        {required && <Required value={value} />}
+      </FieldLabel>
+      <LongInput id={`p-${name}`} placeholder={placeholder} value={value} onChange={(v) => form.set(name, v)} />
+      <Problems errors={form.problemsAt(name)} />
+    </Field>
+  )
 }
 
 /** Yes or no, the only answers jobbot can give on a form; anything else in the file is shown to be replaced. */
 function Sponsorship({ form }: { form: ProfileForm }) {
-  const { value, onChange } = factField(form, 'work_authorization', 'sponsorship_needed')
+  const value = form.draft?.needs_sponsorship ?? ''
   const answer = value.trim().toLowerCase()
   const other = answer !== '' && answer !== 'yes' && answer !== 'no'
   return (
@@ -444,7 +432,7 @@ function Sponsorship({ form }: { form: ProfileForm }) {
       <FieldLabel htmlFor="p-sponsorship">
         Needs visa sponsorship <Required value={answer} />
       </FieldLabel>
-      <Select value={other ? '' : answer || 'unset'} onValueChange={(v) => onChange(v === 'unset' ? '' : v)}>
+      <Select value={other ? '' : answer || 'unset'} onValueChange={(v) => form.set('needs_sponsorship', v === 'unset' ? '' : v)}>
         <SelectTrigger id="p-sponsorship" className="w-full" aria-describedby={other ? 'p-sponsorship-hint' : undefined}>
           <SelectValue placeholder="Choose" />
         </SelectTrigger>

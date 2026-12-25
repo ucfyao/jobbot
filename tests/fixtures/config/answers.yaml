@@ -13,7 +13,6 @@ answers:
     answer: "2 weeks"
   - match: ["right to work", "work rights", "authorized to work", "visa"]
     answer: "Yes"
-    sensitive: true   # older files have it; it is ignored
   - match: ["require sponsorship", "need sponsorship"]
     answer: "No"
   - match: ["years of experience"]

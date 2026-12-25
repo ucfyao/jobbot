@@ -121,7 +121,7 @@ def test_registry_follows_settings(tmp_path: Path) -> None:
 
 def test_indeed_is_left_out_where_it_has_no_site(tmp_path: Path) -> None:
     http = mock_http(handler)
-    search = {"where": {"country": "Narnia"}, "queries": [{"keywords": "Nurse"}]}
+    search = {"country": "Narnia", "queries": [{"keywords": "Nurse"}]}
     settings = Settings.model_validate({"data_dir": str(tmp_path), "search": search})
     sources, notes = build_sources(settings, Employers(), http)
     assert [source.name for source in sources] == ["linkedin"]

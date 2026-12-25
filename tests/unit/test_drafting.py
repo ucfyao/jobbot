@@ -14,7 +14,6 @@ from jobbot.domain.models import (
     GhostRisk,
     Platform,
     RawJob,
-    ResumeFacts,
     Status,
 )
 from jobbot.facts.profile import Material, candidate_context, master_warnings
@@ -30,7 +29,6 @@ from jobbot.pipeline.draft import (
     NotEditable,
     draft,
     edit_cv,
-    judge,
     judge_notes,
     parse_judgement,
     redraft,
@@ -43,28 +41,22 @@ from tests.fakes import FakeProvider
 
 PROFILE = CandidateProfile.model_validate(
     {
-        "personal": {
-            "first_name": "Alex",
-            "last_name": "Example",
-            "email": "alex@example.com",
-            "location": "Sydney, NSW",
-        },
-        "work_authorization": {"status": "permanent resident"},
-        "education_level": "Master of IT",
-        "skills_boundary": {"languages": ["Python", "TypeScript"], "frameworks": ["React", "Django"]},
-        "resume_facts": {
-            "preserved_companies": ["Acme Pty Ltd"],
-            "preserved_school": "Example University",
-            "real_metrics": ["4,000 customers"],
-        },
+        "first_name": "Alex",
+        "last_name": "Example",
+        "email": "alex@example.com",
+        "location": "Sydney, NSW",
+        "work_rights": "permanent resident",
+        "highest_degree": "Master of IT",
     }
 )
 MASTER = (
     "# Alex Example\n\n## Work Experience\n### Engineer, Acme Pty Ltd\n- Built billing for 4,000 customers.\n"
 )
-MASTER += "\n## Education\nExample University"
+MASTER += "\n## Skills\nPython, TypeScript\n\n## Education\nExample University"
 MATERIAL = Material(
-    PROFILE, {"fullstack": MASTER, "java": "# Alex Example\nJava work at Other Co"}, "Sydney only"
+    PROFILE,
+    {"fullstack": MASTER, "java": "# Alex Example\nJava work at Other Co. Python, TypeScript."},
+    "Sydney only",
 )
 
 
@@ -115,83 +107,45 @@ def add_job(
 
 def test_banned_words_warn_in_normal_mode_and_fail_in_strict() -> None:
     data = resume(summary="Passionate engineer with a robust record.")
-    normal = validate_resume(data, PROFILE, "normal")
+    normal = validate_resume(data, "normal")
     assert normal.passed and normal.warnings == ["Banned words: passionate, robust"]
-    assert not validate_resume(data, PROFILE, "strict").passed
-    assert validate_resume(data, PROFILE, "lenient").warnings == []
+    assert not validate_resume(data, "strict").passed
+    assert validate_resume(data, "lenient").warnings == []
     # The person's own wording is theirs: a master that says "robust" may keep it.
-    assert validate_resume(data, PROFILE, master="A robust payments API.").warnings == [
-        "Banned words: passionate"
-    ]
+    own = validate_resume(data, master=MASTER + "\nA robust payments API.")
+    assert own.warnings == ["Banned words: passionate"]
 
 
-def test_fabricated_skills_and_dropped_names_are_errors() -> None:
-    data = resume(
-        skills=[SkillRow(category="Frameworks", items="React, Django, Rails")],
-        experience=[Entry(header="Engineer at Other Co", bullets=["Built things"])],
-        education="Some College",
-    )
-    errors = validate_resume(data, PROFILE).errors
-    # Django is in the skills boundary, Rails is not
-    assert errors == [
-        "Fabricated skill: 'rails'",
-        "Company 'Acme Pty Ltd' missing from experience",
-        "Education 'Example University' missing",
-    ]
-    assert validate_resume(resume(summary="Here is the revised resume."), PROFILE).errors == [
+def test_fabricated_skills_and_self_talk_are_errors() -> None:
+    data = resume(skills=[SkillRow(category="Frameworks", items="React, Django, Rails")])
+    # Django is in the master, Rails is not
+    assert validate_resume(data, master=MASTER + "\nDjango").errors == ["Fabricated skill: 'rails'"]
+    assert validate_resume(resume(summary="Here is the revised resume.")).errors == [
         "LLM self-talk: 'here is the revised'"
     ]
 
 
 def test_skills_added_for_the_job_are_flagged_not_rejected() -> None:
     data = resume(skills=[SkillRow(category="Cloud", items="python, Kubernetes (EKS), AWS RDS, Billing")])
-    result = validate_resume(data, PROFILE, master=MASTER)
-    # python is in the boundary (any case), billing is in the master; the rest were added for the job
+    result = validate_resume(data, master=MASTER)
+    # python (any case) and billing are in the master; the rest were added for the job
     assert result.passed
-    assert result.warnings == [
-        "Added for this job (not in your profile or master CVs): Kubernetes, EKS, AWS RDS"
-    ]
-    assert validate_resume(resume(), PROFILE, master=MASTER).warnings == []
+    assert result.warnings == ["Added for this job (not in your master CV): Kubernetes, EKS, AWS RDS"]
+    assert validate_resume(resume(), master=MASTER).warnings == []
 
 
-def test_a_skill_the_master_names_is_real_without_a_skills_boundary() -> None:
-    profile = PROFILE.model_copy(update={"skills_boundary": {}})
+def test_a_skill_the_master_names_is_real() -> None:
     data = resume(skills=[SkillRow(category="Languages", items="Rust, Python")])
-    master = MASTER + "\n## Skills\nRust, Python"
-    assert validate_resume(data, profile, master=master).passed
+    assert validate_resume(data, master=MASTER + "\nRust").passed
     # "trust" is no Rust
-    assert validate_resume(data, profile, master=MASTER + "\nBuilt trust. Python.").errors == [
-        "Fabricated skill: 'rust'"
-    ]
+    assert validate_resume(data, master=MASTER + "\nBuilt trust.").errors == ["Fabricated skill: 'rust'"]
 
 
-def test_prompts_take_the_skills_and_the_degree_from_the_resume() -> None:
-    bare = PROFILE.model_copy(
-        update={"skills_boundary": {}, "education_level": "", "resume_facts": ResumeFacts()}
-    )
-    prompt = tailor_prompt(Material(bare, {"m": MASTER}), [])
+def test_the_prompt_takes_the_skills_and_the_degree_from_the_resume() -> None:
+    prompt = tailor_prompt([])
     assert "Every skill the base resume names" in prompt
     assert "- education: the degree and the school, as the base resume writes them" in prompt
-    assert "N/A |" not in prompt
-    full = tailor_prompt(MATERIAL, [])
-    assert "Every skill the base resume names" in full and "Languages: Python, TypeScript" in full
-    assert '- education: "Example University | Master of IT"' in full
-
-
-async def test_the_judge_allows_every_skill_of_the_original(conn: sqlite3.Connection, tmp_path: Path) -> None:
-    llm, claude = make_llm(conn, tmp_path, ["VERDICT: PASS\nISSUES: none"])
-    bare = Material(PROFILE.model_copy(update={"skills_boundary": {}}), {"m": MASTER})
-    await judge(llm, bare, MASTER, "tailored", "Engineer")
-    assert "The allowed skills are ONLY: those in the original resume" in claude.calls[0].prompt
-
-
-def test_preserved_projects_must_stay() -> None:
-    facts = PROFILE.resume_facts.model_copy(update={"preserved_projects": ["Demo Project"]})
-    profile = PROFILE.model_copy(update={"resume_facts": facts})
-    assert validate_resume(resume(), profile).errors == ["Project 'Demo Project' missing from projects"]
-    kept = resume(projects=[Entry(header="Demo Project - LLM tutor", bullets=["Shipped retrieval"])])
-    assert validate_resume(kept, profile).errors == []
-    assert "Preserved projects: Demo Project" in tailor_prompt(Material(profile, {"m": MASTER}, ""), [])
+    assert "- too long" in tailor_prompt(["too long"])
 
 
 def test_cover_letter_checks() -> None:
@@ -209,10 +163,10 @@ def test_cover_letter_checks() -> None:
 
 
 def test_masters_that_disagree_with_the_profile_are_reported() -> None:
-    assert master_warnings(MATERIAL) == [
-        "master 'java' does not mention 'Acme Pty Ltd', 'Example University'",
-    ]
-    assert "status: permanent resident" in candidate_context(PROFILE)
+    other = Material(PROFILE, {"fullstack": MASTER, "java": "# Sam Other\nJava work"})
+    assert master_warnings(MATERIAL) == []
+    assert master_warnings(other) == ["master 'java' does not hold the name 'Alex Example' from profile.yaml"]
+    assert "work rights: permanent resident" in candidate_context(PROFILE)
 
 
 # ── score (three-in-one) ─────────────────────────────────────────────────────
@@ -245,7 +199,10 @@ async def test_score_gates_weak_and_suspicious_jobs(conn: sqlite3.Connection, tm
     report = await score(conn, llm, MATERIAL, GateSettings(match_threshold=70))
     assert (report.scored, report.gated_out, report.waiting) == (1, 2, 0)
     assert len(claude.calls) == 3  # the job without a description waits
-    assert "Sydney only" in claude.calls[0].prompt and "status: permanent resident" in claude.calls[0].prompt
+    assert (
+        "Sydney only" in claude.calls[0].prompt
+        and "work rights: permanent resident" in claude.calls[0].prompt
+    )
     statuses = {app_id: repo.get_application(conn, app_id).status for app_id in (strong, weak, shady)}  # type: ignore[union-attr]
     assert statuses == {strong: Status.SCORED, weak: Status.GATED_OUT, shady: Status.GATED_OUT}
     shady_job = repo.get_application(conn, shady)
@@ -368,12 +325,12 @@ async def test_draft_retries_with_the_problems_then_passes_the_judge(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
     app_id = scored(conn)
-    bad = resume(experience=[Entry(header="Engineer at Elsewhere", bullets=["x"])]).model_dump()
+    bad = resume(skills=[SkillRow(category="Languages", items="Rust")]).model_dump()
     llm, claude = make_llm(conn, tmp_path, [bad, resume().model_dump(), "VERDICT: PASS\nISSUES: none"])
     report = await draft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", render=pdf_stub)
     assert (report.drafted, report.flagged) == (1, 0)
     assert "AVOID THESE ISSUES" not in claude.calls[0].system
-    assert "Company 'Acme Pty Ltd' missing from experience" in claude.calls[1].system  # fresh call, told why
+    assert "Fabricated skill: 'rust'" in claude.calls[1].system  # fresh call, told why
     assert "ORIGINAL RESUME:\n# Alex Example" in claude.calls[2].prompt  # the judge sees the master
     app = repo.get_application(conn, app_id)
     assert app is not None and app.status == Status.DRAFTED and app.risk_flags == []
@@ -503,7 +460,8 @@ def test_cover_is_cut_to_greeting_body_and_sign_off() -> None:
 
 async def test_ready_applications_get_a_cover_letter(conn: sqlite3.Connection, tmp_path: Path) -> None:
     app_id = scored(conn)
-    llm, _ = make_llm(conn, tmp_path, [resume().model_dump(), "VERDICT: PASS"])
+    skills = [SkillRow(category="Tools", items="Python, Kubernetes, Helm")]
+    llm, _ = make_llm(conn, tmp_path, [resume(skills=skills).model_dump(), "VERDICT: PASS"])
     await draft(conn, llm, MATERIAL, DraftSettings(), tmp_path / "out", render=pdf_stub)
     repo.transition(conn, app_id, Status.READY, actor=Actor.HUMAN)
     llm, claude = make_llm(
@@ -513,13 +471,12 @@ async def test_ready_applications_get_a_cover_letter(conn: sqlite3.Connection, t
     assert report.written == 1
     prompt = claude.calls[0].prompt
     assert "SUMMARY" in prompt and "Built billing for 4,000 customers." in prompt  # tailored CV + master
-    assert (
-        "(Python, TypeScript)" in prompt
-    )  # in the tailored skills, not in the master: at most "familiar with"
+    # in the tailored skills, not in the master: at most "familiar with"
+    assert "(Kubernetes, Helm)" in prompt
     assert '"Alex Example"' in claude.calls[0].system
     app = repo.get_application(conn, app_id)
     assert app is not None and app.cover_path is not None
-    assert app.risk_flags == ["cover: has [TODO] placeholders to fill in"]
+    assert app.risk_flags[-1] == "cover: has [TODO] placeholders to fill in"
     assert (await cover(conn, llm, MATERIAL, DraftSettings(), render=pdf_stub)).written == 0  # once
 
 
@@ -555,9 +512,9 @@ def test_html_is_escaped_and_caps_titles_stay_entries(header: str) -> None:
 def test_certifications_and_publications_must_come_from_the_master() -> None:
     master = MASTER + "\n## Certifications\n- **AWS Certified Solutions Architect - Associate**"
     kept = resume(certifications=["AWS Certified Solutions Architect - Associate"])
-    assert validate_resume(kept, PROFILE, master=master).passed  # markdown emphasis ignored
+    assert validate_resume(kept, master=master).passed  # markdown emphasis ignored
     invented = resume(certifications=["CKA Kubernetes Administrator"])
-    assert validate_resume(invented, PROFILE, master=master).errors == [
+    assert validate_resume(invented, master=master).errors == [
         "Not in the base resume: 'CKA Kubernetes Administrator'"
     ]
     text = assemble_resume_text(kept, PROFILE)

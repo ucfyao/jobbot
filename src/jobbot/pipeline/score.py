@@ -96,7 +96,7 @@ def prompt_for(job: Job, material: Material, preferred: str) -> str:
         for slug, text in material.masters.items()
     )
     return prompts.load("score").render(
-        name=material.profile.personal.full_name,
+        name=material.profile.full_name,
         baseline=baseline(material, preferred)[:3000],
         context=candidate_context(material.profile) or "(none given)",
         preferences=material.preferences or "(no preferences file)",

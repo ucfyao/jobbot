@@ -4,15 +4,14 @@
 
 search:
   # Where you look for work. Every search is made there unless it names its own place.
-  where:
-    country: ""     # required: the country's English name, e.g. "United Kingdom", "United States", "Germany"
-    region: ""      # optional: state / province / county, e.g. "England", "California"
-    city: ""        # optional: empty searches the whole region or country
+  country: ""     # required: the country's English name, e.g. "United Kingdom", "United States", "Germany"
+  region: ""      # optional: state / province / county, e.g. "England", "California"
+  city: ""        # optional: empty searches the whole region or country
   # What to search for: one entry per job title. Add them under Run… → Find jobs, or here, e.g.
   #   queries:
   #     - keywords: "Registered Nurse"
   #     - keywords: "Charge Nurse"
-  #       where: {city: "York"}      # optional: this search only
+  #       city: "York"               # optional: this search only (country and region too)
   #       master: "main"             # optional: the CV its jobs are scored with (masters/main.md)
   # Sites with a search use the keywords; job boards and career pages have none, so their titles must
   # hold the keywords as whole words.
@@ -23,11 +22,10 @@ search:
   exclude_titles: []
   exclude_companies: []
   exclude_description_terms: []     # e.g. "security clearance"
-  location:
-    # Passes when the location is empty or remote, or contains an accept pattern and no reject pattern.
-    # Empty accept_patterns: the places the queries name, each part ("Manchester", "England", ...).
-    accept_patterns: []
-    reject_patterns: []
+  # A posting passes when its location is empty or remote, or holds a place to keep and none to drop.
+  # Empty keep_places: the places you search, each part ("Manchester", "England", ...).
+  keep_places: []
+  drop_places: []
 
 platforms:
   linkedin: true        # LinkedIn guest API
@@ -55,29 +53,33 @@ providers:
   # claude_bin: /opt/homebrew/bin/claude
   # codex_bin: /opt/homebrew/bin/codex
   timeout_s: 600
-  stages:
-    score: {model: sonnet}
-    draft: {model: opus}
-    judge: {model: sonnet}
-    cover: {model: sonnet}
-    answer: {model: sonnet}
-    apply: {model: sonnet}
 
-quota:
-  daily_calls: {discover: 10, enrich: 50, score: 80, draft: 20, judge: 30, cover: 20, answer: 60, apply: 15, mail: 50}
-  agent_max_steps: 60   # browser tool calls per form, enforced by the MCP guard
+# Each step: its model, and how many times a day it may call it (0 turns it off). `provider: codex` or
+# `provider: claude` runs one step with another CLI than the default.
+stages:
+  discover: {calls_a_day: 10}
+  enrich: {calls_a_day: 50}
+  score: {model: sonnet, calls_a_day: 80}
+  draft: {model: opus, calls_a_day: 20}
+  judge: {model: sonnet, calls_a_day: 30}
+  cover: {model: sonnet, calls_a_day: 20}
+  answer: {model: sonnet, calls_a_day: 60}
+  apply: {model: sonnet, calls_a_day: 15}
+  mail: {calls_a_day: 50}
 
 submit:
   auto_submit: false
   auto_min_score: 85
   auto_require_no_risk_flags: true
   max_per_run: 5        # applications in one run from the dashboard
+  agent_max_steps: 60   # browser steps per form
+  by_hand_sites: []     # sites you apply on yourself, e.g. "example-recruiter.com": found and scored all the same
 
 track:
   follow_up_days: 14
   ghost_days: 21
 
-mail:                   # Gmail tracking, once Gmail is connected (Settings → Integrations)
+mail:                   # Gmail tracking, once Gmail is connected (Settings → Sign-ins and Gmail)
   search_days: 90       # how far back to look
   max_messages: 100     # emails looked at per read
   auto_confidence: 95   # at or above it an email changes the status itself (undo on the Emails page)

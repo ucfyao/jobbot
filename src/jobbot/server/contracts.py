@@ -311,7 +311,6 @@ class ConfigView(BaseModel):
     # The values in effect (defaults filled in), for the forms; None when the file does not load.
     settings: dict | None
     employers: dict | None
-    sites: dict | None
     profile: dict | None
     answers: dict | None
     indeed_available: bool | None = None  # None: no country set yet
@@ -333,7 +332,7 @@ class ConfigSave(BaseModel):
 class ValueSave(BaseModel):
     """The values a form changed ("gate.match_threshold": 73), saved together in one write."""
 
-    name: Literal["settings.yaml", "employers.yaml", "sites.yaml", "profile.yaml", "answers.yaml"]
+    name: Literal["settings.yaml", "employers.yaml", "profile.yaml", "answers.yaml"]
     values: dict[str, Any] = Field(min_length=1)
 
 
@@ -341,7 +340,7 @@ class CvImported(BaseModel):
     """What a CV says, for the person to look at: nothing is saved yet."""
 
     name: str  # a free name for it among the master CVs
-    contact: dict[str, str]  # profile.personal keys, only those the CV gives
+    contact: dict[str, str]  # profile.yaml keys, only those the CV gives
     markdown: str
 
 

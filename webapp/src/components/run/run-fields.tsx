@@ -173,12 +173,12 @@ function Calls({ config, settings, stage, title }: Omit<StageProps, 'overview'>)
   return (
     <NumberPick
       label={`${title}: calls a day`}
-      value={settings.quota.daily_calls[stage] ?? 0}
+      value={settings.stages[stage]?.calls_a_day ?? 0}
       options={[10, 20, 50, 80, 100]}
       min={0}
       max={1000}
       text={perDay}
-      onChange={(n) => config.save('settings.yaml', `quota.daily_calls.${stage}`, n)}
+      onChange={(n) => config.save('settings.yaml', `stages.${stage}.calls_a_day`, n)}
     />
   )
 }
@@ -188,7 +188,7 @@ const usedToday = (overview: Overview | null, stage: string) => (overview?.calls
 /** How many model calls a stage may make a day. */
 export function CallsRow({ overview, ...stage }: StageProps) {
   return (
-    <Row title={stage.title} hint={usedToday(overview, stage.stage)} errors={stage.config.problemsAt(`quota.daily_calls.${stage.stage}`)}>
+    <Row title={stage.title} hint={usedToday(overview, stage.stage)} errors={stage.config.problemsAt(`stages.${stage.stage}.calls_a_day`)}>
       <Calls {...stage} />
     </Row>
   )
@@ -197,10 +197,10 @@ export function CallsRow({ overview, ...stage }: StageProps) {
 /** The CLI, the model and the calls a day of a stage, on one line. */
 export function ModelRow({ overview, ...of }: StageProps) {
   const { config, settings, stage, title } = of
-  const path = `providers.stages.${stage}`
-  const { provider = null, model = null } = settings.providers.stages[stage] ?? {}
+  const path = `stages.${stage}`
+  const { provider = null, model = null } = settings.stages[stage] ?? {}
   return (
-    <Row title={title} hint={usedToday(overview, stage)} wide errors={[...config.problemsAt(path), ...config.problemsAt(`quota.daily_calls.${stage}`)]}>
+    <Row title={title} hint={usedToday(overview, stage)} wide errors={config.problemsAt(path)}>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Pick
           label={`${title}: CLI`}

@@ -36,13 +36,12 @@ class TailoredResume(BaseModel):
 
 
 def contact_line(profile: CandidateProfile) -> str:
-    personal = profile.personal
     parts = [
-        personal.email,
-        personal.phone_display,
-        personal.github_url,
-        personal.linkedin_url,
-        personal.website_url,
+        profile.email,
+        profile.phone_display,
+        profile.github_url,
+        profile.linkedin_url,
+        profile.website_url,
     ]
     return " | ".join(part for part in parts if part)
 
@@ -50,9 +49,9 @@ def contact_line(profile: CandidateProfile) -> str:
 def assemble_resume_text(data: TailoredResume, profile: CandidateProfile, job_title: str = "") -> str:
     """Header from the profile, every field sanitized. The title line is the model's, or the job's: it is
     never left out, since parse_resume reads the header by position."""
-    lines = [profile.personal.full_name, sanitize_text(data.title or job_title)]
-    if profile.personal.location:
-        lines.append(profile.personal.location)
+    lines = [profile.full_name, sanitize_text(data.title or job_title)]
+    if profile.location:
+        lines.append(profile.location)
     if contact := contact_line(profile):
         lines.append(contact)
     lines += ["", "SUMMARY", sanitize_text(data.summary), "", "TECHNICAL SKILLS"]

@@ -306,24 +306,24 @@ export interface Where {
   city: string
 }
 
-export interface SearchQuery {
+/** One search; a place it names itself replaces that part of the usual one. */
+export interface SearchQuery extends Where {
   keywords: string
-  where: Partial<Where> | null // this search only: its non-empty parts replace search.where's
   remote_ok: boolean
   enabled: boolean
   master: string // the master CV its jobs are scored with; '' is the default one
 }
 
 export interface SettingsValues {
-  search: {
-    where: Where
+  search: Where & {
     queries: SearchQuery[]
     max_age_days: number
     max_per_query: number
     exclude_titles: string[]
     exclude_companies: string[]
     exclude_description_terms: string[]
-    location: { accept_patterns: string[]; reject_patterns: string[] }
+    keep_places: string[] // empty: the places searched
+    drop_places: string[]
   }
   platforms: Record<string, boolean>
   gate: { match_threshold: number; max_drafts_per_run: number; approve_min_score: number; drop_high_ghost_risk: boolean; baseline_master: string }
@@ -333,10 +333,9 @@ export interface SettingsValues {
     claude_bin: string | null
     codex_bin: string | null
     timeout_s: number
-    stages: Record<string, { provider: 'claude' | 'codex' | null; model: string | null }>
   }
-  quota: { daily_calls: Record<string, number>; agent_max_steps: number }
-  submit: { auto_submit: boolean; auto_min_score: number; auto_require_no_risk_flags: boolean; max_per_run: number }
+  stages: Record<string, { provider: 'claude' | 'codex' | null; model: string | null; calls_a_day: number | null }>
+  submit: { auto_submit: boolean; auto_min_score: number; auto_require_no_risk_flags: boolean; max_per_run: number; agent_max_steps: number; by_hand_sites: string[] }
   track: { follow_up_days: number; ghost_days: number }
   mail: { search_days: number; max_messages: number; auto_confidence: number }
 }
@@ -354,42 +353,31 @@ export interface EmployersValues {
   career_pages: { name: string; url: string }[]
 }
 
-export interface SitesValues {
-  blocked: { domains: string[] }
-  manual_only: { domains: string[] }
-  blocked_sso: string[]
-}
-
 export interface ProfileValues {
-  personal: {
-    first_name: string
-    last_name: string
-    email: string
-    phone_country_code: string
-    phone: string
-    location: string
-    linkedin_url: string
-    github_url: string
-    website_url: string
-    address: { street: string; city: string; region: string; postal_code: string; country: string }
-  }
-  work_authorization: Record<string, string>
-  availability: Record<string, string>
-  education_level: string
-  skills_boundary: Record<string, string[]>
-  resume_facts: {
-    preserved_companies: string[]
-    preserved_projects: string[]
-    preserved_school: string
-    real_metrics: string[]
-  }
+  first_name: string
+  last_name: string
+  email: string
+  phone_country_code: string
+  phone: string
+  location: string
+  linkedin_url: string
+  github_url: string
+  website_url: string
+  work_rights: string
+  needs_sponsorship: string // "yes" or "no"
+  notice_period: string
+  street: string
+  city: string
+  region: string
+  postal_code: string
+  country: string
+  highest_degree: string
 }
 
 export interface ConfigView {
   files: ConfigFileInfo[]
   settings: SettingsValues | null
   employers: EmployersValues | null
-  sites: SitesValues | null
   profile: ProfileValues | null
   answers: AnswersValues | null
   indeed_available: boolean | null // null: no country set yet
@@ -406,7 +394,7 @@ export interface ConfigText {
 /** What a CV says (POST /api/cv/import); nothing is saved yet. */
 export interface CvImported {
   name: string // a free name among the master CVs
-  contact: Partial<Omit<ProfileValues['personal'], 'address'>>
+  contact: Partial<ProfileValues>
   markdown: string
 }
 
@@ -421,7 +409,7 @@ export interface FieldProblem {
   line: number | null
 }
 
-export type FormFile = 'settings.yaml' | 'employers.yaml' | 'sites.yaml' | 'profile.yaml' | 'answers.yaml'
+export type FormFile = 'settings.yaml' | 'employers.yaml' | 'profile.yaml' | 'answers.yaml'
 
 export interface AnswerRule {
   match: string[]
