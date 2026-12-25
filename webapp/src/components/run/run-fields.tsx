@@ -170,7 +170,7 @@ export function NumberPick({ label, value, options, min, max, text, disabled, ti
       <SelectTrigger className="w-full" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent position="popper">
         {[...new Set([...options, value])]
           .sort((a, b) => a - b)
           .map((n) => (
