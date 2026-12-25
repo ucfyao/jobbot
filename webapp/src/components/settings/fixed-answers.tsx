@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { ChevronDownIcon, ChevronUpIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { AnswerRule, AnswersValues } from '@/api/types'
@@ -7,11 +7,13 @@ import { Input } from '@/components/ui/input'
 import type { Config } from '@/hooks/useConfig'
 import { leave, useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
-import { Field, Group, Help, Problems, Row, SaveBar, TagInput } from './form-kit'
+import { Field, Group, Help, Problems, Row, SaveBar, TagInput, TextField } from './form-kit'
+import { IconAction } from './icon-action'
 
 // Questions the profile answers (apply/answers.py from_profile): a fixed answer would win over it.
 const PROFILE_OWNS = ['work right', 'authorized to work', 'authorised to work', 'sponsor', 'visa', 'notice period', 'when can you start', 'earliest start', 'first name', 'given name', 'last name', 'surname', 'family name', 'full name', 'email', 'phone', 'mobile']
 export const PASSWORD = 'Job site password'
+export const ANSWER_TO = 'Answer to' // how the name of each answer's field starts
 const SHOWN = 8 // more are a click away
 
 const inProfile = (rule: AnswerRule) => rule.match.some((word) => PROFILE_OWNS.some((part) => word.toLowerCase().includes(part)))
@@ -31,6 +33,30 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
   const [find, setFind] = useState('')
   const rules = answers.answers
   const write = (next: AnswerRule[]) => config.save('answers.yaml', 'answers', next)
+  const change = (i: number, next: AnswerRule) => write(rules.map((r, j) => (j === i ? next : r)))
+  const remove = (i: number) =>
+    leave(
+      () => {
+        setOpen(null)
+        void write(rules.filter((_, j) => j !== i)) // it comes back with Undo
+      },
+      (name) => name === 'an answer',
+    )
+  /** Closes the answer being edited, back at its pencil. */
+  function closeEdit(i: number) {
+    flushSync(() => setOpen(null))
+    document.getElementById(`a-edit-${i}`)?.focus()
+  }
+  /** Enter goes to the next answer. Leaving a field saves it, so the field itself does not hear of the key. */
+  function onEnter(e: React.KeyboardEvent<HTMLUListElement>) {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+    const fields = [...e.currentTarget.querySelectorAll<HTMLInputElement>('input[id^="a-answer-"]')]
+    const at = fields.indexOf(e.target as HTMLInputElement)
+    if (at < 0 || at === fields.length - 1) return
+    e.preventDefault()
+    e.stopPropagation()
+    fields[at + 1].focus()
+  }
   /** A new answer goes last; the whole list is shown so that it is seen there. */
   async function add(rule: AnswerRule) {
     const done = await write([...rules, rule])
@@ -62,7 +88,7 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
   return (
     <div>
       {rules.length > SHOWN && <Input type="search" className="mb-2" aria-label="Search your answers" placeholder={`Search ${rules.length} answers`} value={find} onChange={(e) => setFind(e.target.value)} />}
-      <ul className="divide-y">
+      <ul className="divide-y" onKeyDownCapture={onEnter}>
         {visible.map(({ rule, i }) => (
           <li key={i}>
             {open === i ? (
@@ -70,26 +96,24 @@ export function FixedAnswers({ config, answers }: { config: Config; answers: Ans
                 rule={rule}
                 note={note(rule, i)}
                 config={config}
-                onSave={(next) => write(rules.map((r, j) => (j === i ? next : r)))}
-                onClose={() => setOpen(null)}
-                onRemove={() => {
-                  setOpen(null)
-                  void write(rules.filter((_, j) => j !== i))
-                }}
+                onSave={(next) => change(i, next)}
+                onClose={() => closeEdit(i)}
               />
             ) : (
-              <button
-                type="button"
-                aria-label={`Edit the answer to ${rule.match.join(', ')}`}
-                className="grid min-h-9 w-full cursor-pointer items-center gap-x-3 rounded-md py-1.5 text-left text-sm hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:grid-cols-2 pointer-coarse:min-h-11"
-                onClick={() => turnTo(i)}
-              >
-                <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-                  <span className="truncate">{rule.match.join(', ')}</span>
-                  {note(rule, i) && <span role="img" aria-label="Worth a look" title={note(rule, i)} className="size-1.5 shrink-0 rounded-full bg-amber-500" />}
-                </span>
-                <span className={cn('truncate', !rule.answer.trim() && 'text-muted-foreground')}>{rule.answer.trim() || 'You are asked'}</span>
-              </button>
+              <div className="flex items-end gap-1 py-1 sm:items-center">
+                <div className="grid min-w-0 flex-1 items-center gap-x-3 gap-y-1 sm:grid-cols-2">
+                  <label htmlFor={`a-answer-${i}`} title={rule.match.join(', ')} className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+                    <span className="truncate">{rule.match.join(', ')}</span>
+                    {note(rule, i) && <span role="img" aria-label="Worth a look" title={note(rule, i)} className="size-1.5 shrink-0 rounded-full bg-amber-500" />}
+                  </label>
+                  {/* By its question: after a removal, what was typed for one answer is not left in the next. */}
+                  <TextField key={rule.match.join()} id={`a-answer-${i}`} label={`${ANSWER_TO} ${rule.match.join(', ')}`} placeholder="You are asked" quiet={false} value={rule.answer} onSave={(answer) => change(i, { ...rule, answer })} />
+                </div>
+                <div className="flex shrink-0 items-center">
+                  <IconAction id={`a-edit-${i}`} label="Edit" of={rule.match.join(', ')} icon={<PencilIcon />} onClick={() => turnTo(i)} />
+                  <IconAction label="Delete" of={rule.match.join(', ')} icon={<Trash2Icon />} danger onClick={() => remove(i)} />
+                </div>
+              </div>
             )}
           </li>
         ))}
@@ -153,11 +177,10 @@ interface EditProps {
   config: Config
   onSave: (rule: AnswerRule) => Promise<boolean>
   onClose: () => void
-  onRemove?: () => void
 }
 
 /** One answer, open for changes. Without a word to look for, it cannot be saved. */
-function EditAnswer({ rule, note, config, onSave, onClose, onRemove }: EditProps) {
+function EditAnswer({ rule, note, config, onSave, onClose }: EditProps) {
   const [draft, setDraft] = useState(rule)
   const [missing, setMissing] = useState(false)
   const changed = JSON.stringify(draft) !== JSON.stringify(rule)
@@ -166,8 +189,8 @@ function EditAnswer({ rule, note, config, onSave, onClose, onRemove }: EditProps
 
   async function save() {
     if (saving) return
-    if (!changed && onRemove) return onClose()
     if (draft.match.length === 0) return setMissing(true)
+    if (!changed) return onClose()
     setSaving(true)
     const done = await onSave(draft)
     setSaving(false)
@@ -192,7 +215,7 @@ function EditAnswer({ rule, note, config, onSave, onClose, onRemove }: EditProps
         </div>
         <TagInput
           id="answer-match"
-          autoFocus={!onRemove}
+          autoFocus
           aria-label="When a question mentions"
           placeholder="Words in the question, e.g. driving licence"
           invalid={missing}
@@ -213,11 +236,6 @@ function EditAnswer({ rule, note, config, onSave, onClose, onRemove }: EditProps
       </div>
       {note && <p className="text-xs text-amber-700 dark:text-amber-400">{note}</p>}
       <div className="flex justify-end gap-2">
-        {onRemove && (
-          <Button size="sm" variant="ghost" className="mr-auto" onClick={onRemove}>
-            <Trash2Icon /> Remove
-          </Button>
-        )}
         <Button size="sm" variant="ghost" onClick={onClose}>
           Cancel
         </Button>

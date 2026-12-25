@@ -7,7 +7,7 @@ import { show, showIn } from '@/lib/show'
 import { useUnsaved } from '@/lib/unsaved'
 import { FileSection } from './as-text'
 import { YourCv } from './cv-list'
-import { FixedAnswers, PASSWORD } from './fixed-answers'
+import { ANSWER_TO, FixedAnswers, PASSWORD } from './fixed-answers'
 import { DETAILS, firstEmpty, FROM_CV, type Contact, YourDetails } from './your-details'
 
 // Where each fact a run needs (facts/readiness.py) is filled in on this page.
@@ -59,7 +59,7 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
         {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} />}
       </FileSection>
 
-      <FileSection title="Answers for forms" help="What jobbot answers when a form asks. The first answer that fits the question is used, top to bottom; a question with no answer here is asked of you." inside={(name) => name === 'an answer' || name === PASSWORD} {...block('answers.yaml')}>
+      <FileSection title="Answers for forms" help="What jobbot answers when a form asks. The first answer that fits the question is used, top to bottom; a question with no answer here is asked of you." inside={(name) => name === 'an answer' || name.startsWith(ANSWER_TO) || name === PASSWORD} {...block('answers.yaml')}>
         {answers && <FixedAnswers config={config} answers={answers} />}
       </FileSection>
     </div>
