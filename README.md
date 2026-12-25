@@ -105,7 +105,7 @@ uv sync
 uv run patchright install chromium           # the browser that fills forms
 uv run playwright install chromium           # a headless browser for reading pages and printing PDFs (after patchright)
 (cd webapp && npm install && npm run build)  # the dashboard
-uv run jobbot init                           # config/ from the examples, and the database
+uv run jobbot init                           # empty config files to fill in, and the database
 uv run jobbot serve                          # prints the address and opens it: http://127.0.0.1:8420
 ```
 
@@ -128,13 +128,13 @@ Install the two browsers one after the other, patchright first: they share one b
 patchright's install removes the browser Playwright uses. `serve --no-open` starts the dashboard without
 opening a browser tab. Setting jobbot up with an AI coding agent? Point it at [AGENTS.md](AGENTS.md).
 
-`init` gives you a working example setup with "Alex Example" as the candidate. You can click **Run…**
-straight away to see the whole flow before you add your own details.
+`init` writes empty config files: jobbot knows nothing about you until you fill them in. Open the
+dashboard and follow the setup list on the first page, or the [setup guide](#setup-guide) below. Until
+the details a step needs are in, that step does not start: the Run dialog lists what is missing and
+where to fill it in, and `jobbot config check` prints the same list.
 
-A run uses your subscription, and the example settings search three titles in Sydney on LinkedIn,
-Indeed and a few company boards, so a first run finds a lot: often 100 to 200 postings. With the
-example's daily caps it would score up to 80 of them and tailor up to 15 CVs. For a first look, set
-lower caps in **Run…** (or in `config/settings.yaml`):
+Once they are in, a run uses your subscription and can find a lot: often 100 to 200 postings for a few
+searches. For a first look, set lower caps in **Run…** (or in `config/settings.yaml`):
 
 | Setting | First look | Why |
 |---|---|---|
@@ -159,39 +159,42 @@ stopped early; 1 new
 run: here 173 postings to score.
 
 > [!NOTE]
-> **Nothing to review after the first run?** A job needs a score of at least 70 (*Lowest score to draft*)
-> to be tailored, and with a low cap only the newest few postings are scored. They may all fall below 70
-> for the example candidate. The caps count calls per day, so to try again today raise the score cap
-> (say to 30) and choose **Run** → *Run stages…* with only *score* and *draft*; each run scores the next
-> postings in line. Or lower the threshold for the trial, or let tomorrow's run go on.
-
-Then make it yours by following the setup checklist on the first page, or the [setup guide](#setup-guide) below.
+> **Nothing to review after the first run?** A job needs a score of at least 70 (Score → *Passing score*)
+> to be tailored, and with a low cap only the newest few postings are scored. The caps count calls per
+> day, so to try again today raise the score cap (say to 30), open **Run…** and tick only *Score* and
+> *Write CV*; each run scores the next postings in line. Or lower the threshold, or let
+> tomorrow's run go on.
 
 ## Setup guide
 
 ### 1. Your facts
 
-jobbot tailors only from what you give it. Fill them in on Settings → Profile and Settings →
-CVs & preferences (answers and the cover letter template are under Config files), or edit the files in
-any editor, or ask Claude (see [Claude Code skills](#claude-code-skills)):
+jobbot tailors only from what you give it. Fill them in on Settings → Profile (with the fixed answers)
+and Settings → CVs & preferences, or edit the files in any editor, or ask Claude to draft them from a
+CV you give it (see [Claude Code skills](#claude-code-skills)):
 
 | File | What goes in it | |
 |---|---|---|
-| `config/profile.yaml` | Contact details, work rights, notice period, the skills you have, and the names and numbers a CV must keep | **required** |
-| `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `fullstack.md` and `backend.md`). Put everything true in them; tailoring only selects and rewords | **required** |
-| `config/preferences.md` | The jobs you want and don't want, in plain words: seniority, stack, domains, deal-breakers | recommended |
-| `config/answers.yaml` | Fixed answers for application forms: salary, visa, notice period, where you heard about the job | recommended |
-| `config/cover_template.md` | A cover letter template | optional |
+| `config/profile.yaml` | Your name, contact details, work rights and sponsorship, notice period, the skills you have, and the names and numbers a CV must keep. An address is optional, for forms that ask | **required** |
+| `config/masters/*.md` | Your master CVs in Markdown, one per kind of role (for example `main.md`, or `analyst.md` and `engineer.md`). Put everything true in them; tailoring only selects and rewords | **required** |
+| `config/preferences.md` | The jobs you want and don't want, in plain words: roles and seniority, your field and tools, domains, where and how you work, deal-breakers. Scoring reads it | **required** |
+| `config/answers.yaml` | Fixed answers for application forms (Settings → Profile → Fixed answers). Safe to leave empty: questions without an answer, sensitive ones included, are asked of you one by one | recommended |
+| `config/cover_template.md` | A cover letter template. Without one the model picks the structure | optional |
 
-The example files explain every field. Delete the example master CVs once yours are in (Settings → CVs & preferences).
+Every generated file explains its fields. To see what a filled-in setup looks like, read the examples
+for a fictional person: `config/*.example.*` and `config/masters.example/main.md`.
 
 ### 2. What to search for
 
 In **Run… → Find jobs** (or `config/settings.yaml`):
 
-- **Searches:** a job title and where, for example "Senior Backend Engineer" in "Sydney". Postings
-  elsewhere are left out unless they are remote; the places come from these searches.
-  Click a search to edit it; untick it to keep it without using it.
+- **Where you look for work:** a country (required), and optionally a state or region and a city. Every
+  search is made there; postings elsewhere are left out unless they are remote. Indeed is searched in
+  that country when it has an Indeed site there (most do; a run says so when not). LinkedIn reads the
+  place as written; the job-board filter matches the parts as written, so a posting that says "NY" is not
+  matched by "New York" — add such spellings under More → *Places to keep*.
+- **Searches:** a job title each, for example "Registered Nurse" or "Data Analyst". A search can name its
+  own city. Click a search to edit it; untick it to keep it without using it.
 - **Sites:** turn job sites on or off. Under More → *Companies you follow*, add the ones to watch (Greenhouse,
   Lever and Ashby board names, Workday tenants, or any careers page URL); they are kept in
   `config/employers.yaml`.
@@ -212,6 +215,9 @@ The defaults work; change them in **Run…**, each under the step it belongs to:
 ```bash
 uv run jobbot config check
 ```
+
+✗ lines are errors in a file; ○ lines are details still to fill in, each with where to fill it in. A run,
+including the daily one, does not start until both are clear, and the brief says why.
 
 This loads every file as a run would, and reports the exact field or line at fault. The dashboard
 shows the same errors in a red banner, and **Run and Apply refuse to start until they are fixed**, so
@@ -360,7 +366,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 
 | Command | What it does |
 |---|---|
-| `init` | Create `config/` from the examples, and the database |
+| `init` | Write empty config files to fill in, and the database |
 | `serve [--no-open]` | Start the dashboard and print its address, http://127.0.0.1:8420 (`server.port` to change it) |
 | `status` | Count applications per status |
 | `run [stages…]` | Run stages in order. The default is `discover enrich score draft track`; `all` adds `cover`; `approve` runs only when you name it. It stops before starting if the config has errors, and writes the brief at the end |
@@ -372,7 +378,7 @@ All commands run as `uv run jobbot …`, or as `jobbot …` with `.venv` activat
 | `add URL` · `add - --title … --company …` | Add a posting by hand, from a link, or a description piped in on stdin |
 | `login linkedin\|seek\|indeed\|gmail` | Sign in and keep the session. For Gmail, allow read access (`--client file.json`) |
 | `stats [--days N] [--by source]` | Show the funnel of the jobs found in the last N days, with why they stopped, and a breakdown by source, ats, score, master, location, work_mode or query |
-| `config check` | Report what in the config would fail |
+| `config check` | Report what in the config would fail, and what is still to fill in (exits 1 until both are clear) |
 | `schedule install --at HH:MM` · `status` · `remove` | Manage the daily run |
 | `install-skills` | Link the Claude Code skills into `~/.claude/skills` |
 
