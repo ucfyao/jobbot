@@ -1,4 +1,4 @@
-import { ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { ChevronRightIcon, ExternalLinkIcon, Loader2Icon, PencilIcon, PlusIcon, Trash2Icon, UploadIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { deleteMaster, getConfigFile, importCv, masterUrl, saveConfigFile } from '@/api/client'
@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { Help, Section } from './form-kit'
+import { Section } from './form-kit'
 import { IconAction } from './icon-action'
 import { MarkdownFile } from './markdown-file'
 import { notPdf, PasteCv } from './read-cv'
@@ -29,6 +29,7 @@ interface Props {
 export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
   const [busy, setBusy] = useState(false) // a CV is being read
   const [error, setError] = useState('')
+  const [over, setOver] = useState(false) // a file is held above the block
   const [pasting, setPasting] = useState(false)
   const [open, setOpen] = useState<string | null>(null) // the one that shows
   const [editing, setEditing] = useState(false) // the open one
@@ -61,6 +62,11 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
   function picked(input: HTMLInputElement) {
     const file = input.files?.[0]
     input.value = '' // so that the same file can be picked again
+    add(file)
+  }
+
+  /** Adds a file that was picked or dropped. */
+  function add(file: File | undefined) {
     if (!file) return
     const wrong = notPdf(file)
     if (wrong) return setError(wrong)
@@ -110,70 +116,85 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
   }
 
   return (
-    <Section id="your-cv" title="Your CV" file="masters/" description="Your experience, skills and education come from here. Add another for a different kind of role.">
-      {files.length > 0 && (
-        <ul className="divide-y">
-          {files.map((file) => (
-            <li key={file}>
-              <div className="flex min-h-9 items-center gap-2 rounded-md has-[>[aria-expanded]:enabled:hover]:bg-muted/50">
-                <button
-                  type="button"
-                  aria-expanded={open === file}
-                  disabled={editing}
-                  className="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default pointer-coarse:min-h-11"
-                  onClick={() => setOpen(open === file ? null : file)}
-                >
-                  <ChevronRightIcon className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', open === file && 'rotate-90')} />
-                  <span className="flex min-w-0 flex-1 gap-x-2 max-sm:flex-col max-sm:py-1.5 sm:items-center">
-                    <span className="truncate text-sm font-medium sm:shrink-0">{titleOf(file)}</span>
-                    <span className="min-w-0 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
-                  </span>
-                </button>
-                <div className="flex shrink-0 items-center">
-                  <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy || editing} onClick={() => edit(file)} />
-                  <IconAction label="Full size" of={titleOf(file)} icon={<ExternalLinkIcon />} href={pdf(file)} />
-                  {files.length > 1 && <IconAction label="Delete" of={titleOf(file)} icon={<Trash2Icon />} danger disabled={busy || (editing && open === file)} onClick={() => void remove(file)} />}
+    <div
+      className={cn('rounded-xl', over && 'ring-2 ring-ring')}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setOver(!busy)
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
+      onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setOver(false)
+        if (!busy) add(e.dataTransfer.files[0])
+      }}
+    >
+      <Section id="your-cv" title="Your CV" file="masters/" help="Your experience and skills come from here. Add another for a different kind of role. A PDF you choose, or drop here, is sent to your model in one call; its contact details go in the empty fields below.">
+        {files.length > 0 && (
+          <ul className="divide-y">
+            {files.map((file) => (
+              <li key={file}>
+                <div className="flex min-h-9 items-center gap-2 rounded-md has-[>[aria-expanded]:enabled:hover]:bg-muted/50">
+                  <button
+                    type="button"
+                    aria-expanded={open === file}
+                    disabled={editing}
+                    className="flex min-h-9 min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-md text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default pointer-coarse:min-h-11"
+                    onClick={() => setOpen(open === file ? null : file)}
+                  >
+                    <ChevronRightIcon className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', open === file && 'rotate-90')} />
+                    <span className="flex min-w-0 flex-1 gap-x-2 max-sm:flex-col max-sm:py-1.5 sm:items-center">
+                      <span className="truncate text-sm font-medium sm:shrink-0">{titleOf(file)}</span>
+                      <span className="min-w-0 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
+                    </span>
+                  </button>
+                  <div className="flex shrink-0 items-center">
+                    <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy || editing} onClick={() => edit(file)} />
+                    <IconAction label="Full size" of={titleOf(file)} icon={<ExternalLinkIcon />} href={pdf(file)} />
+                    {files.length > 1 && <IconAction label="Delete" of={titleOf(file)} icon={<Trash2Icon />} danger disabled={busy || (editing && open === file)} onClick={() => void remove(file)} />}
+                  </div>
                 </div>
-              </div>
-              {open === file && (
-                <div className="pt-1 pb-2 sm:pl-4.5">
-                  {editing ? (
-                    <MarkdownFile tall file={file} label={`your CV ${titleOf(file)}`} required placeholder="The text of your CV" editing={editing} onEditing={setEditing} onSaved={changed} />
-                  ) : (
-                    <CvPage title={`Your CV ${titleOf(file)}`} src={pdf(file)} />
-                  )}
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+                {open === file && (
+                  <div className="pt-1 pb-2 sm:pl-4.5">
+                    {editing ? (
+                      <MarkdownFile tall file={file} label={`your CV ${titleOf(file)}`} required placeholder="The text of your CV" editing={editing} onEditing={setEditing} onSaved={changed} />
+                    ) : (
+                      <CvPage title={`Your CV ${titleOf(file)}`} src={pdf(file)} />
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
 
-      <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => void picked(e.currentTarget)} />
-      {files.length === 0 && <p className="max-w-prose text-sm">Start here: jobbot also fills in your name, email, phone, links and city below from it, for you to check.</p>}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button variant={files.length > 0 ? 'outline' : 'default'} disabled={busy} onClick={() => picker.current?.click()}>
-          {busy ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : <UploadIcon />}
-          {files.length > 0 ? 'Upload another' : 'Upload a CV (PDF)'}
-        </Button>
-        {!pasting && (
-          <Button variant="ghost" disabled={busy} onClick={() => setPasting(true)}>
-            Paste the text
+        <input ref={picker} type="file" accept="application/pdf,.pdf" className="hidden" aria-label="CV as a PDF" onChange={(e) => void picked(e.currentTarget)} />
+        {files.length === 0 && <p className="max-w-prose text-sm">Start here: jobbot also fills in your name, email, phone, links and city below from it, for you to check.</p>}
+        <div className={cn('flex flex-wrap items-center', files.length > 0 ? 'border-t pt-1' : 'mt-2 gap-2')}>
+          <Button variant={files.length > 0 ? 'ghost' : 'default'} className={cn(files.length > 0 && '-ml-2 text-muted-foreground')} disabled={busy} onClick={() => picker.current?.click()}>
+            {busy ? <Loader2Icon className="animate-spin motion-reduce:animate-none" /> : files.length > 0 ? <PlusIcon /> : <UploadIcon />}
+            {files.length > 0 ? 'Add a CV (PDF)' : 'Upload a CV (PDF)'}
           </Button>
+          {!pasting && (
+            <Button variant="ghost" className="text-muted-foreground" disabled={busy} onClick={() => setPasting(true)}>
+              Paste the text
+            </Button>
+          )}
+          {busy && (
+            <span role="status" className="text-sm text-muted-foreground">
+              Reading your CV…
+            </span>
+          )}
+        </div>
+        {pasting && <PasteCv busy={busy} onRead={(text) => void read(text)} onCancel={() => setPasting(false)} />}
+        {error && (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            {error}
+          </p>
         )}
-        <Help of="uploading a CV" text="Your CV is sent to the model you use with jobbot, in one call. It is kept as text you can edit, and the contact details it gives are filled in below for you to check." />
-        {busy && (
-          <span role="status" className="text-sm text-muted-foreground">
-            Reading your CV…
-          </span>
-        )}
-      </div>
-      {pasting && <PasteCv busy={busy} onRead={(text) => void read(text)} onCancel={() => setPasting(false)} />}
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-    </Section>
+      </Section>
+    </div>
   )
 }
