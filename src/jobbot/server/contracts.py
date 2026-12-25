@@ -363,6 +363,13 @@ class TextDraft(BaseModel):
     text: str
 
 
+class SearchSuggestion(BaseModel):
+    """A search the person may add: nothing is saved yet."""
+
+    title: str
+    cv: str  # the CV that fits it best, by its file name in masters/; "" when none was named
+
+
 class ConfigSaved(BaseModel):
     name: str
     warnings: list[str] = Field(default_factory=list)

@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import date, datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
@@ -72,6 +72,7 @@ from jobbot.server.contracts import (
     RunSummary,
     ScheduleRequest,
     ScheduleView,
+    SearchSuggestion,
     SetupView,
     StatesView,
     StatsView,
@@ -81,6 +82,10 @@ from jobbot.server.contracts import (
 )
 from jobbot.server.tasks import Busy, Task, Tasks
 from jobbot.settings import ConfigError, Settings, load_settings
+
+if TYPE_CHECKING:
+    from jobbot.facts.readiness import Facts
+    from jobbot.llm.client import LLM
 
 SORTS = {
     "updated": "a.updated_at DESC",
@@ -939,10 +944,9 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             name=free_name(found.role, taken), contact=contact_values(found.contact), markdown=found.markdown
         )
 
-    @api.post("/api/config/draft")
-    async def draft_config_text(body: DraftRequest) -> TextDraft:
-        """Draft a text from the person's CVs and searches. Writes no file and logs none of it."""
-        from jobbot.facts.drafts import draft_text
+    @contextmanager
+    def _from_cvs() -> Iterator[tuple[LLM, Facts]]:
+        """The model and what to write from; a call that fails is told to the person."""
         from jobbot.facts.readiness import load_facts
         from jobbot.llm.client import LLM
         from jobbot.llm.provider import ProviderError, UsageLimitError
@@ -953,14 +957,30 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             raise HTTPException(422, "Add your CV in Settings first: this is written from it.")
         conn = connect(settings.data.db, migrate=False)
         try:
-            text = await draft_text(LLM(settings, conn), body.name, facts, config.read(body.name))
-            return TextDraft(text=text)
+            yield LLM(settings, conn), facts
         except (UsageLimitError, QuotaExceeded) as error:
             raise HTTPException(429, str(error)) from error
         except ProviderError as error:
             raise HTTPException(502, f"It could not be written: {str(error)[:200]}. Try again.") from error
         finally:
             conn.close()
+
+    @api.post("/api/config/draft")
+    async def draft_config_text(body: DraftRequest) -> TextDraft:
+        """Draft a text from the person's CVs and searches. Writes no file and logs none of it."""
+        from jobbot.facts.drafts import draft_text
+
+        with _from_cvs() as (llm, facts):
+            return TextDraft(text=await draft_text(llm, body.name, facts, config.read(body.name)))
+
+    @api.post("/api/searches/suggest")
+    async def suggest() -> list[SearchSuggestion]:
+        """Job titles to search for, from the person's CVs. Writes no file and logs none of it."""
+        from jobbot.facts.drafts import suggest_searches
+
+        with _from_cvs() as (llm, facts):
+            found = await suggest_searches(llm, facts)
+        return [SearchSuggestion(title=item.title, cv=item.cv) for item in found]
 
     @api.post("/api/decisions/{decision_id}")
     def decide(decision_id: int, body: DecisionAnswer) -> TaskState:

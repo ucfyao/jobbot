@@ -124,3 +124,30 @@ def test_a_failed_call_says_why(
     fake.replies.append(reply)
     refused = client.post(URL, json=WANTS)
     assert refused.status_code == status and why in refused.json()["detail"]
+
+
+def test_searches_are_suggested_without_the_ones_there_are(
+    client: TestClient, fake: FakeProvider, empty_config_dir: Path
+) -> None:
+    save(client, "masters/main.md", "# Robin Sample\n\nSQL\n")
+    save(client, "preferences.md", "No night shifts\n")
+    queries = [{"keywords": "Data Analyst"}, {"keywords": "BI developer", "enabled": False}]
+    values = {"search.country": "United Kingdom", "search.queries": queries}
+    client.patch("/api/config/values", json={"name": "settings.yaml", "values": values})
+    before = files(empty_config_dir)
+    titles = ["data analyst", "BI Developer", " Analytics  engineer ", "analytics engineer", "", *"abcdef"]
+    fake.replies.append({"searches": [{"title": t, "cv": "main" if t != "a" else "gone"} for t in titles]})
+
+    suggested = client.post("/api/searches/suggest")
+
+    assert suggested.status_code == 200, suggested.text
+    assert [s["title"] for s in suggested.json()] == ["Analytics engineer", "a", "b", "c", "d"]
+    assert [s["cv"] for s in suggested.json()][:2] == ["main", ""]
+    prompt = fake.calls[0].prompt
+    assert "No night shifts" in prompt and "turned off" in prompt and "BI developer" in prompt
+    assert files(empty_config_dir) == before
+
+
+def test_no_search_is_suggested_without_a_cv(client: TestClient, fake: FakeProvider) -> None:
+    assert client.post("/api/searches/suggest").status_code == 422
+    assert fake.calls == []

@@ -226,7 +226,8 @@ In **Run → Find jobs** (or `config/settings.yaml`):
   place as written; the job-board filter matches the parts as written, so a posting that says "NY" is not
   matched by "New York": add such spellings to `search.keep_places`.
 - **Searches:** a job title each, for example "Registered Nurse" or "Data Analyst". A search can name its
-  own city and, when you have several CVs, the one its jobs are scored with. Click a search to edit it; untick it to keep it without using it.
+  own city and, when you have several CVs, the one its jobs are scored with. Click a search to edit it; untick it to keep it without using it. The sparkle button suggests a few
+  titles from your CVs, in one model call, for you to tick; each search you add finds more jobs to score.
 - **Sites:** LinkedIn and Indeed, on or off.
 - **Companies you follow:** Greenhouse, Lever and Ashby board names, Workday tenants, or any careers page URL.
   Every one listed is searched. They are kept in `config/employers.yaml`.
