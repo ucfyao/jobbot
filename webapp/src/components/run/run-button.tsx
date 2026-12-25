@@ -18,7 +18,7 @@ export function RunButton({ task, onOpen, onShowConsole, onStopped, onError }: P
     return (
       <Button
         // The one coloured button: amber, green and sky already mean a state.
-        className="bg-linear-to-b from-indigo-500 to-indigo-600 bg-origin-border px-3 text-white shadow-sm inset-shadow-2xs inset-shadow-white/25 hover:from-indigo-600 hover:to-indigo-700 pointer-coarse:h-11"
+        className="bg-linear-to-b from-[#c15f3c] to-[#b5532f] bg-origin-border px-3 text-white shadow-sm inset-shadow-2xs inset-shadow-white/25 hover:from-[#b95838] hover:to-[#a34827] pointer-coarse:h-11"
         aria-haspopup="dialog"
         title="Choose steps and start a run"
         onClick={onOpen}
