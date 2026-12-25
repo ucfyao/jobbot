@@ -43,7 +43,7 @@ export function ConfigErrors({ errors, onFix }: { errors: string[]; onFix: () =>
 
 /** What is left to set up: one line with the next step, the rest on demand. It stays until every required
  * step is done: runs refuse to start before then (optional steps live in Settings and Run). */
-export function SetupChecklist({ setup, onGo }: { setup: SetupView | null; onGo: (id: SetupId) => void }) {
+export function SetupChecklist({ setup, onGo, className }: { setup: SetupView | null; onGo: (id: SetupId) => void; className?: string }) {
   const [expanded, setExpanded] = useState(false)
   if (!setup) return null
   const open = setup.items.filter((i) => !i.done)
@@ -55,7 +55,7 @@ export function SetupChecklist({ setup, onGo }: { setup: SetupView | null; onGo:
   if (!next) return null // optional steps live in Settings and Run: no reminder for them here
 
   return (
-    <div className="mb-4 rounded-lg border bg-card text-sm">
+    <div className={cn('rounded-lg border bg-card text-sm', className)}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
         <div className="flex items-center gap-2" title={`${doneRequired} of ${required.length} required steps done`}>
           <span className="font-medium">Setup</span>
