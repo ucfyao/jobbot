@@ -352,7 +352,7 @@ After upgrading jobbot, run `jobbot schedule install` again so the launch agent 
 
 ## Running
 
-**Run** opens a dialog and starts nothing by itself. Tick the steps this run should do, from Find jobs to
+**Run** opens a dialog and starts nothing by itself. Without a CV it only asks for one first. Tick the steps this run should do, from Find jobs to
 Check replies; the button at the bottom runs them in order. The settings of each step are beside it and
 are saved as you change them. **Check now**, in Check replies, checks for them at once, without the other steps.
 

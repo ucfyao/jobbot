@@ -12,7 +12,7 @@ import { ApplyPane, DraftPane, ScorePane, TrackPane } from '@/components/run/ste
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useConfig } from '@/hooks/useConfig'
 import { useRefreshable } from '@/hooks/useRefreshable'
@@ -55,7 +55,7 @@ function toDo(blocking: MissingItem[]): { text: string; about: string; item: Mis
     .filter((item) => !details.includes(item) || item === details[0])
     .map((item) => {
       if (item === details[0] && details.length > 1) return { text: 'Add your details', about: details.map((d) => d.label).join(', '), item }
-      return { text: TO_ADD[item.key]?.text ?? DETAILS[item.key] ?? (item.key === 'masters' ? 'Add your CV' : item.label), about: item.why, item }
+      return { text: TO_ADD[item.key]?.text ?? DETAILS[item.key] ?? item.label, about: item.why, item }
     })
 }
 
@@ -114,6 +114,7 @@ export function RunDialog({
   const ticked = STEPS.filter((step) => choice.steps.includes(step.id))
   const stages = ticked.flatMap((step) => step.stages)
   const blocking = missing.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key)))
+  const noCv = missing.find((item) => item.key === 'masters')
   const companies = Object.values(config.view?.employers ?? {}).some((list) => list.length > 0)
   const nowhere = settings !== null && choice.steps.includes('find_jobs') && settings.search.sites.length === 0 && !companies
   const notes = pane !== 'daily' && settings ? callNotes(pane, settings, overview) : []
@@ -222,6 +223,22 @@ export function RunDialog({
       </li>
     )
   }
+
+  // Before the steps: nearly all of them need a CV, and adding one fills in most of the details too.
+  if (noCv)
+    return (
+      <Dialog key="cv" open={open} onOpenChange={onOpenChange}>
+        <DialogContent className={TOUCH}>
+          <DialogHeader>
+            <DialogTitle>Add your CV first</DialogTitle>
+            <DialogDescription>Jobs are scored against it, and every CV you send is tailored from it.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => onFill(noCv)}>Add your CV</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
 
   return (
     <Dialog
