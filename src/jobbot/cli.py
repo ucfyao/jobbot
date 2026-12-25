@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from jobbot.apply.base import Filled
     from jobbot.db.run_log import RunLog
     from jobbot.facts.profile import Material
+    from jobbot.facts.readiness import Blockers
     from jobbot.pipeline.discover import DiscoverReport
     from jobbot.pipeline.enrich import EnrichReport
 
@@ -91,10 +92,25 @@ def status() -> None:
             typer.echo(f"{word:<{width}}  {count}")
 
 
-def _config_errors() -> list[str]:
-    from jobbot.server.config import ConfigDir
+def _blocked(stages: list[str]) -> Blockers:
+    from jobbot.facts.readiness import blockers
 
-    return ConfigDir(paths.config_dir()).review().errors
+    return blockers(stages)
+
+
+def _print_blockers(found: Blockers) -> None:
+    for error in found.errors:
+        typer.secho(f"✗ {error}", fg=typer.colors.RED)
+    for item in found.missing:
+        typer.secho(f"○ {item.line()}", fg=typer.colors.YELLOW)
+
+
+def _stop_if_blocked(stages: list[str]) -> None:
+    """Refuse to start stages that would fail for a file that does not load or a fact not filled in."""
+    found = _blocked(stages)
+    if found:
+        _print_blockers(found)
+        raise typer.Exit(1)
 
 
 def _employers() -> Employers:
@@ -119,6 +135,7 @@ def discover(
     from jobbot.sources.registry import build_sources
 
     settings, employers = _settings(), _employers()
+    _stop_if_blocked(["discover"])
     settings.data.ensure()
     conn = connect(settings.data.db)
 
@@ -218,6 +235,7 @@ def score(
     from jobbot.pipeline.score import score as run_score
 
     settings = _settings()
+    _stop_if_blocked(["score"])
     material = _material()
     conn = connect(settings.data.db)
     report = asyncio.run(run_score(conn, LLM(settings, conn), material, settings.gate, limit=limit))
@@ -238,6 +256,7 @@ def draft(
     from jobbot.pipeline.draft import draft as run_draft
 
     settings = _settings()
+    _stop_if_blocked(["draft"])
     material = _material()
     settings.data.ensure()
     conn = connect(settings.data.db)
@@ -260,6 +279,11 @@ def _write_covers(settings: Settings, conn: sqlite3.Connection) -> None:
     from jobbot.llm.client import LLM
     from jobbot.pipeline.cover import cover as run_cover
 
+    found = _blocked(["cover"])
+    if found:  # after `review --ready`, the moves are kept; the letters wait for the missing facts
+        typer.secho("no cover letters written yet:", fg=typer.colors.YELLOW)
+        _print_blockers(found)
+        return
     report = asyncio.run(run_cover(conn, LLM(settings, conn), _material(), settings.draft))
     typer.echo(f"cover letters {report.written}  with risk flags {report.flagged}")
     _problems(report.errors, report.stopped)
@@ -303,6 +327,7 @@ def review(
 def cover() -> None:
     """Write cover letters for ready applications that have none (review --ready does it too)."""
     settings = _settings()
+    _stop_if_blocked(["cover"])
     conn = connect(settings.data.db)
     _write_covers(settings, conn)
     conn.close()
@@ -371,6 +396,7 @@ def apply_cmd(
     from jobbot.pipeline import progress
 
     settings = _settings()
+    _stop_if_blocked(["apply"])
     material = _material()
     conn = connect(settings.data.db)
 
@@ -422,15 +448,20 @@ def run(
         typer.secho(str(error), fg=typer.colors.RED, err=True)
         raise typer.Exit(1) from error
     settings = _settings()
-    if errors := _config_errors():
+    found = _blocked(names)
+    if found:
         # Stop before any stage rather than half way; the brief says why (a scheduled run has no terminal).
         from jobbot.notify import send
 
-        text = "# jobbot: run not started\n\nFix the config first (`jobbot config check`):\n\n"
-        text += "".join(f"- {error}\n" for error in errors)
-        send(settings, text, "jobbot did not run: fix the config")
-        for error in errors:
-            typer.secho(f"✗ {error}", fg=typer.colors.RED, err=True)
+        text = "# jobbot: run not started\n\n"
+        if found.errors:
+            text += "Fix the config first (`jobbot config check`):\n\n"
+            text += "".join(f"- {error}\n" for error in found.errors)
+        else:
+            text += "Fill these in first:\n\n" + "".join(f"- {item.line()}\n" for item in found.missing)
+        summary = "fix the config" if found.errors else "fill in your details"
+        send(settings, text, f"jobbot did not run: {summary}")
+        _print_blockers(found)
         raise typer.Exit(1)
     settings.data.ensure()
     conn = connect(settings.data.db)
@@ -668,7 +699,8 @@ app.add_typer(config_app, name="config")
 
 @config_app.command("check")
 def config_check() -> None:
-    """Check every config file as jobbot loads it (run after editing one by hand)."""
+    """Check every config file as jobbot loads it, and list what is still to fill in."""
+    from jobbot.facts.readiness import CHECKED_STAGES, missing
     from jobbot.server.config import ConfigDir
 
     review = ConfigDir(paths.config_dir()).review()
@@ -676,7 +708,10 @@ def config_check() -> None:
         typer.secho(f"✗ {error}", fg=typer.colors.RED)
     for warning in review.warnings:
         typer.secho(f"? {warning}", fg=typer.colors.YELLOW)
-    if review.errors:
+    left = [] if review.errors else missing(CHECKED_STAGES)
+    for item in left:
+        typer.secho(f"○ {item.line()}", fg=typer.colors.YELLOW)
+    if review.errors or left:
         raise typer.Exit(1)
     typer.echo("config ok" + (f" ({len(review.warnings)} to look at)" if review.warnings else ""))
 
