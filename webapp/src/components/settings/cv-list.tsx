@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { Help, Section } from './form-kit'
+import { Section } from './form-kit'
 import { IconAction } from './icon-action'
 import { MarkdownFile } from './markdown-file'
 import { notPdf, PasteCv } from './read-cv'
@@ -131,7 +131,7 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
         if (!busy) add(e.dataTransfer.files[0])
       }}
     >
-      <Section id="your-cv" title="Your CV" file="masters/" description="Your experience, skills and education come from here. Add another for a different kind of role.">
+      <Section id="your-cv" title="Your CV" file="masters/" help="Your experience and skills come from here. Add another for a different kind of role. A PDF you choose, or drop here, is sent to your model in one call; its contact details go in the empty fields below.">
         {files.length > 0 && (
           <ul className="divide-y">
             {files.map((file) => (
@@ -182,7 +182,6 @@ export function YourCv({ files, queries, who, onSaved, onContact }: Props) {
               Paste the text
             </Button>
           )}
-          <Help of="uploading a CV" text="Choose a PDF, or drop it on this block. Your CV is sent to the model you use with jobbot, in one call. It is kept as text you can edit, and the contact details it gives go in the empty fields below, for you to check." />
           {busy && (
             <span role="status" className="text-sm text-muted-foreground">
               Reading your CV…

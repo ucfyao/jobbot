@@ -55,11 +55,11 @@ export function AboutYou({ config, view, missing, at, guide }: Props) {
 
       <YourCv files={cvs} queries={settings?.search.queries ?? []} who={who} onSaved={config.reload} onContact={setRead} />
 
-      <FileSection title="Your details" description="Who you are and how to reach you." inside={(name) => name === DETAILS || name === FROM_CV} {...block('profile.yaml')}>
+      <FileSection title="Your details" inside={(name) => name === DETAILS || name === FROM_CV} {...block('profile.yaml')}>
         {profile && <YourDetails config={config} profile={profile} needs={needs} read={read} onRead={() => setRead(null)} />}
       </FileSection>
 
-      <FileSection title="Answers for forms" description="A question with no answer here is asked of you." inside={(name) => name === 'an answer' || name === PASSWORD} {...block('answers.yaml')}>
+      <FileSection title="Answers for forms" help="What jobbot answers when a form asks. The first answer that fits the question is used, top to bottom; a question with no answer here is asked of you." inside={(name) => name === 'an answer' || name === PASSWORD} {...block('answers.yaml')}>
         {answers && <FixedAnswers config={config} answers={answers} />}
       </FileSection>
     </div>

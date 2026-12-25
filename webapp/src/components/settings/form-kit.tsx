@@ -169,18 +169,20 @@ interface SectionProps {
   id?: string
   title: string
   file?: string // where it is kept
-  description?: string
+  description?: string // only what to know before using it; the rest goes in `help`
+  help?: string
   action?: React.ReactNode
   children?: React.ReactNode
 }
 
 /** A block of the page, as a card with its name on top: one config file, or one service. */
-export function Section({ id, title, file, description, action, children }: SectionProps) {
+export function Section({ id, title, file, description, help, action, children }: SectionProps) {
   return (
     <section id={id} aria-label={title} className="scroll-mt-4 rounded-xl border bg-card">
       <div className="rounded-t-[inherit] bg-muted/60 px-3 py-2.5 last:rounded-b-[inherit] not-last:border-b sm:px-4">
         <div className="flex min-h-8 items-center gap-2">
           <h2 className="text-base font-semibold">{title}</h2>
+          <Help of={title} text={help} />
           {file && <span className="min-w-0 truncate font-mono text-xs text-muted-foreground max-sm:hidden">{file}</span>}
           {action && <div className="ml-auto flex items-center gap-1">{action}</div>}
         </div>

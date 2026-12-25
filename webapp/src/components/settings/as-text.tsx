@@ -50,7 +50,7 @@ export function TextToggle({ of, on = false, onClick }: { of: string; on?: boole
 interface FileSectionProps {
   id: string
   title: string
-  description?: string
+  help?: string
   file: FormFile
   broken: boolean // the file does not load: only its text can be shown
   inside?: (name: string) => boolean // the unsaved edits its form holds, by name
@@ -59,14 +59,14 @@ interface FileSectionProps {
 }
 
 /** The block of a file: its form, which turns into the text of the file in place. */
-export function FileSection({ title, description, broken, inside = () => false, onSaved, children, ...section }: FileSectionProps) {
+export function FileSection({ title, help, broken, inside = () => false, onSaved, children, ...section }: FileSectionProps) {
   const [open, setOpen] = useState(false)
   const text = broken || open
   return (
     <Section
       {...section}
       title={title}
-      description={text ? undefined : description}
+      help={text ? undefined : help}
       action={
         !broken && (
           <TextToggle of={title} on={open} onClick={() => leave(() => setOpen(!open), open ? (name) => name === section.file : inside)} />
