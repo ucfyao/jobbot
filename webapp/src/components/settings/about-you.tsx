@@ -126,7 +126,7 @@ export function AboutYou({ config, view, missing, at, onRun }: Props) {
   const companies = employers ? Object.values(employers).reduce((n, list) => n + list.length, 0) : 0
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-5">
       {missing.length > 0 && (
         <p className="text-sm">
           <span className="text-muted-foreground">Still needed: </span>

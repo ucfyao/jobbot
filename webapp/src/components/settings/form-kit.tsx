@@ -139,17 +139,19 @@ interface SectionProps {
   children?: React.ReactNode
 }
 
-/** A block of the page: one config file. */
+/** A block of the page, as a card with its name on top: one config file, or one service. */
 export function Section({ id, title, file, description, action, children }: SectionProps) {
   return (
-    <section id={id} aria-label={title} className="scroll-mt-4 border-t pt-5 first:border-t-0 first:pt-0">
-      <div className="flex min-h-8 items-center gap-2">
-        <h2 className="text-base font-semibold">{title}</h2>
-        {file && <span className="min-w-0 truncate font-mono text-xs text-muted-foreground max-sm:hidden">{file}</span>}
-        {action && <div className="ml-auto flex items-center gap-1">{action}</div>}
+    <section id={id} aria-label={title} className="scroll-mt-4 rounded-xl border bg-card">
+      <div className="rounded-t-[inherit] bg-muted/60 px-3 py-2.5 last:rounded-b-[inherit] not-last:border-b sm:px-4">
+        <div className="flex min-h-8 items-center gap-2">
+          <h2 className="text-base font-semibold">{title}</h2>
+          {file && <span className="min-w-0 truncate font-mono text-xs text-muted-foreground max-sm:hidden">{file}</span>}
+          {action && <div className="ml-auto flex items-center gap-1">{action}</div>}
+        </div>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </div>
-      {description && <p className="text-sm text-muted-foreground">{description}</p>}
-      {children && <div className="mt-2">{children}</div>}
+      {children && <div className="px-3 py-3 sm:px-4">{children}</div>}
     </section>
   )
 }
