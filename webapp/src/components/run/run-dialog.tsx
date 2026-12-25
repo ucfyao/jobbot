@@ -11,7 +11,6 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useConfig } from '@/hooks/useConfig'
 import { useRefreshable } from '@/hooks/useRefreshable'
@@ -225,14 +224,6 @@ export function RunDialog({
 
         <div className="grid min-h-0 flex-1 md:grid-cols-[13rem_minmax(0,1fr)]">
           <nav aria-label="Steps" className={cn('min-h-0 overflow-y-auto p-2 md:border-r', inPane && 'max-md:hidden')}>
-            <Label className="min-h-9 cursor-pointer gap-2.5 px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
-              <Checkbox
-                aria-label="All steps"
-                checked={ticked.length === STEPS.length ? true : ticked.length > 0 ? 'indeterminate' : false}
-                onCheckedChange={(on) => onChoice({ steps: on === true ? STEPS.map((s) => s.id) : [] })}
-              />
-              Steps
-            </Label>
             <ol>
               {STEPS.map((step) =>
                 entry(
