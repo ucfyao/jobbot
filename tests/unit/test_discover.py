@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from jobbot.cli import app
 from jobbot.db import repo
-from jobbot.domain.models import Platform, RawJob
+from jobbot.domain.models import Actor, Platform, RawJob, Status
 from jobbot.pipeline import progress
 from jobbot.pipeline.discover import discover
 from jobbot.settings import Search, SearchQuery, SearchSettings
@@ -63,14 +63,12 @@ async def test_stores_new_jobs_and_merges_duplicates_across_sources(conn: sqlite
     assert {row["query"] for row in repo.job_sources(conn, the_job.id)} == {"engineer"}
 
 
-async def test_exclusions_locations_and_known_companies_are_not_stored(conn: sqlite3.Connection) -> None:
-    repo.mark_company(conn, "Dropped Co", "gated_out")
+async def test_exclusions_and_locations_are_not_stored(conn: sqlite3.Connection) -> None:
     source = FakeSource(
         "linkedin",
         {
             "engineer": [
                 job("Graduate Engineer"),
-                job("Engineer", company="Dropped Co Pty Ltd"),
                 job("Engineer").model_copy(update={"location": "Singapore", "source_id": "sg"}),
                 job("Engineer"),
             ]
@@ -78,7 +76,18 @@ async def test_exclusions_locations_and_known_companies_are_not_stored(conn: sql
     )
     report = await discover(conn, [source], SEARCH)  # type: ignore[list-item]
     item = report.sources[0]
-    assert (item.found, item.excluded, item.skipped_company, item.new) == (4, 2, 1, 1)
+    assert (item.found, item.excluded, item.new) == (3, 2, 1)
+
+
+async def test_a_job_that_was_no_match_does_not_hide_the_company_s_next_one(conn: sqlite3.Connection) -> None:
+    first = FakeSource("linkedin", {"engineer": [job("Sales Engineer")]})
+    await discover(conn, [first], SEARCH)  # type: ignore[list-item]
+    [app] = repo.list_applications(conn)
+    for status in (Status.SCORED, Status.GATED_OUT):
+        repo.transition(conn, app.id, status, actor=Actor.SYSTEM)
+    again = FakeSource("linkedin", {"engineer": [job("Sales Engineer"), job("Software Engineer")]})
+    report = await discover(conn, [again], SEARCH)  # type: ignore[list-item]
+    assert (report.sources[0].known, report.sources[0].new) == (1, 1)  # the same job is not scored again
 
 
 async def test_a_failing_query_does_not_stop_the_rest(conn: sqlite3.Connection) -> None:

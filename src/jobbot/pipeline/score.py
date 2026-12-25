@@ -165,7 +165,6 @@ async def score(
             continue
         if gated(assessment, gate):
             repo.transition(conn, app.id, Status.GATED_OUT, actor=Actor.SYSTEM, note=assessment.reason)
-            repo.mark_company(conn, job.company, "gated_out")
             report.gated_out += 1
             why = (
                 f"score below {gate.match_threshold}"

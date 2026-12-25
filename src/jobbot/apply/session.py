@@ -34,6 +34,7 @@ async def apply_ready(
     dry_run: bool = True,
     limit: int | None = 20,
     only: Collection[int] | None = None,
+    need_letter: bool = False,
     warn: Callable[[str], None] = lambda _: None,
     hold: Hold | None = None,
 ) -> ApplyReport:
@@ -60,7 +61,7 @@ async def apply_ready(
     answerer = Answerer(material.profile, book, llm)
     plugins = load_plugins(folder / "plugins")
     state = state_file(settings.data.profiles, "linkedin")
-    pending = repo.pending(conn, repo.Stage.APPLY, limit, only=only)
+    pending = repo.pending(conn, repo.Stage.APPLY, limit, only=only, with_letter=need_letter)
     jobs = [job for app in pending if (job := repo.get_job(conn, app.job_id))]
     needs_linkedin = any(route(job, settings.submit.by_hand_sites) == Route.EASY_APPLY for job in jobs)
     if needs_linkedin and not state.exists():
@@ -109,4 +110,5 @@ async def apply_ready(
             dry_run=dry_run,
             limit=limit,
             only=only,
+            need_letter=need_letter,
         )

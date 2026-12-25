@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { Help, Problems } from '@/components/settings/form-kit'
+import { Help, Problems, TagInput } from '@/components/settings/form-kit'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
@@ -134,6 +134,15 @@ export function NumberRow({ config, path, value, title, hint, explain, disabled,
   return (
     <Row title={title} help={explain ? config.help(`settings.${path}`) : undefined} hint={hint} errors={config.problemsAt(path)}>
       <NumberPick label={title} value={value} disabled={disabled} onChange={(n) => config.save('settings.yaml', path, n)} {...pick} />
+    </Row>
+  )
+}
+
+/** A list of words in settings.yaml, by its path. */
+export function TagsRow({ config, path, value, title, explain, placeholder }: SettingProps & { value: string[]; placeholder: string }) {
+  return (
+    <Row title={title} wide help={explain ? config.help(`settings.${path}`) : undefined} errors={config.problemsAt(path)}>
+      <TagInput aria-label={title} placeholder={placeholder} value={value} onChange={(v) => void config.save('settings.yaml', path, v)} />
     </Row>
   )
 }

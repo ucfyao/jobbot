@@ -1,7 +1,8 @@
 """discover: run every source for every query, drop what is excluded, store the rest.
 
 Every posting goes through the filters (excluded titles, companies and description terms; the
-location accept/reject patterns). Companies already decided on (applied, dropped, gated out) are skipped.
+location accept/reject patterns). A company is left out only by the person: one job of it that was not a
+match says nothing about its others.
 Deduplication is by fingerprint (company + title + city): the same job found on LinkedIn and
 Greenhouse is one job with two sources. A failing source is reported and the others keep going.
 """
@@ -30,7 +31,6 @@ class SourceReport:
     new: int = 0
     known: int = 0
     excluded: int = 0
-    skipped_company: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -42,10 +42,6 @@ class DiscoverReport:
     @property
     def new(self) -> int:
         return sum(source.new for source in self.sources)
-
-
-def company_known(conn: sqlite3.Connection, company: str) -> bool:
-    return repo.company_decision(conn, company) is not None
 
 
 def _drain(source: Source) -> list[str]:
@@ -69,9 +65,6 @@ def store(
         raw.location, search.location_filter()
     ):
         report.excluded += 1
-        return
-    if company_known(conn, raw.company):
-        report.skipped_company += 1
         return
     _, created = repo.add_discovered(conn, raw, ats=initial_ats(raw), query=query)
     if created:

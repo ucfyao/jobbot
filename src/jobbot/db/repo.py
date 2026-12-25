@@ -284,13 +284,21 @@ _ORDER_SQL: dict[Stage, str] = {
 
 
 def pending(
-    conn: sqlite3.Connection, stage: Stage, limit: int | None = 100, *, only: Collection[int] | None = None
+    conn: sqlite3.Connection,
+    stage: Stage,
+    limit: int | None = 100,
+    *,
+    only: Collection[int] | None = None,
+    with_letter: bool = False,
 ) -> list[Application]:
     """The applications a stage should work on next, in the stage's order (`_ORDER_SQL`); None: all.
-    `only` narrows it to these applications, those of them that wait for the stage."""
+    `only` narrows it to these applications, those of them that wait for the stage; `with_letter`, to those
+    that have a cover letter."""
     order = _ORDER_SQL.get(stage, "a.updated_at, a.id")
     ids = None if only is None else json.dumps(list(only))
     condition = _PENDING_SQL[stage] if only is None else _ASKED_SQL.get(stage, _PENDING_SQL[stage])
+    if with_letter:
+        condition = f"({condition}) AND a.cover_path IS NOT NULL"
     rows = conn.execute(
         f"""SELECT a.* FROM applications a JOIN jobs j ON j.id = a.job_id
             WHERE {condition} AND (? IS NULL OR a.id IN (SELECT value FROM json_each(?)))
@@ -668,19 +676,3 @@ def calls_by_stage(conn: sqlite3.Connection, day: str) -> dict[str, tuple[int, b
 
 
 # ── Companies ────────────────────────────────────────────────────────────────
-
-
-def mark_company(conn: sqlite3.Connection, company: str, decision: str) -> None:
-    conn.execute(
-        """INSERT INTO companies_seen (company_norm, company, decision, last_seen_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT (company_norm) DO UPDATE SET decision = excluded.decision,
-           last_seen_at = excluded.last_seen_at""",
-        (normalize_company(company), company, decision, now()),
-    )
-
-
-def company_decision(conn: sqlite3.Connection, company: str) -> str | None:
-    row = conn.execute(
-        "SELECT decision FROM companies_seen WHERE company_norm = ?", (normalize_company(company),)
-    ).fetchone()
-    return row["decision"] if row else None

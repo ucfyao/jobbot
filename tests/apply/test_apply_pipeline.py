@@ -217,6 +217,30 @@ async def test_dry_run_fills_and_keeps_the_application_ready(
     ]
 
 
+async def test_one_without_its_letter_is_kept_and_does_not_take_a_place(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    bare, lettered = (
+        ready(
+            conn,
+            tmp_path,
+            job(conn, Platform.COMPANY_SITE, source_id=n, company=f"Co {n}", url=f"https://co.example/{n}"),
+        )
+        for n in ("1", "2")
+    )
+    letter = tmp_path / "cover.pdf"
+    letter.with_suffix(".txt").write_text("Dear team, done")
+    repo.update_application(conn, lettered, cover_path=letter)
+    fake = FakeApplier(ApplyOutcome(kind=OutcomeKind.DRY_RUN))
+    options = {"check": open_, "submit": SubmitSettings(), "limit": 1}
+    report = await apply(conn, lambda *_: fake, no, need_letter=True, **options)  # type: ignore[arg-type]
+    assert [ctx.application.id for ctx in fake.contexts] == [lettered]
+    assert report.lines[0] == "1 kept ready: no cover letter could be written yet"
+    assert status(conn, bare) == Status.READY
+    await apply(conn, lambda *_: fake, no, only=[bare], **options)  # type: ignore[arg-type]
+    assert fake.contexts[-1].application.id == bare  # asked for as it is
+
+
 async def test_a_letter_with_a_gap_is_left_out_and_one_application_can_be_picked(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:

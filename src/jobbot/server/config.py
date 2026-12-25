@@ -102,7 +102,7 @@ _MODELS: dict[str, type[BaseModel]] = {
     "profile.yaml": CandidateProfile,
     "answers.yaml": AnswersFile,
 }
-_TEXT = ("preferences.md", "cover_template.md")
+_TEXT = ("preferences.md", "cv_template.md", "cover_template.md")
 
 
 def explanations() -> dict[str, str]:
@@ -113,11 +113,11 @@ def explanations() -> dict[str, str]:
 
 _MASTER = re.compile(r"^masters/[a-z0-9][a-z0-9_-]*\.md$")
 # What the forms may change: whole sections, or single keys of one ("submit.auto_submit"). The rest of
-# `submit`, `notify` and `server` are left to the file editor.
+# `notify`, and `server`, are left to the file editor.
 FORM_KEYS = {
     "settings.yaml": {"search", "gate", "draft", "providers", "stages", "track", "mail"}
     | {"submit.auto_submit", "submit.auto_min_score", "submit.max_per_run"}
-    | {"submit.agent_max_steps", "submit.by_hand_sites"},
+    | {"submit.agent_max_steps", "submit.by_hand_sites", "notify.macos"},
     "employers.yaml": set(Employers.model_fields),
     "profile.yaml": set(CandidateProfile.model_fields),
     "answers.yaml": set(AnswersFile.model_fields),

@@ -323,9 +323,3 @@ def test_quota_accumulates_per_day_and_stage(conn: sqlite3.Connection) -> None:
     assert repo.quota_used(conn, "2026-12-19", "score") == {"calls": 2, "turns": 3, "limit_hit": 0}
     assert repo.quota_used(conn, "2026-12-19") == {"calls": 3, "turns": 3, "limit_hit": 1}
     assert repo.quota_used(conn, "2026-12-20") == {"calls": 0, "turns": 0, "limit_hit": 0}
-
-
-def test_company_memory_uses_normalized_name(conn: sqlite3.Connection) -> None:
-    repo.mark_company(conn, "Acme Pty Ltd", "gated_out")
-    assert repo.company_decision(conn, "ACME") == "gated_out"
-    assert repo.company_decision(conn, "Other") is None

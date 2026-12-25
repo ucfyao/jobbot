@@ -85,13 +85,12 @@ async def test_search_pages_and_fetches_details() -> None:
     assert sum("jobPosting/" in url for url in site.requests) == 10
 
 
-async def test_search_respects_limit_and_skips_known_companies() -> None:
+async def test_search_respects_limit() -> None:
     site = Site()
-    source = LinkedInSource(mock_http(site), skip_company=lambda company: company == "IMC Trading")
+    source = LinkedInSource(mock_http(site))
     jobs = await source.search(QUERY, limit=3)
     assert len(jobs) == 3
-    assert all(job.source_id != "4430896356" for job in jobs)
-    assert not any("4430896356" in url for url in site.requests if "jobPosting/" in url)
+    assert sum("jobPosting/" in url for url in site.requests) == 3
 
 
 async def test_first_page_without_jobs_is_a_warning() -> None:

@@ -406,6 +406,8 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
     @api.post("/api/review")
     def review(body: ReviewDecision) -> list[Moved]:
+        from jobbot.pipeline.runner import complete
+
         target = state.DECISIONS[body.decision][0]
         moved: list[Moved] = []
         with db() as conn:
@@ -428,7 +430,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         if done and target == Status.SCORED:
             tasks.follow(
                 f"CV for {_names(done)}",
-                lambda: _stages_work(settings, ["draft"], only=done, config_dir=folder),
+                lambda: _stages_work(settings, complete(["draft"], settings), only=done, config_dir=folder),
                 lambda: _waits(repo.Stage.DRAFT, done),
             )
         return moved
@@ -561,7 +563,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
 
     @api.post("/api/runs")
     def start_run(body: RunRequest) -> TaskState:
-        from jobbot.pipeline.runner import DASHBOARD_ORDER, UnknownStage, resolve
+        from jobbot.pipeline.runner import DASHBOARD_ORDER, UnknownStage, complete, resolve
 
         try:
             names = resolve(body.stages or None, DASHBOARD_ORDER)
@@ -574,11 +576,23 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             with db() as conn:
                 if not any(repo.pending(conn, repo.Stage(name), only=ids) for name in names):
                     raise HTTPException(409, "it does not wait for this step, or its posting is closed")
+        applying = names == ["apply"]
+        # Forms alone: the letters stage comes along only when one is missing.
+        letters = body.letters and (not applying or _waits(repo.Stage.COVER, ids))
+        names = complete(names, settings, letters=letters)
         _ready(config, names)
         dry = body.dry_run and "apply" in names
-        applying = names == ["apply"]
-        label = ("" if applying else "run ") + " ".join(names) + (" (dry run)" if dry else "")
-        work = _stages_work(settings, names, brief=True, only=ids, dry_run=body.dry_run, config_dir=folder)
+        label = ("" if applying else "run ") + ("apply" if applying else " ".join(names))
+        label += " (dry run)" if dry else ""
+        work = _stages_work(
+            settings,
+            names,
+            brief=True,
+            only=ids,
+            dry_run=body.dry_run,
+            letters=body.letters,
+            config_dir=folder,
+        )
         return _start(tasks, "apply" if applying else "run", label, work)
 
     @api.post("/api/task/stop")
@@ -1130,6 +1144,7 @@ def _stages_work(  # noqa: ANN202
     brief: bool = False,
     only: list[int] | None = None,
     dry_run: bool = True,
+    letters: bool = True,
     config_dir: Path | None = None,
 ):
     async def work(task: Task) -> None:
@@ -1147,14 +1162,15 @@ def _stages_work(  # noqa: ANN202
         conn = connect(settings.data.db, migrate=False)
         try:
             stages = build_stages(settings, conn, only)
-            stages["apply"] = _apply_stage(settings, conn, task, only, dry_run)
+            stages["apply"] = _apply_stage(settings, conn, task, only, dry_run, letters)
             report = await run(names, stages)
             if brief:
                 summary, problems = brief_after(conn, settings, report)
                 for problem in problems:
                     task.say(problem, "warn")
                 if task.log is not None:
-                    task.log.summary = report.stages[0].summary if names == ["apply"] else summary
+                    alone = set(names) <= {"cover", "apply"} and names[-1] == "apply"
+                    task.log.summary = report.stages[-1].summary if alone else summary
             elif report.stopped:
                 task.say(f"stopped early: {report.stopped}", "warn")
         finally:
@@ -1164,7 +1180,12 @@ def _stages_work(  # noqa: ANN202
 
 
 def _apply_stage(  # noqa: ANN202
-    settings: Settings, conn: sqlite3.Connection, task: Task, only: list[int] | None, dry_run: bool
+    settings: Settings,
+    conn: sqlite3.Connection,
+    task: Task,
+    only: list[int] | None,
+    dry_run: bool,
+    letters: bool,
 ):
     """`apply` as a stage of a dashboard run: every send, and every question only the person can answer,
     waits for them in the dashboard."""
@@ -1195,6 +1216,7 @@ def _apply_stage(  # noqa: ANN202
             dry_run=dry_run,
             limit=settings.submit.max_per_run if only is None else None,
             only=only,
+            need_letter=letters and settings.draft.cover_on_ready,
             warn=lambda text: progress.item("apply", "warn", text),
             hold=task.hold,
         )

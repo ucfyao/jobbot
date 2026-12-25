@@ -2,8 +2,8 @@ import { CopyIcon, ShieldAlertIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { installSchedule, removeSchedule } from '@/api/client'
-import type { ScheduleView } from '@/api/types'
-import { Row } from '@/components/run/run-fields'
+import type { MissingItem, ScheduleView } from '@/api/types'
+import { Row, SwitchRow } from '@/components/run/run-fields'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import type { Config } from '@/hooks/useConfig'
 import { errorText } from '@/lib/format'
 import { DEFAULT_CHOICE, STEPS, type StepId } from '@/lib/steps'
 
@@ -29,13 +30,16 @@ function draftOf(s: ScheduleView): Draft {
 }
 
 /** The daily run: a macOS launch agent (elsewhere, a command to run once), not a config key. Each change installs it again. */
-export function DailyRun({ schedule, onChange, missing }: { schedule: ScheduleView | null; onChange: () => void; missing: number }) {
+export function DailyRun({ schedule, onChange, config, missing: all, stageNeeds }: { schedule: ScheduleView | null; onChange: () => void; config: Config; missing: MissingItem[]; stageNeeds: Record<string, string[]> }) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
   const key = JSON.stringify(schedule)
   useEffect(() => setDraft(schedule ? draftOf(schedule) : null), [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!schedule || !draft) return <Skeleton className="h-40" />
+  // Only what its own steps need: a phone number, say, is for forms, and it never fills one in.
+  const stages = DAILY.filter((step) => draft.steps.includes(step.id)).flatMap((step) => step.stages)
+  const missing = all.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key))).length
   const unready = missing > 0 && (
     <p className="text-sm text-amber-700 dark:text-amber-400">
       {missing} detail{missing === 1 ? '' : 's'} still to fill in: until then each daily run stops before it starts, and the brief says why.
@@ -99,6 +103,7 @@ export function DailyRun({ schedule, onChange, missing }: { schedule: ScheduleVi
               ))}
             </div>
           </Row>
+          {config.view?.settings && <SwitchRow config={config} path="notify.macos" value={config.view.settings.notify.macos} title="Notify me after a run" explain />}
         </>
       )}
       {draft.on && schedule.guarded.length > 0 && (

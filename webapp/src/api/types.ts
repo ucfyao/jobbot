@@ -327,7 +327,7 @@ export interface SettingsValues {
     drop_places: string[]
   }
   gate: { match_threshold: number; max_drafts_per_run: number; drop_high_ghost_risk: boolean }
-  draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; cover_on_ready: boolean; paper: 'auto' | 'A4' | 'Letter' }
+  draft: { validation_mode: 'strict' | 'normal' | 'lenient'; max_retries: number; skip_review: boolean; add_skills: boolean; cover_on_ready: boolean; paper: 'auto' | 'A4' | 'Letter' }
   providers: {
     default: 'claude' | 'codex'
     claude_bin: string | null
@@ -338,6 +338,7 @@ export interface SettingsValues {
   submit: { auto_submit: boolean; auto_min_score: number; max_per_run: number; agent_max_steps: number; by_hand_sites: string[] }
   track: { follow_up_days: number; ghost_days: number }
   mail: { search_days: number; max_messages: number; auto_confidence: number }
+  notify: { brief_path: string | null; macos: boolean; command: string | null }
 }
 
 export interface Board {

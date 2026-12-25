@@ -190,6 +190,7 @@ class RunRequest(BaseModel):
     stages: list[str] = Field(default_factory=list)  # empty: the default stages; `apply` may be one
     application_ids: list[int] | None = Field(default=None, min_length=1)  # only these
     dry_run: bool = True  # for `apply`: fill the forms, send nothing
+    letters: bool = True  # for `apply`: write a missing cover letter first; false fills the form without it
 
 
 class Decision(BaseModel):
