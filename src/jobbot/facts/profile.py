@@ -74,7 +74,6 @@ def candidate_context(profile: CandidateProfile) -> str:
         "work rights": profile.work_rights,
         "needs visa sponsorship": profile.needs_sponsorship,
         "notice period": profile.notice_period,
-        "highest degree": profile.highest_degree,
     }
     return "\n".join(f"{name}: {value}" for name, value in facts.items() if value)
 

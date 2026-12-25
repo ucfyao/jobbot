@@ -113,7 +113,7 @@ def test_clean_html_keeps_links_and_text_only() -> None:
 def make_llm(conn: sqlite3.Connection, tmp_path: Path, replies: list) -> tuple[LLM, FakeProvider]:
     claude = FakeProvider(replies)
     llm = LLM(
-        Settings(data_dir=tmp_path),
+        Settings(),
         conn,
         providers={"claude": claude, "codex": FakeProvider()},  # type: ignore[dict-item]
         cache=Cache(tmp_path / "cache"),

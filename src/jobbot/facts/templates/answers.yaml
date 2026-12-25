@@ -1,25 +1,23 @@
-# Fixed answers to application form questions.
+# Your answers to questions on forms. They win over your details; a question without one is asked of
+# you.
 #
 # How it works
-#   - Before applying, every form question is checked against these rules, top to bottom.
-#     The first rule with a keyword found in the question (case-insensitive) gives the answer.
-#   - A fixed answer wins over everything else: the profile rules and the model.
-#   - Questions no rule answers: contact details, work rights and notice period come from
-#     profile.yaml; salary, gender, ethnicity, disability, clearance and the like are asked
-#     of you, one by one. Leaving this file empty is safe.
+#   - Every question on a form is checked against these, top to bottom. Upper and lower case do not matter.
+#   - Questions none of them answers: contact details, work rights and the notice period come from
+#     profile.yaml; salary, gender, ethnicity, disability, clearance and the like are asked of you, one by
+#     one. Leaving this file empty is safe.
+#   - Work rights, visa sponsorship and the notice period are not here on purpose: they come from
+#     profile.yaml, so the two can never disagree.
 #
-# Fields of a rule
-#   match:     keywords; any one of them found in the question picks this rule
-#   answer:    your answer. For a multiple-choice question it must match one option
-#              ("Yes", "No", "Prefer not to say"...). Empty: the rule is off
+# Each answer holds:
+#   match:   Words in the question; any one of them picks this answer. The first match wins.
+#   answer:  Your answer. For a multiple-choice question, write it as one of the options. Empty:
+#            you are asked.
 #
-# Work rights, visa sponsorship and the notice period are not here on purpose: they come from
-# profile.yaml, so the two can never disagree.
-#
-# Edit these in the dashboard or here. Add your own rules at the end, in the same shape.
+# Edit these in the dashboard or here. Add your own at the end, in the same shape.
 
-# Password for candidate accounts created on ATS sites that need one (Workday, iCIMS).
-# Leave it empty and those forms are handed to you.
+# The password for the accounts some job sites (Workday, iCIMS) need to apply. Empty: those forms
+# are handed to you.
 account_password: ""
 
 answers:

@@ -15,6 +15,14 @@ from jobbot.domain.models import Platform, RawJob
 FIXTURE_CONFIG = Path(__file__).resolve().parent / "fixtures" / "config"
 
 
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """No test touches the data folder of the person running it."""
+    folder = tmp_path / "data"
+    monkeypatch.setenv("JOBBOT_DATA_DIR", str(folder))
+    return folder
+
+
 @pytest.fixture
 def conn() -> Iterator[sqlite3.Connection]:
     db = connect(":memory:")
@@ -42,7 +50,6 @@ def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "config"
     shutil.copytree(FIXTURE_CONFIG, folder)
     monkeypatch.setenv("JOBBOT_CONFIG_DIR", str(folder))
-    monkeypatch.setenv("JOBBOT_DATA_DIR", str(tmp_path / "data"))
     return folder
 
 
@@ -52,7 +59,6 @@ def empty_config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "config"
     folder.mkdir()
     monkeypatch.setenv("JOBBOT_CONFIG_DIR", str(folder))
-    monkeypatch.setenv("JOBBOT_DATA_DIR", str(tmp_path / "data"))
     return folder
 
 

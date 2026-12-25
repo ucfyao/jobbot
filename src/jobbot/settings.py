@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, get_args
 
 import yaml
 from pydantic import (
@@ -16,10 +16,12 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticUndefined
 
 from jobbot import paths
 
 ProviderName = Literal["claude", "codex"]
+SiteName = Literal["linkedin", "indeed"]
 Paper = Literal["auto", "A4", "Letter"]
 LETTER_COUNTRIES = {"united states", "united states of america", "usa", "us", "canada"}
 
@@ -30,12 +32,18 @@ class ConfigModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+def about(text: str, default: Any = PydanticUndefined, **limits: Any) -> Any:
+    """A setting, with the one explanation of it: the `?` on the dashboard shows it, and the comment in
+    the file `jobbot init` writes says the same (tests/unit/test_config_help.py)."""
+    return Field(default, description=text, **limits)
+
+
 class Where(ConfigModel):
     """A place to look for work. Empty parts are left out."""
 
-    country: str = ""  # English name: "Australia", "United States", "Germany"
-    region: str = ""  # state / province / county
-    city: str = ""
+    country: str = about("The country, by its English name. Empty: the usual one.", "")
+    region: str = about("The state, province or county. Empty: the usual one.", "")
+    city: str = about("The city. Empty: the usual one.", "")
 
     def parts(self) -> list[str]:
         return [part.strip() for part in (self.city, self.region, self.country) if part.strip()]
@@ -47,10 +55,10 @@ class Where(ConfigModel):
 class SearchQuery(Where):
     """One search. A place it names itself replaces that part of the usual one, for this search only."""
 
-    keywords: str
-    remote_ok: bool = True
-    enabled: bool = True  # off: kept, but not searched
-    master: str = ""  # the master CV its jobs are scored with; empty: the default one
+    keywords: str = about("The job title to search for.")
+    remote_ok: bool = about("Whether remote jobs count too.", True)
+    enabled: bool = about("false keeps the search without making it.", True)
+    master: str = about("The CV its jobs are scored with, by its file name in masters/. Empty: main.", "")
 
 
 @dataclass(frozen=True)
@@ -74,15 +82,36 @@ class LocationFilters(BaseModel):
 class SearchSettings(Where):
     """What to search for, and where: every search is made in this place unless it names its own."""
 
-    queries: list[SearchQuery] = Field(default_factory=list)
-    max_age_days: int = 7
-    max_per_query: int = 50
+    country: str = about(
+        "The country you look for work in, by its English name, such as United Kingdom. Empty: the country "
+        "in your details, with its region and city.",
+        "",
+    )
+    region: str = about("The state, province or county to search in. Optional.", "")
+    city: str = about("The city to search in. Empty: the whole region or country.", "")
+    sites: list[SiteName] = about(
+        "The job sites to search: linkedin and indeed. The companies in employers.yaml are always searched.",
+        default_factory=lambda: ["linkedin", "indeed"],
+    )
+    queries: list[SearchQuery] = about("What to search for: one entry per job title.", default_factory=list)
+    max_age_days: int = about("Only postings from the last this many days.", 7)
+    max_per_query: int = about("The most postings one search takes from one site.", 50)
     # Post-search filters: case-insensitive substrings.
-    exclude_titles: list[str] = Field(default_factory=list)
-    exclude_companies: list[str] = Field(default_factory=list)
-    exclude_description_terms: list[str] = Field(default_factory=list)
-    keep_places: list[str] = Field(default_factory=list)  # empty: the places searched
-    drop_places: list[str] = Field(default_factory=list)
+    exclude_titles: list[str] = about(
+        "Postings whose title holds one of these words are left out, such as intern.", default_factory=list
+    )
+    exclude_companies: list[str] = about(
+        "Postings of companies whose name holds one of these are left out.", default_factory=list
+    )
+    exclude_description_terms: list[str] = about(
+        "Postings whose description holds one of these are left out, such as security clearance.",
+        default_factory=list,
+    )
+    keep_places: list[str] = about(
+        "Only postings in these places are kept; remote ones always are. Empty: the places you search.",
+        default_factory=list,
+    )
+    drop_places: list[str] = about("Postings in these places are left out.", default_factory=list)
 
     @property
     def active(self) -> list[SearchQuery]:
@@ -113,42 +142,45 @@ class SearchSettings(Where):
         return LocationFilters(accept_patterns=keep, reject_patterns=self.drop_places)
 
 
-class PlatformSettings(ConfigModel):
-    """Which sources run. Appliers are chosen per job from its apply link."""
-
-    linkedin: bool = True
-    ats_boards: bool = True
-    seek: bool = False  # SEEK sits behind a Cloudflare block for automated browsers; not available yet
-    jobspy: bool = True
-    workday: bool = True
-    smartextract: bool = False
-
-
 class GateSettings(ConfigModel):
-    match_threshold: int = Field(default=70, ge=0, le=100)
-    max_drafts_per_run: int = 15
-    drop_high_ghost_risk: bool = True
-    approve_min_score: int = Field(default=85, ge=0, le=100)  # what the `approve` stage lets through
-    baseline_master: str = ""  # the master CV scoring compares jobs with; empty: main, else the first
+    match_threshold: int = about(
+        "Jobs that score below this get no CV. From 0 to 100: a higher score means fewer, closer matches.",
+        70,
+        ge=0,
+        le=100,
+    )
+    max_drafts_per_run: int = about("The most CVs one run writes. Each takes a few model calls.", 15)
+    drop_high_ghost_risk: bool = about(
+        "Leave out postings that look like ghost jobs: ones nobody is hiring for.", True
+    )
 
 
 class DraftSettings(ConfigModel):
-    """Tailoring: retries with fresh context, and how strict the validator is.
+    """Tailoring: retries with fresh context, and how strict the validator is."""
 
-    strict: banned words are errors and the judge must pass; normal: banned words are warnings;
-    lenient: banned words ignored and no judge call."""
-
-    validation_mode: Literal["strict", "normal", "lenient"] = "normal"
-    max_retries: int = Field(default=3, ge=0, le=5)
-    cover_on_ready: bool = True  # marking a CV ready writes its cover letter at once
-    paper: Paper = "auto"  # auto: Letter in the United States and Canada, A4 elsewhere
+    validation_mode: Literal["strict", "normal", "lenient"] = about(
+        "How strictly a new CV is checked against your own. strict: banned words are errors and a second "
+        "model must agree; normal: banned words are warnings; lenient: no second model, so invented facts "
+        "are not looked for.",
+        "normal",
+    )
+    max_retries: int = about(
+        "How often a CV that fails the check is written again, from 0 to 5.", 3, ge=0, le=5
+    )
+    cover_on_ready: bool = about("Write the cover letter as soon as you approve a CV.", True)
+    paper: Paper = about(
+        "The paper size: A4, Letter, or auto for Letter in the United States and Canada and A4 elsewhere.",
+        "auto",
+    )
 
 
 class ProviderSettings(ConfigModel):
-    default: ProviderName = "claude"
-    claude_bin: str | None = None
-    codex_bin: str | None = None
-    timeout_s: int = 600
+    default: ProviderName = about(
+        "The program that calls the model, on your own subscription: claude or codex.", "claude"
+    )
+    claude_bin: str | None = about("Where the claude program is, when jobbot does not find it.", None)
+    codex_bin: str | None = about("Where the codex program is, when jobbot does not find it.", None)
+    timeout_s: int = about("How many seconds one model call may take.", 600)
 
 
 StageName = Literal[
@@ -171,9 +203,15 @@ CALLS_A_DAY: dict[StageName, int] = {
 class StageSettings(ConfigModel):
     """The model of a step, and how often it may be called; the step stops when its calls are used up."""
 
-    provider: ProviderName | None = None  # None: use providers.default
-    model: str | None = None  # None: the CLI's own default
-    calls_a_day: NonNegativeInt | None = None  # None: the step's default
+    provider: ProviderName | None = about(
+        "claude or codex, for this step only. Left out: providers.default.", None
+    )
+    model: str | None = about(
+        "The model of this step, such as sonnet. Left out: the program's own default.", None
+    )
+    calls_a_day: NonNegativeInt | None = about(
+        "How many times a day this step may call the model; 0 turns it off.", None
+    )  # None: the step's default
 
 
 def _stage_defaults(given: dict[StageName, StageSettings]) -> dict[StageName, StageSettings]:
@@ -187,44 +225,63 @@ def _stage_defaults(given: dict[StageName, StageSettings]) -> dict[StageName, St
 
 
 class SubmitSettings(ConfigModel):
-    auto_submit: bool = False
-    auto_min_score: int = Field(default=85, ge=0, le=100)
-    auto_require_no_risk_flags: bool = True
-    max_per_run: int = Field(default=5, ge=1, le=50)  # applications in one run from the dashboard
-    agent_max_steps: int = 60  # browser steps per form, enforced by the jobbot-browser MCP guard
-    by_hand_sites: list[str] = Field(default_factory=list)  # domains the person applies on themselves
+    auto_submit: bool = about(
+        "Send good applications without asking you. One with something to check always waits for you. "
+        "A sent application cannot be taken back.",
+        False,
+    )
+    auto_min_score: int = about(
+        "The score from which a job needs no second look from you: Approve CV approves its CV and, with "
+        "auto_submit on, Apply sends it. One with something to check always waits for you.",
+        85,
+        ge=0,
+        le=100,
+    )
+    max_per_run: int = about("The most applications one run from the dashboard fills in.", 5, ge=1, le=50)
+    agent_max_steps: int = about("The most browser steps spent on one form.", 60)
+    by_hand_sites: list[str] = about(
+        "Sites you apply on yourself, such as example-recruiter.com. Their jobs are found and scored all the "
+        "same.",
+        default_factory=list,
+    )
 
 
 class TrackSettings(ConfigModel):
-    follow_up_days: int = 14
-    ghost_days: int = 21
+    follow_up_days: int = about("Remind you to follow up after this many days without an answer.", 14)
+    ghost_days: int = about("Mark an application as having no reply after this many days.", 21)
 
 
 class MailSettings(ConfigModel):
     """Gmail tracking (mail/sync.py): how far back to look, and when an email moves an application itself."""
 
-    search_days: int = Field(default=90, ge=1, le=365)
-    max_messages: int = Field(default=100, ge=1, le=500)
-    auto_confidence: int = Field(default=95, ge=50, le=100)  # below it, the person confirms
+    search_days: int = about("How many days back to look for replies.", 90, ge=1, le=365)
+    max_messages: int = about("The most emails looked at in one go.", 100, ge=1, le=500)
+    auto_confidence: int = about(
+        "How sure jobbot must be, in percent, to change a status from an email. Below it, you confirm.",
+        95,
+        ge=50,
+        le=100,
+    )
 
 
 class NotifySettings(ConfigModel):
     """Where the brief goes after `jobbot run` (see notify.py)."""
 
-    brief_path: Path | None = None  # default: <data_dir>/brief.md
-    macos: bool = False
-    command: str | None = None  # gets the brief on stdin, e.g. "curl -s -d @- ntfy.sh/my-topic"
+    brief_path: Path | None = about(
+        "The file the summary of a run is written to. Left out: brief.md in the data folder.", None
+    )
+    macos: bool = about("Also show a macOS notification.", False)
+    command: str | None = about(
+        "A command that gets the summary on its input, such as curl -s -d @- ntfy.sh/my-topic.", None
+    )
 
 
 class ServerSettings(ConfigModel):
-    host: str = "127.0.0.1"
-    port: int = 8420
+    port: int = about("The dashboard's port on this computer. Restart jobbot after a change.", 8420)
 
 
 class Settings(ConfigModel):
-    data_dir: Path = Field(default_factory=paths.default_data_dir)
     search: SearchSettings = Field(default_factory=SearchSettings)
-    platforms: PlatformSettings = Field(default_factory=PlatformSettings)
     gate: GateSettings = Field(default_factory=GateSettings)
     draft: DraftSettings = Field(default_factory=DraftSettings)
     providers: ProviderSettings = Field(default_factory=ProviderSettings)
@@ -247,7 +304,7 @@ class Settings(ConfigModel):
 
     @property
     def data(self) -> paths.DataPaths:
-        return paths.DataPaths(self.data_dir.expanduser())
+        return paths.DataPaths(paths.default_data_dir())
 
     @property
     def paper(self) -> Literal["A4", "Letter"]:
@@ -317,6 +374,21 @@ def explain(error: ValidationError) -> list[tuple[str, str]]:
     ]
 
 
+def help_of(model: type[BaseModel], prefix: str = "") -> dict[str, str]:
+    """The explanation of every setting of a file, by its path: "gate.match_threshold". The settings of a
+    list or of the steps go by their name inside one: "search.queries.keywords", "stages.model"."""
+    found: dict[str, str] = {}
+    for name, info in model.model_fields.items():
+        path = f"{prefix}{name}"
+        if info.description:
+            found[path] = info.description
+        inside = [info.annotation, *get_args(info.annotation)]
+        for part in inside:
+            if isinstance(part, type) and issubclass(part, BaseModel):
+                found |= help_of(part, f"{path}.")
+    return found
+
+
 def load_yaml(path: Path) -> dict:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
@@ -333,10 +405,26 @@ def load_settings(config_dir: Path | None = None) -> Settings:
     if not path.exists():
         raise ConfigError(f"{path} not found: run `jobbot init` to create it from the example")
     try:
-        return Settings.model_validate(load_yaml(path))
+        settings = Settings.model_validate(load_yaml(path))
     except ValidationError as error:
         wrong = "; ".join(f"{loc}: {message}" for loc, message in explain(error))
         raise ConfigError(f"{path}: {wrong}") from error
+    _look_near_home(settings.search, folder / "profile.yaml")
+    return settings
+
+
+def _look_near_home(search: SearchSettings, profile: Path) -> None:
+    """With no country to search in, the person's own is meant; the region and city come along only when the
+    search names neither."""
+    if search.country.strip():
+        return
+    try:
+        home = load_yaml(profile) if profile.is_file() else {}
+    except ConfigError:
+        return  # reported by the config check
+    parts = ["country"] if search.region.strip() or search.city.strip() else ["country", "region", "city"]
+    for part in parts if str(home.get("country") or "").strip() else []:
+        setattr(search, part, str(home.get(part) or "").strip())
 
 
 def load_employers(config_dir: Path | None = None) -> Employers:

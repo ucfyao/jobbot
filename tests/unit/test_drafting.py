@@ -46,7 +46,6 @@ PROFILE = CandidateProfile.model_validate(
         "email": "alex@example.com",
         "location": "Sydney, NSW",
         "work_rights": "permanent resident",
-        "highest_degree": "Master of IT",
     }
 )
 MASTER = (
@@ -79,7 +78,7 @@ def resume(**changes: object) -> TailoredResume:
 def make_llm(conn: sqlite3.Connection, tmp_path: Path, replies: list) -> tuple[LLM, FakeProvider]:
     claude = FakeProvider(replies)
     providers = {"claude": claude, "codex": FakeProvider()}
-    llm = LLM(Settings(data_dir=tmp_path), conn, providers=providers, cache=Cache(tmp_path / "cache"))  # type: ignore[arg-type]
+    llm = LLM(Settings(), conn, providers=providers, cache=Cache(tmp_path / "cache"))  # type: ignore[arg-type]
     return llm, claude
 
 
@@ -273,7 +272,7 @@ async def test_the_search_s_cv_is_the_baseline_and_the_model_may_pick_another(
     repo.mark_enriched(conn, job_id)
     material = Material(PROFILE, {"data": "# Alex Example\nDATA CV", "main": "# Alex Example\nMAIN CV"})
     llm, claude = make_llm(conn, tmp_path, ["MATCH: 80|fit\nMASTER: main\nLEGIT: likely-real|ok"])
-    gate = GateSettings(baseline_master="main")
+    gate = GateSettings()
     await score(conn, llm, material, gate, queries=SEARCHES)
     baseline = claude.calls[0].prompt.split("=== Candidate facts")[0]
     assert "DATA CV" in baseline and "MAIN CV" not in baseline

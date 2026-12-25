@@ -11,7 +11,7 @@ import asyncio
 import sqlite3
 import sys
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -28,7 +28,7 @@ from jobbot.domain import state
 from jobbot.domain.models import Actor, ApplyRun, Note, Platform, Status
 from jobbot.domain.state import InvalidTransition
 from jobbot.pipeline import progress
-from jobbot.server.config import ConfigDir, InUse, Invalid
+from jobbot.server.config import ConfigDir, InUse, Invalid, Sensitive, explanations
 from jobbot.server.contracts import (
     Account,
     Added,
@@ -103,6 +103,9 @@ LEFT JOIN evaluations e ON e.id = (SELECT MAX(id) FROM evaluations WHERE job_id 
 """
 
 
+HOST = "127.0.0.1"  # this computer only: the dashboard has no sign-in
+
+
 def default_static() -> Path | None:
     built = paths.PROJECT_ROOT / "webapp" / "dist"
     return built if (built / "index.html").is_file() else None
@@ -117,9 +120,10 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
     def saved(name: str) -> None:
         # Handlers read `settings` when they run, so a saved settings.yaml applies from the next request.
         nonlocal settings
-        if name == "settings.yaml":
-            settings = load_settings(folder)
-            connect(settings.data.db).close()  # data.db may now name another file: bring it up to date too
+        # profile.yaml counts too: the place to search in may come from it.
+        if name in ("settings.yaml", "profile.yaml"):
+            with suppress(ConfigError):  # settings.yaml is broken: a run says so before it starts
+                settings = load_settings(folder)
 
     config = ConfigDir(folder, on_saved=saved)
     connect(settings.data.db).close()  # the schema is brought up to date here, once, not on every request
@@ -810,11 +814,13 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
     @api.put("/api/config/file")
     def save_config_file(body: ConfigSave) -> ConfigSaved:
         try:
-            config.write(body.name, body.text)
+            config.write(body.name, body.text, confirmed=body.confirmed)
         except KeyError as error:
             raise HTTPException(404, f"{body.name} is not a config file") from error
         except Invalid as error:
             raise _invalid(error) from error
+        except Sensitive as error:
+            raise _to_confirm(error) from error
         return _saved(config, body.name)
 
     @api.delete("/api/config/file", status_code=204)
@@ -829,11 +835,13 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
     @api.patch("/api/config/values")
     def save_config_values(body: ValueSave) -> ConfigSaved:
         try:
-            config.update_values(body.name, body.values)
+            config.update_values(body.name, body.values, confirmed=body.confirmed)
         except KeyError as error:
             raise HTTPException(404, f"{body.name} has no form value {error.args[0]}") from error
         except Invalid as error:
             raise _invalid(error) from error
+        except Sensitive as error:
+            raise _to_confirm(error) from error
         return _saved(config, body.name)
 
     @api.post("/api/cv/import")
@@ -967,16 +975,20 @@ def _config_view(config: ConfigDir) -> ConfigView:
         employers=values("employers.yaml"),
         profile=values("profile.yaml"),
         answers=values("answers.yaml"),
-        indeed_available=_indeed_available(values("settings.yaml")),
+        indeed_available=_indeed_available(config.folder),
         problems=[*review.errors, *review.warnings, *review.searches],
+        help=explanations(),
     )
 
 
-def _indeed_available(settings: dict | None) -> bool | None:
+def _indeed_available(folder: Path) -> bool | None:
     """Whether Indeed has a site in the country searched, or None before a country is set."""
     from jobbot.sources.jobspy import indeed_country
 
-    country = ((settings or {}).get("search") or {}).get("country", "").strip()
+    try:
+        country = load_settings(folder).search.country.strip()
+    except ConfigError:
+        return None
     return indeed_country(country) is not None if country else None
 
 
@@ -1009,6 +1021,11 @@ def _ready(config: ConfigDir, stages: list[str]) -> None:
 
 def _invalid(error: Invalid) -> HTTPException:
     return HTTPException(422, {"message": str(error), "errors": [e.model_dump() for e in error.errors]})
+
+
+def _to_confirm(error: Sensitive) -> HTTPException:
+    ask = {"title": error.title, "text": error.text, "action": error.action}
+    return HTTPException(409, {"message": error.title, "errors": [], "confirm": ask})
 
 
 def _start(tasks: Tasks, kind: str, label: str, work) -> TaskState:  # noqa: ANN001
@@ -1168,8 +1185,8 @@ def serve(settings: Settings, *, open_browser: bool = True) -> None:
     static = default_static()
     if static is None:
         raise ConfigError("The dashboard is not built: run `cd webapp && npm install && npm run build`.")
-    url = f"http://{settings.server.host}:{settings.server.port}"
-    if not port_free(settings.server.host, settings.server.port):
+    url = f"http://{HOST}:{settings.server.port}"
+    if not port_free(HOST, settings.server.port):
         raise ConfigError(
             f"Port {settings.server.port} is in use: jobbot may be running already, at {url}. "
             "Open that, stop the other one, or set server.port in config/settings.yaml."
@@ -1179,7 +1196,7 @@ def serve(settings: Settings, *, open_browser: bool = True) -> None:
     print(f"jobbot dashboard at {url} (Ctrl-C to stop)", flush=True)  # noqa: T201  shows at once, even piped
     uvicorn.run(
         create_app(settings, static),
-        host=settings.server.host,
+        host=HOST,
         port=settings.server.port,
         log_level="warning",
     )

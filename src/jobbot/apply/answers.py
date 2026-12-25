@@ -40,8 +40,15 @@ NOTICE_QUESTIONS = ("notice period", "when can you start", "earliest start")
 
 
 class AnswerRule(ConfigModel):
-    match: list[str]
-    answer: str = ""  # empty: the rule is off, the question goes to the person
+    match: list[str] = Field(
+        description="Words in the question; any one of them picks this answer. The first match wins."
+    )
+    # empty: the rule is off, the question goes to the person
+    answer: str = Field(
+        default="",
+        description="Your answer. For a multiple-choice question, write it as one of the options. "
+        "Empty: you are asked.",
+    )
 
     @field_validator("match")
     @classmethod

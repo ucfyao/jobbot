@@ -138,7 +138,6 @@ def test_brief_lists_what_waits_and_is_sent_to_every_channel(
     keep = f"import sys, pathlib; pathlib.Path({str(out)!r}).write_bytes(sys.stdin.buffer.read())"
     command = f'"{sys.executable}" -c "{keep}"'
     settings = Settings(
-        data_dir=tmp_path / "data",
         notify=NotifySettings(brief_path=tmp_path / "notes/jb.md", command=command),
     )
     text, summary = brief(
@@ -155,7 +154,7 @@ def test_brief_lists_what_waits_and_is_sent_to_every_channel(
 
 
 def test_reporting_a_run_writes_the_brief(conn: sqlite3.Connection, tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "data")
+    settings = Settings()
     due = sent(conn, 2, 15)
     report = track(conn, TrackSettings(), now=NOW)
     summary, problems = report_run(conn, settings, ["track: 1 to follow up"], report.follow_ups, now=NOW)
@@ -171,17 +170,15 @@ def test_brief_counts_model_calls_per_stage(conn: sqlite3.Connection, tmp_path: 
     repo.quota_add(conn, day, "score", "claude")
     repo.quota_add(conn, day, "score", "claude")
     repo.quota_add(conn, day, "draft", "claude", limit_hit=True)
-    text, _ = brief(conn, Settings(data_dir=tmp_path), now=NOW)
+    text, _ = brief(conn, Settings(), now=NOW)
     assert "- draft: 1/20 (subscription limit hit)\n- score: 2/80" in text
 
 
 def test_a_failing_channel_is_reported_not_raised(tmp_path: Path) -> None:
-    settings = Settings(
-        data_dir=tmp_path, notify=NotifySettings(command=f'"{sys.executable}" -c "raise SystemExit(3)"')
-    )
+    settings = Settings(notify=NotifySettings(command=f'"{sys.executable}" -c "raise SystemExit(3)"'))
     problems = send(settings, "# brief\n", "nothing")
     assert problems and "exited 3" in problems[0]
-    assert (tmp_path / "brief.md").exists()
+    assert (tmp_path / "data" / "brief.md").exists()
 
 
 # ── schedule ─────────────────────────────────────────────────────────────────

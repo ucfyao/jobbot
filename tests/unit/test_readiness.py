@@ -9,6 +9,7 @@ import yaml
 
 from jobbot.facts.readiness import CHECKED_STAGES, blockers, has_text, missing
 from jobbot.server.config import ConfigDir, Review
+from jobbot.settings import load_settings
 
 
 def found(folder: Path, stages: tuple[str, ...] = CHECKED_STAGES) -> list[tuple[str, str]]:
@@ -59,7 +60,7 @@ def test_stages_that_use_no_personal_facts_need_nothing(empty_config_dir: Path) 
         (lambda d: d.update(work_rights=" "), [("work_rights", "score")]),
         (lambda d: d.update(needs_sponsorship=""), [("sponsorship", "apply")]),
         (lambda d: d.update(needs_sponsorship="maybe"), [("sponsorship", "apply")]),
-        (lambda d: d.update(highest_degree="", notice_period=""), []),
+        (lambda d: d.update(notice_period=""), []),
     ],
 )
 def test_each_profile_fact_is_asked_for_by_the_stages_that_use_it(
@@ -84,6 +85,19 @@ def test_masters_preferences_and_searches_are_asked_for(config_dir: Path) -> Non
 def test_every_search_needs_a_country(config_dir: Path) -> None:
     (config_dir / "settings.yaml").write_text("search:\n  queries:\n    - keywords: Nurse\n")
     assert found(config_dir, ("discover",)) == [("country", "discover")]
+
+
+def test_the_country_in_the_details_is_enough_to_search_in(config_dir: Path) -> None:
+    (config_dir / "settings.yaml").write_text("search:\n  queries:\n    - keywords: Nurse\n")
+    home = {"country": "United Kingdom", "city": "Leeds"}
+    edit_profile(config_dir, lambda d: d.update(home))
+    assert found(config_dir, ("discover",)) == []
+    assert load_settings(config_dir).search.searches()[0].location == "Leeds, United Kingdom"
+    # A city of the search's own is not mixed with the one at home; a country of its own stands alone.
+    (config_dir / "settings.yaml").write_text("search: {city: York, queries: [{keywords: Nurse}]}\n")
+    assert load_settings(config_dir).search.searches()[0].location == "York, United Kingdom"
+    (config_dir / "settings.yaml").write_text("search: {country: Ireland, queries: [{keywords: Nurse}]}\n")
+    assert load_settings(config_dir).search.searches()[0].location == "Ireland"
 
 
 def test_a_search_needs_keywords(config_dir: Path) -> None:

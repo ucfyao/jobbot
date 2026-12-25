@@ -1,6 +1,6 @@
 """approve: move drafted applications that need no second look to ready, without the person.
 
-One passes when its latest score is at least `gate.approve_min_score` and it has no risk flags. The others
+One passes when its latest score is at least `submit.auto_min_score` and it has no risk flags. The others
 stay in review, each with a line saying why. No model is called.
 """
 
@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from jobbot.db import repo
 from jobbot.domain.models import Actor, Status
 from jobbot.pipeline import progress
-from jobbot.settings import GateSettings
+from jobbot.settings import SubmitSettings
 
 STAGE = "approve"
 
@@ -25,7 +25,7 @@ class ApproveReport:
 
 
 def approve(
-    conn: sqlite3.Connection, gate: GateSettings, *, only: Collection[int] | None = None
+    conn: sqlite3.Connection, submit: SubmitSettings, *, only: Collection[int] | None = None
 ) -> ApproveReport:
     report = ApproveReport()
     apps = repo.pending(conn, repo.Stage.APPROVE, None, only=only)
@@ -39,8 +39,8 @@ def approve(
         score = evaluation.score if evaluation else None
         if app.cv_path is None:
             why = "it has no CV"
-        elif score is None or score < gate.approve_min_score:
-            why = f"score {'–' if score is None else score}, below {gate.approve_min_score}"
+        elif score is None or score < submit.auto_min_score:
+            why = f"score {'–' if score is None else score}, below {submit.auto_min_score}"
         elif app.risk_flags:
             why = f"{len(app.risk_flags)} to check"
         else:

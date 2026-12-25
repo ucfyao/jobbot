@@ -8,7 +8,7 @@ import pytest
 
 from jobbot.domain.ats import detect_ats, initial_ats
 from jobbot.domain.models import Ats, Platform, RawJob
-from jobbot.settings import Employers, PlatformSettings, Settings
+from jobbot.settings import Employers, Settings
 from jobbot.sources.manual import NeedsDetails, fetch_url, from_details
 from jobbot.sources.registry import build_sources
 from tests.sources.conftest import fixture, mock_http
@@ -106,23 +106,25 @@ def test_details_are_required_for_unknown_links() -> None:
 
 def test_registry_follows_settings(tmp_path: Path) -> None:
     http = mock_http(handler)
-    settings = Settings(data_dir=tmp_path, platforms=PlatformSettings(seek=True, smartextract=True))
-    sources, notes = build_sources(settings, Employers(), http)
-    assert [source.name for source in sources] == ["linkedin", "indeed"]
-    assert any(note.startswith("ats_boards") for note in notes)
-    assert any(note.startswith("seek: not available") for note in notes)
+    sources, notes = build_sources(Settings(), Employers(), http)
+    assert [source.name for source in sources] == ["linkedin", "indeed"] and notes == []
+    settings = Settings.model_validate({"search": {"sites": ["indeed"]}})
 
     employers = Employers.model_validate(
         {"lever": ["palantir"], "workday": [{"name": "R", "tenant": "r", "site": "s"}]}
     )
-    sources, _ = build_sources(settings, employers, http, only={"ats_boards", "workday"})
-    assert [source.name for source in sources] == ["ats_boards", "workday"]
+    # A company that is listed is searched, with no switch of its own.
+    sources, _ = build_sources(settings, employers, http)
+    assert [source.name for source in sources] == ["indeed", "ats_boards", "workday"]
+    sources, notes = build_sources(settings, employers, http, only={"ats_boards", "smartextract"})
+    assert [source.name for source in sources] == ["ats_boards"]
+    assert notes == ["smartextract: nothing to search"]
 
 
 def test_indeed_is_left_out_where_it_has_no_site(tmp_path: Path) -> None:
     http = mock_http(handler)
     search = {"country": "Narnia", "queries": [{"keywords": "Nurse"}]}
-    settings = Settings.model_validate({"data_dir": str(tmp_path), "search": search})
+    settings = Settings.model_validate({"search": search})
     sources, notes = build_sources(settings, Employers(), http)
     assert [source.name for source in sources] == ["linkedin"]
     assert "indeed: no Indeed site for Narnia" in notes

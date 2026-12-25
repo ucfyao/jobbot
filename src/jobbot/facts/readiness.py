@@ -20,7 +20,7 @@ from jobbot.domain.models import CandidateProfile
 from jobbot.facts.profile import load_masters
 from jobbot.settings import ConfigError, Settings, load_settings, load_yaml
 
-ABOUT = "Settings"
+ABOUT = "Settings → About you"
 FIND = "Run… → Find jobs"
 
 

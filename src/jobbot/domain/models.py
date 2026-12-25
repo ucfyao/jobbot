@@ -201,26 +201,55 @@ class CandidateProfile(BaseModel):
 
     model_config = ConfigDict(extra="forbid")  # a misspelt name must not look saved
 
-    first_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
-    last_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
-    email: str = ""
-    phone_country_code: str = ""  # "+44", "+1", "+81"
-    phone: str = ""  # the number without the country code
-    location: str = ""  # where the person lives, free text
-    linkedin_url: str = ""
-    github_url: str = ""
-    website_url: str = ""
+    first_name: Annotated[str, StringConstraints(strip_whitespace=True)] = Field(
+        default="", description="Your given name or names, as on your ID."
+    )
+    last_name: Annotated[str, StringConstraints(strip_whitespace=True)] = Field(
+        default="", description="Your family name or names, as on your ID."
+    )
+    email: str = Field(default="", description="The email on your CVs and forms.")
+    phone_country_code: str = Field(
+        default="",
+        description="Your country code, with the +, such as +44. Many forms ask for it apart.",
+    )
+    phone: str = Field(
+        default="", description="Your number without the country code and its leading 0, such as 7700 900123."
+    )
+    location: str = Field(
+        default="",
+        description="Where you live, as your CV header shows it, such as Manchester, UK. Scoring reads it too.",
+    )
+    linkedin_url: str = Field(
+        default="", description="Your LinkedIn profile, for the CV header and for forms."
+    )
+    github_url: str = Field(default="", description="Your GitHub profile, for the CV header and for forms.")
+    website_url: str = Field(default="", description="Your own website, for the CV header and for forms.")
     # Facts a posting's requirements may hinge on: given to scoring.
-    work_rights: str = ""
-    needs_sponsorship: str = ""  # "yes" or "no"
-    notice_period: str = ""
+    work_rights: str = Field(
+        default="",
+        description="Your right to work, in your own words: citizen, or a visa with its subclass and end date.",
+    )
+    needs_sponsorship: str = Field(
+        default="", description="Whether you need visa sponsorship: yes or no, in quotes. Forms ask."
+    )
+    notice_period: str = Field(default="", description="How soon you can start, such as 2 weeks.")
     # For forms that ask (Workday, Breezy). All optional.
-    street: str = ""
-    city: str = ""
-    region: str = ""  # state / province / county
-    postal_code: str = ""
-    country: str = ""
-    highest_degree: str = ""
+    street: str = Field(
+        default="", description="Your street address. Only for forms that ask for an address."
+    )
+    city: str = Field(
+        default="",
+        description="The city of your address, for forms, and to search in when Run… names no country.",
+    )
+    region: str = Field(
+        default="", description="The state, province or county of your address. Used like the city."
+    )
+    postal_code: str = Field(
+        default="", description="The postal code of your address. Only for forms that ask."
+    )
+    country: str = Field(
+        default="", description="The country of your address, by its English name. Used like the city."
+    )
 
     @field_validator("phone_country_code")
     @classmethod

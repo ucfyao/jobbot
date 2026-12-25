@@ -29,7 +29,6 @@ def make(
     cap: int = 5,
 ) -> LLM:
     settings = Settings(
-        data_dir=tmp_path,
         providers=ProviderSettings(default="claude"),
         stages={
             "score": StageSettings(model="sonnet", calls_a_day=cap),
@@ -120,7 +119,7 @@ async def test_agent_runs_are_counted_with_turns_and_never_cached(
 
 
 def test_build_providers_uses_settings(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path, providers=ProviderSettings(claude_bin="/x/claude", timeout_s=42))
+    settings = Settings(providers=ProviderSettings(claude_bin="/x/claude", timeout_s=42))
     providers = build_providers(settings)
     assert isinstance(providers["claude"], ClaudeCLI) and isinstance(providers["codex"], CodexCLI)
     assert providers["claude"].timeout == 42

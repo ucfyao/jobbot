@@ -171,7 +171,7 @@ def build_stages(
         )
 
     async def run_approve() -> StageResult:
-        got = approve.approve(conn, settings.gate, only=only)
+        got = approve.approve(conn, settings.submit, only=only)
         return StageResult("approve", f"{got.approved} approved, {got.kept} left for you", data=got)
 
     async def run_cover() -> StageResult:
