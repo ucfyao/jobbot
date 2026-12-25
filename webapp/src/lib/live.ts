@@ -7,8 +7,8 @@ export interface LiveRow {
   running: boolean // the run is still going
 }
 
-const DOING: Record<string, string> = { read_postings: 'reading', score_jobs: 'scoring', write_cvs: 'drafting CV', write_cover_letters: 'writing letter', apply_to_jobs: 'filling form' }
-const DONE: Record<string, string> = { read_postings: 'read', score_jobs: 'scored', write_cvs: 'CV drafted', write_cover_letters: 'letter written', apply_to_jobs: 'form filled' }
+const DOING: Record<string, string> = { read_postings: 'reading', score_jobs: 'scoring', tailor_cvs: 'tailoring CV', write_cover_letters: 'writing letter', apply_to_jobs: 'filling form' }
+const DONE: Record<string, string> = { read_postings: 'read', score_jobs: 'scored', tailor_cvs: 'CV tailored', write_cover_letters: 'letter written', apply_to_jobs: 'form filled' }
 
 /** The current or last run, by application. */
 export function liveRows(task: TaskState | null): Map<number, LiveRow> {

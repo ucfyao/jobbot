@@ -1,7 +1,7 @@
 import { ArrowLeftIcon, ChevronRightIcon, OctagonAlertIcon, PlayIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { getSchedule, getUsage, startRun } from '@/api/client'
+import { getSchedule, startRun } from '@/api/client'
 import type { MissingItem, Overview, SetupId, SetupItem } from '@/api/types'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
@@ -19,7 +19,7 @@ import { useRefreshable } from '@/hooks/useRefreshable'
 import { brokenFile } from '@/lib/config-files'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
-import { programName, resetText, stoppedFor } from '@/lib/models'
+import { callNotes, programName, resetText, stoppedFor, stuck } from '@/lib/models'
 import { show as goTo } from '@/lib/show'
 import { type RunChoice, STEPS, type StepId, titleOf, waiting } from '@/lib/steps'
 import { leave } from '@/lib/unsaved'
@@ -33,7 +33,7 @@ export type RunPane = StepId | 'daily'
 const DAILY = { id: 'daily', title: 'Daily run' } as const
 
 // Where in settings.yaml the settings of a pane are. The daily run is not in a file.
-const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find_jobs: 'search', score_jobs: 'gate', write_cvs: 'draft', apply_to_jobs: 'submit', check_replies: 'track' }
+const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find_jobs: 'search', score_jobs: 'gate', tailor_cvs: 'draft', apply_to_jobs: 'submit', check_replies: 'track' }
 
 /** Whether Apply sends by itself: the one setting to see without opening its step. */
 const howItSends = (autoSubmit: boolean, dryRun: boolean) => (dryRun ? 'Dry run' : autoSubmit ? 'Sends by itself' : 'Asks first')
@@ -41,8 +41,8 @@ const howItSends = (autoSubmit: boolean, dryRun: boolean) => (dryRun ? 'Dry run'
 // What a run needs that is filled in here: the step it belongs to, in a few words, and its field.
 export const TO_ADD: Record<string, { pane: StepId; text: string; field: string } | undefined> = {
   country: { pane: 'find_jobs', text: 'Choose a country', field: 'run-country' },
-  searches: { pane: 'find_jobs', text: 'Add a search', field: 'run-searches' },
-  preferences: { pane: 'score_jobs', text: 'Say what you want', field: 'run-wants' },
+  searches: { pane: 'find_jobs', text: 'Add a job title', field: 'run-searches' },
+  preferences: { pane: 'score_jobs', text: 'Add job preferences', field: 'run-wants' },
 }
 
 // What a run needs that is filled in on the Settings page. The details are next to each other there: several count as one thing to do.
@@ -73,6 +73,7 @@ interface Props {
   stageNeeds: Record<string, string[]> // step -> the facts it needs
   onFill: (item: MissingItem) => void // go where it is filled in
   onConfigSaved: () => void // a setting saved here may fill one in
+  onModels: () => void // to the models and their calls a day, in Settings
   onFixConfig: () => void // to the file that does not load, in Settings
   setup: SetupItem[]
   onSetup: (id: SetupId) => void // to where it is set up, outside this dialog
@@ -95,6 +96,7 @@ export function RunDialog({
   stageNeeds,
   onFill,
   onConfigSaved,
+  onModels,
   onFixConfig,
   setup,
   onSetup,
@@ -103,7 +105,6 @@ export function RunDialog({
 }: Props) {
   const config = useConfig(open, onConfigSaved)
   const schedule = useRefreshable(getSchedule, [open])
-  const { data: usage } = useRefreshable(getUsage, [open])
   const [inPane, setInPane] = useState(false) // on a narrow screen: the settings, not the list of steps
   const [starting, setStarting] = useState(false)
   const [asText, setAsText] = useState(false) // the pane shown as the text of settings.yaml
@@ -115,6 +116,7 @@ export function RunDialog({
   const blocking = missing.filter((item) => stages.some((stage) => stageNeeds[stage]?.includes(item.key)))
   const companies = Object.values(config.view?.employers ?? {}).some((list) => list.length > 0)
   const nowhere = settings !== null && choice.steps.includes('find_jobs') && settings.search.sites.length === 0 && !companies
+  const notes = pane !== 'daily' && settings ? callNotes(pane, settings, overview) : []
   const paneTitle = pane === 'daily' ? DAILY.title : titleOf(pane)
 
   /** The first thing a step still needs. */
@@ -123,11 +125,14 @@ export function RunDialog({
   /** The same, only for a step that is ticked: the others do not have to be ready. */
   const needed = (id: RunPane) => (ticked.some((step) => step.id === id) ? toAdd(id) : undefined)
 
-  /** What stands beside a name on the left: only what matters without opening it. */
-  function note(id: RunPane): string {
+  /** What stands beside a name on the left: only what matters without opening it, first why it would do nothing. */
+  function note(id: RunPane): React.ReactNode {
     if (id === 'daily') return schedule.data?.installed ? (schedule.data.at ?? 'On') : 'Off'
-    if (id === 'apply_to_jobs' && settings) return howItSends(settings.submit.auto_submit, choice.dryRun)
-    return ''
+    if (!settings) return null
+    if (id === 'check_replies' && setup.some((item) => item.id === 'gmail' && !item.done)) return 'Connect Gmail'
+    const why = stuck(id, settings, overview)
+    if (why) return <span className="text-amber-700 dark:text-amber-400">{why}</span>
+    return id === 'apply_to_jobs' ? howItSends(settings.submit.auto_submit, choice.dryRun) : null
   }
 
   /** Run with nothing ticked: shows where to tick, on a phone back in the list of steps. */
@@ -145,7 +150,7 @@ export function RunDialog({
       if (!(await config.saved())) return // the refused setting is marked in its pane
       const submit = settings?.submit
       if (submit?.auto_submit && !choice.dryRun && choice.steps.includes('apply_to_jobs')) {
-        const sends = `Up to ${submit.max_per_run} applications that score ${submit.auto_min_score} and up are sent without asking you${settings?.draft.skip_review && choice.steps.includes('write_cvs') ? ', CVs written in this run included' : ''}. A sent application cannot be taken back.`
+        const sends = `Up to ${submit.max_per_run} applications that score ${submit.auto_min_score} and up are sent without asking you${settings?.draft.skip_review && choice.steps.includes('tailor_cvs') ? ', CVs written in this run included' : ''}. A sent application cannot be taken back.`
         if (!(await confirmed({ title: 'Run and send applications?', text: sends, action: 'Run and send' }))) return
       }
       await startRun(ticked.flatMap((step) => step.stages), { dryRun: choice.dryRun })
@@ -231,7 +236,7 @@ export function RunDialog({
       }}
     >
       <DialogContent
-        className={cn('flex h-[min(42rem,calc(100svh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl', TOUCH)}
+        className={cn('flex h-[min(42rem,calc(100svh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[51rem]', TOUCH)}
         onOpenAutoFocus={(e) => {
           e.preventDefault() // the dialog itself, not its first small link
           ;(e.currentTarget as HTMLElement).focus()
@@ -258,7 +263,7 @@ export function RunDialog({
             ))}
         </div>
 
-        <div className="grid min-h-0 flex-1 md:grid-cols-[13rem_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 md:grid-cols-[16rem_minmax(0,1fr)]">
           <nav aria-label="Steps" className={cn('min-h-0 overflow-y-auto p-2 md:border-r', inPane && 'max-md:hidden')}>
             <ol ref={boxes} className={cn(flash && 'tick-flash')} onAnimationEnd={(e) => e.animationName.startsWith('tick-flash') && setFlash(false)}>
               {STEPS.map((step) =>
@@ -312,11 +317,23 @@ export function RunDialog({
               />
             ) : (
               <>
-                {pane === 'find_jobs' && <FindPane {...{ config, settings, usage }} />}
-                {pane === 'score_jobs' && <ScorePane {...{ config, settings, usage }} />}
-                {pane === 'write_cvs' && <DraftPane {...{ config, settings, usage }} />}
-                {pane === 'apply_to_jobs' && <ApplyPane {...{ config, settings, usage, choice, onChoice, setup }} onSetup={toSetup} />}
-                {pane === 'check_replies' && <TrackPane {...{ config, settings, usage, setup }} onSetup={toSetup} onCheck={busy || starting || configErrors.length > 0 ? undefined : () => leavePane(() => void check())} />}
+                {notes.length > 0 && (
+                  <div className="mb-2 flex items-center gap-3 text-sm">
+                    <div className="min-w-0 flex-1 text-amber-700 dark:text-amber-400">
+                      {notes.map((text) => (
+                        <p key={text}>{text}</p>
+                      ))}
+                    </div>
+                    <Button variant="outline" aria-label="Change models and limits" onClick={() => leavePane(onModels)}>
+                      Change
+                    </Button>
+                  </div>
+                )}
+                {pane === 'find_jobs' && <FindPane {...{ config, settings }} />}
+                {pane === 'score_jobs' && <ScorePane {...{ config, settings }} />}
+                {pane === 'tailor_cvs' && <DraftPane {...{ config, settings }} />}
+                {pane === 'apply_to_jobs' && <ApplyPane {...{ config, settings, choice, onChoice, setup }} onSetup={toSetup} />}
+                {pane === 'check_replies' && <TrackPane {...{ config, settings, setup }} onSetup={toSetup} onCheck={busy || starting || configErrors.length > 0 ? undefined : () => leavePane(() => void check())} />}
               </>
             )}
           </section>

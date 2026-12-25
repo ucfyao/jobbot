@@ -657,7 +657,7 @@ async def test_one_skipped_while_its_cv_is_written_does_not_end_the_run(
 
     async def print_and_skip(html: str, out: Path) -> Path:
         if not skipped:
-            app = repo.pending(conn, repo.Stage.WRITE_CVS)[0]
+            app = repo.pending(conn, repo.Stage.TAILOR_CVS)[0]
             skipped.append(app.id)
             repo.transition(conn, app.id, Status.SKIPPED, actor=Actor.HUMAN)
         return await pdf_stub(html, out)

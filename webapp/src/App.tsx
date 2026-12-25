@@ -423,7 +423,7 @@ export default function App() {
 
   /** A CV for one that is not a match: its page shows it being made, then the CV. */
   async function rescue(id: number) {
-    setStarting({ id, stage: 'write_cvs', before: runId })
+    setStarting({ id, stage: 'tailor_cvs', before: runId })
     try {
       const [moved] = await review([id], 'rescue')
       if (moved.error) throw new Error(moved.error)
@@ -791,6 +791,10 @@ export default function App() {
         onFill={(item) => {
           setRunOpen(false)
           openSettings(fieldOf(item.key))
+        }}
+        onModels={() => {
+          setRunOpen(false)
+          go({ tab: 'settings', settings: 'models' })
         }}
         onFixConfig={() => {
           setRunOpen(false)

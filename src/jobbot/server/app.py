@@ -454,9 +454,9 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
             tasks.follow(
                 f"CV for {_names(done)}",
                 lambda: _stages_work(
-                    settings, complete([Stage.WRITE_CVS], settings), only=done, config_dir=folder
+                    settings, complete([Stage.TAILOR_CVS], settings), only=done, config_dir=folder
                 ),
-                lambda: _waits(Stage.WRITE_CVS, done),
+                lambda: _waits(Stage.TAILOR_CVS, done),
             )
         return moved
 

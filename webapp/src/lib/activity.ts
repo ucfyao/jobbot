@@ -102,9 +102,9 @@ function line(event: Event): Line {
 /** "node: approved", or "redrafted from node: approved; asked: shorter" */
 function draftLine(note: string): Line {
   const drafted = /^(redrafted from )?([^:]+): (\w+)(?:; asked: ([\s\S]+))?$/.exec(note)
-  if (!drafted) return { kind: 'written', text: 'CV drafted', detail: note }
+  if (!drafted) return { kind: 'written', text: 'CV tailored', detail: note }
   const [, again, master, result, asked] = drafted
-  const text = `CV ${again ? 'drafted again' : 'drafted'} from “${master}”${result === 'approved' ? '' : ', the checks did not pass it'}`
+  const text = `CV ${again ? 'tailored again' : 'tailored'} from “${master}”${result === 'approved' ? '' : ', the checks did not pass it'}`
   return { kind: 'written', text, detail: asked && `You asked: ${asked}` }
 }
 

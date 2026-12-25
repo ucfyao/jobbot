@@ -16,7 +16,7 @@ export interface Now {
   stage: string | null // the step a run is doing with it
   check: Decision | null // its form is filled and waits to be sent
   sending: boolean
-  sendsItself: boolean // Send without asking is on, and covers it
+  sendsItself: boolean // Auto-submit is on, and covers it
 }
 
 export const hasLetter = (job: JobDetail) => Boolean(job.cover_text || job.has_cover)
@@ -45,7 +45,7 @@ export function nextOf(job: JobDetail, now: Now): Next | null {
   if (now.sending) return { do: 'wait', text: 'Sending…' }
   if (now.check) return { do: 'open', tab: 'form', text: 'Check and send' }
   if (job.filling || now.stage === 'apply_to_jobs') return { do: 'wait', text: 'Filling in the form…' }
-  if (job.status === 'scored' && now.stage === 'write_cvs') return { do: 'wait', text: 'Making the CV…' }
+  if (job.status === 'scored' && now.stage === 'tailor_cvs') return { do: 'wait', text: 'Making the CV…' }
   if (job.status !== 'ready' || job.closed || job.stuck) return null // stuck: the person applies, or asks again
   if (now.stage === 'write_cover_letters') return { do: 'wait', text: 'Writing the letter…' }
   if (now.unsaved.cv) return { do: 'open', tab: 'cv', text: 'Finish the CV' }

@@ -209,14 +209,14 @@ class ConfigDir:
                 "Send applications without asking you?",
                 f"Apply sends every application that scores {score} and up with nothing to check, at once. "
                 "A sent application cannot be taken back.",
-                "Send without asking",
+                "Auto-submit",
             )
         if isinstance(wanted, AnswersFile) and isinstance(now, AnswersFile):
             if now.account_password in ("", wanted.account_password):
                 return
             gone = not wanted.account_password
             raise Sensitive(
-                "Clear the password for job sites?" if gone else "Change the password for job sites?",
+                "Clear the job site password?" if gone else "Change the job site password?",
                 "jobbot signs in with it to the accounts it made. "
                 + (
                     "Without it, forms that need an account are left for you."

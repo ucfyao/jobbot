@@ -34,10 +34,16 @@ def test_the_settings_template_parses_with_the_defaults() -> None:
 def test_a_call_the_file_leaves_out_is_as_shipped() -> None:
     template = Settings.model_validate(yaml.safe_load(_template("settings.yaml")))
     assert template.models == Settings().models
-    models = {"score_jobs": {"model": "opus"}, "write_cvs": {"calls_a_day": 0}, "default": {"model": "haiku"}}
+    models = {
+        "score_jobs": {"model": "opus"},
+        "tailor_cvs": {"calls_a_day": 0},
+        "default": {"model": "haiku"},
+    }
     settings = Settings.model_validate({"models": models})
     assert settings.models["score_jobs"].model == "opus" and settings.daily_calls["score_jobs"] == 200
-    assert settings.daily_calls["write_cvs"] == 0 and settings.models["write_cvs"].model is None  # as default
+    assert (
+        settings.daily_calls["tailor_cvs"] == 0 and settings.models["tailor_cvs"].model is None
+    )  # as default
     assert settings.models["default"].provider == "claude" and settings.models["default"].model == "haiku"
     assert settings.daily_calls["read_replies"] == 100
     assert "read_your_cv" not in settings.daily_calls  # started by hand: no cap

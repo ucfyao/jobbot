@@ -37,7 +37,7 @@ DEFAULT_STAGES = (
     Stage.FIND_JOBS,
     Stage.READ_POSTINGS,
     Stage.SCORE_JOBS,
-    Stage.WRITE_CVS,
+    Stage.TAILOR_CVS,
     Stage.CHECK_REPLIES,
 )
 
@@ -100,7 +100,7 @@ def complete(names: Sequence[str], settings: Settings, *, letters: bool = True) 
     wanted = set(names)
     if Stage.SCORE_JOBS in wanted:
         wanted.add(Stage.READ_POSTINGS)
-    if letters and settings.writes_letters and wanted & {Stage.WRITE_CVS, Stage.APPLY_TO_JOBS}:
+    if letters and settings.writes_letters and wanted & {Stage.TAILOR_CVS, Stage.APPLY_TO_JOBS}:
         wanted.add(Stage.WRITE_COVER_LETTERS)
     return [name for name in DASHBOARD_ORDER if name in wanted]
 
@@ -192,7 +192,7 @@ def build_stages(
         )
         approved = f", {got.approved} approved" if got.approved else ""
         return StageResult(
-            Stage.WRITE_CVS,
+            Stage.TAILOR_CVS,
             f"{got.drafted} drafted, {got.flagged} with risk flags{approved}",
             got.errors,
             got.stopped,
@@ -226,7 +226,7 @@ def build_stages(
         Stage.FIND_JOBS: run_discover,
         Stage.READ_POSTINGS: run_enrich,
         Stage.SCORE_JOBS: run_score,
-        Stage.WRITE_CVS: run_draft,
+        Stage.TAILOR_CVS: run_draft,
         Stage.APPROVE_CVS: run_approve,
         Stage.WRITE_COVER_LETTERS: run_cover,
         Stage.CHECK_REPLIES: run_track,

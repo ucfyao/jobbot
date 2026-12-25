@@ -713,7 +713,7 @@ def test_usage_before_and_after_the_first_call(
         "score_jobs", "claude", Attempt("ok", 6, "", Usage(1000, 3000, 90), [gone, later]), model="sonnet"
     )
     guard.record(
-        "write_cvs", "codex", Attempt("limit", 2, "Limit reached", resets_at=now + timedelta(hours=1))
+        "tailor_cvs", "codex", Attempt("limit", 2, "Limit reached", resets_at=now + timedelta(hours=1))
     )
     seen = client.get("/api/usage").json()
     claude, codex = seen["programs"]
@@ -722,10 +722,10 @@ def test_usage_before_and_after_the_first_call(
     assert len(seen["days"]) == 14 and seen["days"][-1]["calls"] == {"claude": 1, "codex": 1}
     assert seen["days"][-1]["tokens"]["claude"] == 4090 and seen["calls_today"] == {
         "score_jobs": 1,
-        "write_cvs": 1,
+        "tailor_cvs": 1,
     }
     assert [(c["stage"], c["input_tokens"], c["error"]) for c in seen["recent"]] == [
-        ("write_cvs", None, "Limit reached"),
+        ("tailor_cvs", None, "Limit reached"),
         ("score_jobs", 4000, ""),
     ]
     assert [s["program"] for s in client.get("/api/status").json()["stopped"]] == ["codex"]
@@ -978,7 +978,7 @@ def test_one_that_is_not_a_match_can_get_a_cv_anyway(
     [moved] = client.post("/api/review", json={"application_ids": [a], "decision": "rescue"}).json()
     assert moved["status"] == "scored"
     settle(client)
-    assert started == [(["write_cvs", "write_cover_letters"], [a])]
+    assert started == [(["tailor_cvs", "write_cover_letters"], [a])]
     assert _moves(client, a) == ["skipped"]
 
 

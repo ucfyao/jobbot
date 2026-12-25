@@ -247,7 +247,7 @@ _PENDING_SQL: dict[Stage, str] = {
     # A job without a description cannot be judged: it waits (e.g. for `jobbot add` with the text).
     Stage.SCORE_JOBS: "a.status = 'discovered' AND j.enriched_at IS NOT NULL AND j.closed_at IS NULL"
     " AND length(j.description) > 0",
-    Stage.WRITE_CVS: "a.status = 'scored'",
+    Stage.TAILOR_CVS: "a.status = 'scored'",
     Stage.APPROVE_CVS: "a.status = 'drafted'",
     Stage.WRITE_COVER_LETTERS: "a.status = 'ready' AND a.cover_path IS NULL",
     # A form jobbot could not fill (a captcha, a question only the person can answer, no way to fill that
@@ -268,7 +268,7 @@ _NEWEST = f"{_MANUAL_FIRST}, a.created_at DESC, a.id DESC"
 _ORDER_SQL: dict[Stage, str] = {
     Stage.READ_POSTINGS: _NEWEST,
     Stage.SCORE_JOBS: _NEWEST,
-    Stage.WRITE_CVS: f"{_MANUAL_FIRST}, {_LATEST_SCORE} DESC, a.updated_at, a.id",
+    Stage.TAILOR_CVS: f"{_MANUAL_FIRST}, {_LATEST_SCORE} DESC, a.updated_at, a.id",
 }
 
 

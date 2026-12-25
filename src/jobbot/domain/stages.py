@@ -16,7 +16,7 @@ class Stage(StrEnum):
     FIND_JOBS = "find_jobs"
     READ_POSTINGS = "read_postings"
     SCORE_JOBS = "score_jobs"
-    WRITE_CVS = "write_cvs"
+    TAILOR_CVS = "tailor_cvs"
     APPROVE_CVS = "approve_cvs"
     WRITE_COVER_LETTERS = "write_cover_letters"
     APPLY_TO_JOBS = "apply_to_jobs"
@@ -24,7 +24,7 @@ class Stage(StrEnum):
 
 
 def title(name: str) -> str:
-    """ "write_cvs" as the person reads it: "Write CVs" (webapp/src/lib/steps.ts titleOf)."""
+    """ "tailor_cvs" as the person reads it: "Tailor CVs" (webapp/src/lib/steps.ts titleOf)."""
     words = [{"cv": "CV", "cvs": "CVs"}.get(word, word) for word in name.split("_")]
     text = " ".join(words)
     return text[:1].upper() + text[1:]

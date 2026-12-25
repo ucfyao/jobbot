@@ -258,7 +258,7 @@ def draft(
     from jobbot.pipeline.draft import draft as run_draft
 
     settings = _settings()
-    _stop_if_blocked([Stage.WRITE_CVS])
+    _stop_if_blocked([Stage.TAILOR_CVS])
     material = _material()
     settings.data.ensure()
     conn = connect(settings.data.db)

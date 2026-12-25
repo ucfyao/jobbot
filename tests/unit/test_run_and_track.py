@@ -72,14 +72,14 @@ def status(conn: sqlite3.Connection, app_id: int) -> Status:
 
 
 def test_stages_run_in_pipeline_order() -> None:
-    assert resolve(None) == ["find_jobs", "read_postings", "score_jobs", "write_cvs", "check_replies"]
-    assert resolve(["write_cvs", "find_jobs"]) == ["find_jobs", "write_cvs"]
+    assert resolve(None) == ["find_jobs", "read_postings", "score_jobs", "tailor_cvs", "check_replies"]
+    assert resolve(["tailor_cvs", "find_jobs"]) == ["find_jobs", "tailor_cvs"]
     # `all` never stands in for the person's review
     assert resolve(["all"]) == [
         "find_jobs",
         "read_postings",
         "score_jobs",
-        "write_cvs",
+        "tailor_cvs",
         "write_cover_letters",
         "check_replies",
     ]
@@ -91,17 +91,17 @@ def test_stages_run_in_pipeline_order() -> None:
 def test_a_step_brings_what_it_needs_to_be_run_alone() -> None:
     on, off = Settings(), Settings(draft=DraftSettings(cover_on_ready=False))
     assert complete(["score_jobs"], on) == ["read_postings", "score_jobs"]
-    assert complete(["write_cvs"], on) == ["write_cvs", "write_cover_letters"]
+    assert complete(["tailor_cvs"], on) == ["tailor_cvs", "write_cover_letters"]
     assert complete(["check_replies", "apply_to_jobs"], on) == [
         "write_cover_letters",
         "apply_to_jobs",
         "check_replies",
     ]
     assert complete(["apply_to_jobs"], on, letters=False) == ["apply_to_jobs"]
-    assert complete(["write_cvs", "apply_to_jobs"], off) == ["write_cvs", "apply_to_jobs"]
+    assert complete(["tailor_cvs", "apply_to_jobs"], off) == ["tailor_cvs", "apply_to_jobs"]
     no_calls = Settings.model_validate({"models": {"write_cover_letters": {"calls_a_day": 0}}})
-    assert complete(["write_cvs", "apply_to_jobs"], no_calls) == [
-        "write_cvs",
+    assert complete(["tailor_cvs", "apply_to_jobs"], no_calls) == [
+        "tailor_cvs",
         "apply_to_jobs",
     ]  # a letter would never be written
     assert complete(["write_cover_letters"], off) == ["write_cover_letters"]  # asked for by name
@@ -129,7 +129,7 @@ async def test_a_stage_at_its_cap_stops_alone_and_a_failure_does_not_stop_the_ru
         "Score jobs: daily cap of 10 calls reached; Write cover letters: daily cap of 3 calls reached"
     )
     lines = report.lines()
-    assert lines[1] == "Read postings: failed — 1 errors" and lines[3] == "Write CVs: ok"
+    assert lines[1] == "Read postings: failed — 1 errors" and lines[3] == "Tailor CVs: ok"
 
 
 # ── track ────────────────────────────────────────────────────────────────────
@@ -196,9 +196,9 @@ def test_brief_counts_model_calls_per_stage(conn: sqlite3.Connection, tmp_path: 
     day = NOW.astimezone().date().isoformat()
     repo.quota_add(conn, day, "score_jobs", "claude")
     repo.quota_add(conn, day, "score_jobs", "claude")
-    repo.quota_add(conn, day, "write_cvs", "claude", limit_hit=True)
+    repo.quota_add(conn, day, "tailor_cvs", "claude", limit_hit=True)
     text, _ = brief(conn, Settings(), now=NOW)
-    assert "- Score jobs: 2/200\n- Write CVs: 1/50 (subscription limit hit)" in text
+    assert "- Score jobs: 2/200\n- Tailor CVs: 1/50 (subscription limit hit)" in text
 
 
 def test_a_failing_channel_is_reported_not_raised(tmp_path: Path) -> None:

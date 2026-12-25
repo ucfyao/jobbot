@@ -9,13 +9,13 @@ import { cn } from '@/lib/utils'
 const TITLES: Record<SetupId, string> = {
   profile: 'Fill in your details',
   masters: 'Add your CV',
-  preferences: 'Write what jobs you want',
-  searches: 'Choose what to search for',
+  preferences: 'Add job preferences',
+  searches: 'Add job titles to search for',
   first_run: 'Run the pipeline once',
   linkedin: 'Sign in to LinkedIn',
   gmail: 'Connect Gmail to track replies',
   schedule: 'Turn on the daily run',
-  answers: 'Set fixed answers for forms',
+  answers: 'Add saved answers for forms',
 }
 
 /** Config that would make the next run fail: shown on every page until fixed. */
