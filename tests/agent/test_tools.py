@@ -13,6 +13,7 @@ from jobbot.browser.chrome import open_agent_browser
 from jobbot.mcp.server import AgentConfig, build
 from jobbot.mcp.tools import FinishReport, FormTools
 
+pytestmark = [pytest.mark.browser, pytest.mark.usefixtures("quick_waits")]
 FORM = Path(__file__).resolve().parents[1] / "fixtures" / "agent" / "form.html"
 
 

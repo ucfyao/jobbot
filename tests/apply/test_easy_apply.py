@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import pytest_asyncio
 from playwright.async_api import async_playwright
 
 from jobbot.apply import linkedin_page as lp
@@ -17,6 +18,11 @@ from jobbot.apply.easy_apply import EasyApplyApplier, external_apply_url
 from jobbot.apply.submit import submit_application
 from jobbot.domain.models import Application, Ats, BlockReason, CandidateProfile, Job, Platform, Status
 
+pytestmark = [
+    pytest.mark.browser,
+    pytest.mark.usefixtures("quick_waits"),
+    pytest.mark.asyncio(loop_scope="module"),
+]
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "easy_apply"
 NOW = datetime(2026, 12, 19, tzinfo=UTC)
 PROFILE = CandidateProfile.model_validate(
@@ -35,12 +41,19 @@ GENDER = """<label for="gender">Gender</label>
 <select id="gender"><option>Select an option</option><option>Female</option><option>Male</option></select>"""
 
 
-@pytest.fixture
-async def page() -> AsyncIterator[Any]:
+@pytest_asyncio.fixture(scope="module", loop_scope="module")
+async def browser() -> AsyncIterator[Any]:
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch()
-        yield await browser.new_page()
-        await browser.close()
+        launched = await playwright.chromium.launch()
+        yield launched
+        await launched.close()
+
+
+@pytest_asyncio.fixture(loop_scope="module")
+async def page(browser: Any) -> AsyncIterator[Any]:
+    context = await browser.new_context()  # one browser for the file, a fresh context per test
+    yield await context.new_page()
+    await context.close()
 
 
 class FakeLLM:
