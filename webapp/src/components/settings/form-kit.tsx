@@ -42,7 +42,7 @@ interface RowProps {
   help?: string
   hint?: React.ReactNode // about the value as it is now; what the setting is for goes in `help`
   htmlFor?: string
-  required?: boolean // and still empty
+  required?: boolean // a red star before the name
   changed?: boolean // and not saved yet
   wide?: boolean // the control under the name, not beside it
   className?: string
@@ -55,11 +55,16 @@ export function Row({ title, help, hint, htmlFor, required, changed, wide, class
   return (
     <div className={cn('py-1', !wide && 'grid grid-cols-[7.5rem_minmax(0,1fr)] sm:grid-cols-[9.5rem_minmax(0,1fr)] items-center gap-x-3', className)}>
       <div className={cn('flex min-w-0 items-center gap-1.5 text-sm', wide && 'mb-1.5')}>
-        <label htmlFor={htmlFor} className="min-w-0 text-muted-foreground">
+        <label htmlFor={htmlFor} className="relative min-w-0 text-muted-foreground">
+          {/* In the margin, so that the names stay in line. */}
+          {required && (
+            <span aria-hidden className="absolute -left-2.5 font-medium text-destructive">
+              *
+            </span>
+          )}
           {title}
         </label>
         <Help of={title} text={help} />
-        {required && <span className="size-1.5 shrink-0 rounded-full bg-amber-500" role="img" aria-label="Still needed" />}
         {changed && <span className="size-1.5 shrink-0 rounded-full bg-sky-500" role="img" aria-label="Changed, not saved" title="Changed, not saved" />}
       </div>
       <div className="min-w-0">{children}</div>
@@ -85,7 +90,7 @@ interface FieldProps {
   autoComplete?: string
   list?: string
   invalid?: boolean
-  required?: boolean // and still empty: it says so, and looks like a box to fill in
+  required?: boolean
   quiet?: boolean
   long?: boolean // it wraps and grows, so all of it shows, but takes no line breaks
   onChange: (value: string) => void
@@ -113,26 +118,8 @@ export function Field({ label, invalid, required, quiet = true, long, type = 'te
       }
     },
   }
-  const look = cn(quiet && !required && QUIET, 'text-ellipsis', required && 'pr-20')
-  return (
-    <Needed on={required}>
-      {long ? <Textarea {...shared} rows={1} className={cn(look, 'min-h-8 resize-none py-1 leading-5.5')} /> : <Input {...shared} type={type} className={look} />}
-    </Needed>
-  )
-}
-
-/** Says "Required" inside a control that is still empty. */
-export function Needed({ on = false, className, children }: { on?: boolean; className?: string; children: React.ReactNode }) {
-  return (
-    <div className="relative">
-      {children}
-      {on && (
-        <span aria-hidden className={cn('pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-xs font-medium text-amber-700 dark:text-amber-400', className)}>
-          Required
-        </span>
-      )}
-    </div>
-  )
+  const look = cn(quiet && QUIET, 'text-ellipsis')
+  return long ? <Textarea {...shared} rows={1} className={cn(look, 'min-h-8 resize-none py-1 leading-5.5')} /> : <Input {...shared} type={type} className={look} />
 }
 
 /** What a field holds once it is saved: one line, without the spaces around it. */
@@ -205,7 +192,12 @@ export function Section({ id, title, file, description, action, children }: Sect
 }
 
 /** The name of a part of a block. */
-export const Group = ({ title }: { title: string }) => <h3 className="mt-4 mb-1 text-sm font-medium sm:col-span-2">{title}</h3>
+export const Group = ({ title, note }: { title: string; note?: string }) => (
+  <div className="mt-4 mb-1 flex flex-wrap items-baseline gap-x-2 text-sm sm:col-span-2">
+    <h3 className="font-medium">{title}</h3>
+    {note && <p className="text-muted-foreground">{note}</p>}
+  </div>
+)
 
 export function Problems({ errors }: { errors: { message: string }[] }) {
   return errors.length > 0 ? <FieldError errors={errors} /> : null

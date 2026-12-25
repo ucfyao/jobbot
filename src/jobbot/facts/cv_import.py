@@ -49,11 +49,26 @@ async def read_cv(llm: LLM, *, pdf: bytes | None = None, text: str = "") -> Impo
     return found
 
 
+# Where a user name leads, for a CV that gives only that beside an icon.
+_SITES = {"linkedin_url": ("linkedin", "linkedin.com/in/"), "github_url": ("github", "github.com/")}
+
+
+def _address(key: str, value: str) -> str:
+    """The address behind a bare user name ("@robin", "in/robin"); "" for a link that only says "GitHub"."""
+    if key not in _SITES:
+        return value
+    site, home = _SITES[key]
+    name = re.sub(r"^/?in/", "", value).strip("/").removeprefix("@")
+    if name.lower() == site:
+        return ""
+    return home + name if re.fullmatch(r"[\w-]+", name) else value
+
+
 def contact_values(contact: Contact) -> dict[str, str]:
     """The details the profile takes; one it would refuse (a phone with letters) is left out alone."""
     values: dict[str, str] = {}
     for key, value in contact.model_dump().items():
-        value = value.strip()
+        value = _address(key, value.strip())
         if not value:
             continue
         try:
