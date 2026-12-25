@@ -169,12 +169,7 @@ def test_masters_that_disagree_with_the_profile_are_reported() -> None:
     assert "status: permanent resident" in candidate_context(PROFILE)
 
 
-def test_example_config_loads(config_dir: Path) -> None:
-    (config_dir / "profile.yaml").write_text((config_dir / "profile.example.yaml").read_text())
-    (config_dir / "masters").mkdir()
-    (config_dir / "masters" / "fullstack.md").write_text(
-        (config_dir / "masters.example" / "fullstack.md").read_text()
-    )
+def test_the_fixture_config_loads(config_dir: Path) -> None:
     material = load_material(config_dir)
     assert list(material.masters) == ["fullstack"] and master_warnings(material) == []
 

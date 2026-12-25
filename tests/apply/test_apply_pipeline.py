@@ -66,7 +66,7 @@ async def test_answers_come_from_config_then_profile_then_the_person() -> None:
 
 
 def test_example_answers_file_loads() -> None:
-    book = AnswerBook.load(Path(__file__).resolve().parents[2] / "config" / "answers.example.yaml")
+    book = AnswerBook.load(Path(__file__).resolve().parents[1] / "fixtures" / "config" / "answers.yaml")
     assert book.rules[0].match[0] == "salary expectation"
 
 

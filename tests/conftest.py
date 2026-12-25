@@ -10,7 +10,7 @@ import pytest
 from jobbot.db.connect import connect
 from jobbot.domain.models import Platform, RawJob
 
-REPO_CONFIG = Path(__file__).resolve().parents[1] / "config"
+FIXTURE_CONFIG = Path(__file__).resolve().parent / "fixtures" / "config"
 
 
 @pytest.fixture
@@ -36,12 +36,19 @@ def raw_job() -> RawJob:
 
 @pytest.fixture
 def config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A config folder holding copies of the repo's example files, with data under tmp."""
+    """A filled-in config folder for a made-up person (tests/fixtures/config), with data under tmp."""
+    folder = tmp_path / "config"
+    shutil.copytree(FIXTURE_CONFIG, folder)
+    monkeypatch.setenv("JOBBOT_CONFIG_DIR", str(folder))
+    monkeypatch.setenv("JOBBOT_DATA_DIR", str(tmp_path / "data"))
+    return folder
+
+
+@pytest.fixture
+def empty_config_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty config folder, as before `jobbot init`, with data under tmp."""
     folder = tmp_path / "config"
     folder.mkdir()
-    for example in [*REPO_CONFIG.glob("*.example.yaml"), *REPO_CONFIG.glob("*.example.md")]:
-        (folder / example.name).write_text(example.read_text())
-    shutil.copytree(REPO_CONFIG / "masters.example", folder / "masters.example")
     monkeypatch.setenv("JOBBOT_CONFIG_DIR", str(folder))
     monkeypatch.setenv("JOBBOT_DATA_DIR", str(tmp_path / "data"))
     return folder
