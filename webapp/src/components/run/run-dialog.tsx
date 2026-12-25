@@ -1,16 +1,17 @@
 import { ArrowLeftIcon, ChevronRightIcon, OctagonAlertIcon, PlayIcon } from 'lucide-react'
 import { useState } from 'react'
 import { getSchedule, startRun } from '@/api/client'
-import type { MissingItem, Overview, SettingsValues } from '@/api/types'
+import type { MissingItem, Overview } from '@/api/types'
 import { DailyRun } from '@/components/run/daily-run'
 import { FindPane } from '@/components/run/find-pane'
 import { FileText, TextToggle } from '@/components/settings/as-text'
-import { TOUCH } from '@/components/settings/form-kit'
+import { Help, TOUCH } from '@/components/settings/form-kit'
 import { ApplyPane, ApprovePane, CoverPane, DraftPane, ModelsPane, ScorePane, TrackPane } from '@/components/run/step-panes'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useConfig } from '@/hooks/useConfig'
 import { useRefreshable } from '@/hooks/useRefreshable'
@@ -22,45 +23,41 @@ import { type RunChoice, STEPS, type StepId, waiting } from '@/lib/steps'
 import { leave } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 
+const ABOUT = 'Tick steps to run them, and click one to set it up. Settings are saved for every run, the daily run included.'
 const NOTHING = { count: 0, text: '' }
 
 export type RunPane = StepId | 'daily' | 'models'
 
 const EVERY_RUN: { id: 'daily' | 'models'; title: string; about?: string }[] = [
-  { id: 'daily', title: 'Daily run', about: 'It never applies.' },
+  { id: 'daily', title: 'Daily run' },
   { id: 'models', title: 'Models' },
 ]
 
 // Where in settings.yaml the settings of a pane are. The daily run is not in a file.
 const SECTION: Record<Exclude<RunPane, 'daily'>, string> = { find: 'search', score: 'gate', draft: 'draft', approve: 'submit.auto_min_score', cover: 'draft.cover_on_ready', apply: 'submit', track: 'track', models: 'providers' }
 
-/** What a step does as it is set up now, in a few words. */
-function inShort(id: StepId, { search, gate, draft, submit, track }: SettingsValues, dryRun: boolean): string {
-  switch (id) {
-    case 'find': {
-      const searches = search.queries.filter((q) => q.enabled).length
-      return [searches === 1 ? '1 search' : `${searches} searches`, search.city || search.region || search.country].filter(Boolean).join(' · ')
-    }
-    case 'score':
-      return `${gate.match_threshold} and up`
-    case 'draft':
-      return `Up to ${gate.max_drafts_per_run} CVs`
-    case 'approve':
-      return `${submit.auto_min_score} and up`
-    case 'cover':
-      return draft.cover_on_ready ? 'Also when a CV is approved' : 'Only in a run'
-    case 'apply':
-      return dryRun ? 'Dry run, sends nothing' : submit.auto_submit ? `Sends ${submit.auto_min_score} and up by itself` : 'Asks before each send'
-    case 'track':
-      return `Follow up after ${track.follow_up_days} days`
-  }
-}
+/** Whether Apply sends by itself: the one setting to see without opening its step. */
+const howItSends = (autoSubmit: boolean, dryRun: boolean) => (dryRun ? 'Dry run' : autoSubmit ? 'Sends by itself' : 'Asks first')
 
 // What a run needs that is filled in here: the step it belongs to, in a few words, and its field.
 export const TO_ADD: Record<string, { pane: StepId; text: string; field: string } | undefined> = {
   country: { pane: 'find', text: 'Choose a country', field: 'run-country' },
   searches: { pane: 'find', text: 'Add a search', field: 'run-searches' },
   preferences: { pane: 'score', text: 'Say what you want', field: 'run-wants' },
+}
+
+// What a run needs that is filled in on the Settings page. The details are next to each other there: several count as one thing to do.
+const DETAILS: Record<string, string | undefined> = { name: 'Add your name', email: 'Add your email', phone: 'Add your phone' }
+
+/** What is left to do before a run, one entry for each place to go; `item` is what it leads to. */
+function toDo(blocking: MissingItem[]): { text: string; about: string; item: MissingItem }[] {
+  const details = blocking.filter((item) => DETAILS[item.key])
+  return blocking
+    .filter((item) => !details.includes(item) || item === details[0])
+    .map((item) => {
+      if (item === details[0] && details.length > 1) return { text: 'Add your details', about: details.map((d) => d.label).join(', '), item }
+      return { text: TO_ADD[item.key]?.text ?? DETAILS[item.key] ?? (item.key === 'masters' ? 'Add your CV' : item.label), about: item.why, item }
+    })
 }
 
 interface Props {
@@ -119,12 +116,15 @@ export function RunDialog({
   /** The first thing a step still needs. */
   const toAdd = (id: RunPane) => missing.map((item) => TO_ADD[item.key]).find((add) => add?.pane === id)
 
-  /** What stands under a name on the left: how it is set up, or what it still needs. */
-  function under(id: RunPane): string {
-    if (id === 'daily') return schedule.data?.installed ? `Every day at ${schedule.data.at}` : 'Off'
-    if (!settings) return ''
-    if (id === 'models') return settings.providers.default === 'codex' ? 'Codex' : 'Claude'
-    return toAdd(id)?.text ?? inShort(id, settings, choice.dryRun)
+  /** The same, only for a step that is ticked: the others do not have to be ready. */
+  const needed = (id: RunPane) => (ticked.some((step) => step.id === id) ? toAdd(id) : undefined)
+
+  /** What stands beside a name on the left: only what matters without opening it. */
+  function note(id: RunPane): string {
+    if (id === 'daily') return schedule.data?.installed ? (schedule.data.at ?? 'On') : 'Off'
+    if (id === 'models' && settings) return settings.providers.default === 'codex' ? 'Codex' : 'Claude'
+    if (id === 'apply' && settings) return howItSends(settings.submit.auto_submit, choice.dryRun)
+    return ''
   }
 
   async function start() {
@@ -169,20 +169,21 @@ export function RunDialog({
 
   const entry = (id: RunPane, title: string, tick?: React.ReactNode) => {
     const { count, text } = id === 'daily' || id === 'models' ? NOTHING : waiting(id, overview)
+    const quiet = pane === id ? 'text-muted-foreground md:text-foreground/70' : 'text-muted-foreground' // darker on the grey of the open row
+    const need = needed(id)
     return (
       <li key={id} className={cn('flex items-center rounded-lg hover:bg-muted/60 has-[button[data-row]:focus-visible]:bg-muted/60', pane === id && 'md:bg-muted md:hover:bg-muted')}>
         {tick}
-        <button type="button" data-row aria-current={pane === id ? 'true' : undefined} onClick={() => show(id, toAdd(id)?.field)} className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{title}</span>
-            <span className={cn('block truncate text-xs text-muted-foreground', toAdd(id) && 'text-amber-700 dark:text-amber-400')}>{under(id)}</span>
-          </span>
+        <button type="button" data-row aria-current={pane === id ? 'true' : undefined} onClick={() => show(id, need?.field)} className="flex min-h-9 pointer-coarse:min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+          <span className="truncate text-sm">{title}</span>
+          {need && <span role="img" aria-label={need.text} title={need.text} className="size-1.5 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400" />}
+          <span className={cn('ml-auto shrink-0 text-xs', quiet)}>{note(id)}</span>
           {count > 0 && (
-            <span title={text} className="text-xs text-muted-foreground tabular-nums">
+            <span title={text} className={cn('text-xs tabular-nums', quiet)}>
               {count}
             </span>
           )}
-          <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+          <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground md:hidden" />
         </button>
       </li>
     )
@@ -214,22 +215,24 @@ export function RunDialog({
         }}
       >
         <div className="space-y-1.5 border-b px-5 py-4 pr-12">
-          <DialogTitle>Run</DialogTitle>
-          <DialogDescription>Settings are saved for every run, the daily run included.</DialogDescription>
+          <div className="flex items-center gap-1.5">
+            <DialogTitle>Choose what to run</DialogTitle>
+            <Help of="running" text={ABOUT} />
+          </div>
+          <DialogDescription className="sr-only">{ABOUT}</DialogDescription>
           {overview?.limit_hit && <p className="text-sm text-destructive">The subscription limit was reached today: steps that use a model stop early.</p>}
         </div>
 
-        <div className="grid min-h-0 flex-1 md:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 md:grid-cols-[13rem_minmax(0,1fr)]">
           <nav aria-label="Steps" className={cn('min-h-0 overflow-y-auto p-2 md:border-r', inPane && 'max-md:hidden')}>
-            <div className="flex items-center gap-3 px-2.5 py-1.5 text-xs text-muted-foreground">
-              <span className="mr-auto">Tick to run, click to set up</span>
-              <button type="button" className="cursor-pointer underline underline-offset-4 hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-1" onClick={() => onChoice({ steps: STEPS.map((s) => s.id) })}>
-                All
-              </button>
-              <button type="button" className="cursor-pointer underline underline-offset-4 hover:text-foreground pointer-coarse:min-h-11 pointer-coarse:px-1" onClick={() => onChoice({ steps: [] })}>
-                None
-              </button>
-            </div>
+            <Label className="min-h-9 cursor-pointer gap-2.5 px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground pointer-coarse:min-h-11">
+              <Checkbox
+                aria-label="All steps"
+                checked={ticked.length === STEPS.length ? true : ticked.length > 0 ? 'indeterminate' : false}
+                onCheckedChange={(on) => onChoice({ steps: on === true ? STEPS.map((s) => s.id) : [] })}
+              />
+              Steps
+            </Label>
             <ol>
               {STEPS.map((step) =>
                 entry(
@@ -239,12 +242,7 @@ export function RunDialog({
                     className="ml-2.5"
                     aria-label={`Run ${step.title}`}
                     checked={choice.steps.includes(step.id)}
-                    onCheckedChange={() => {
-                      leavePane(() => {
-                        onChoice({ steps: STEPS.map((s) => s.id).filter((id) => (id === step.id) !== choice.steps.includes(id)) })
-                        onPane(step.id)
-                      })
-                    }}
+                    onCheckedChange={() => onChoice({ steps: STEPS.map((s) => s.id).filter((id) => (id === step.id) !== choice.steps.includes(id)) })}
                   />,
                 ),
               )}
@@ -257,12 +255,15 @@ export function RunDialog({
               <ArrowLeftIcon /> Steps
             </Button>
             <div className="flex min-h-7 items-center justify-between gap-2">
-              <h3 className="font-medium">{current.title}</h3>
+              <div className="flex items-center gap-1.5">
+                <h3 className="font-medium">{current.title}</h3>
+                <Help of={current.title} text={current.about} />
+              </div>
               {pane !== 'daily' && settings && (
                 <TextToggle of={current.title} on={asText} onClick={() => (asText ? leavePane() : openText())} />
               )}
             </div>
-            {asText ? <p className="text-sm text-muted-foreground">settings.yaml</p> : current.about && <p className="text-sm text-muted-foreground">{current.about}</p>}
+            {asText && <p className="text-sm text-muted-foreground">settings.yaml</p>}
             <div className="mb-2" />
             {pane === 'daily' ? (
               <DailyRun schedule={schedule.data} onChange={schedule.refresh} missing={missing.length} />
@@ -318,44 +319,34 @@ export function RunDialog({
             </AlertDescription>
           </Alert>
         )}
-        {configErrors.length === 0 && blocking.length > 0 && (
-          <Alert className="rounded-none border-x-0 border-b-0 border-amber-500/40 bg-amber-500/5 text-amber-900 dark:text-amber-200">
-            <OctagonAlertIcon />
-            <AlertTitle>Fill these in first: the steps you ticked use them</AlertTitle>
-            <AlertDescription className="text-amber-900/80 dark:text-amber-200/80">
-              <ul className="space-y-1">
-                {blocking.map((item) => {
+        <div className="flex items-center gap-x-4 gap-y-2 border-t px-5 py-3 max-sm:flex-col max-sm:items-stretch">
+          <div role="status" className={cn('min-w-0 text-xs text-muted-foreground sm:flex-1', nowhere && 'text-destructive')}>
+            {nowhere ? (
+              'Find jobs needs a site or a company to search.'
+            ) : busy ? (
+              'Something is running: wait for it, or stop it.'
+            ) : configErrors.length > 0 ? (
+              'Fix the config to run.'
+            ) : asText ? (
+              'Save or close the text to run.'
+            ) : ticked.length === 0 ? (
+              'Tick a step to run.'
+            ) : blocking.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-amber-700 dark:text-amber-400">To run:</span>
+                {toDo(blocking).map(({ text, about, item }) => {
                   const add = TO_ADD[item.key]
                   return (
-                    <li key={item.key} className="flex flex-wrap items-center gap-x-2">
-                      <span className="font-medium">{item.label}</span>
-                      <span className="text-xs">({item.why})</span>
-                      <Button size="sm" variant="link" className="h-auto p-0" onClick={() => (add ? show(add.pane, add.field) : onFill(item))}>
-                        {item.where}
-                      </Button>
-                    </li>
+                    <Button key={item.key} variant="link" title={about} className="h-auto p-0 text-xs underline" onClick={() => (add ? show(add.pane, add.field) : leavePane(() => onFill(item)))}>
+                      {text}
+                    </Button>
                   )
                 })}
-              </ul>
-            </AlertDescription>
-          </Alert>
-        )}
-        <div className="flex items-center gap-4 border-t px-5 py-3">
-          <p className={cn('min-w-0 flex-1 text-xs text-muted-foreground', nowhere && 'text-destructive')}>
-            {nowhere
-              ? 'Find jobs needs a site or a company to search.'
-              : busy
-                ? 'Something is running: wait for it, or stop it.'
-                : configErrors.length > 0
-                  ? 'Fix the config to run.'
-                  : asText
-                    ? 'Save or close the text to run.'
-                    : blocking.length > 0
-                      ? `${blocking.length} to fill in first.`
-                      : ''}
-          </p>
+              </div>
+            ) : null}
+          </div>
           <Button disabled={busy || starting || nowhere || asText || ticked.length === 0 || configErrors.length > 0 || blocking.length > 0} onClick={() => leavePane(() => void start())}>
-            <PlayIcon /> Run {ticked.length} step{ticked.length === 1 ? '' : 's'}
+            <PlayIcon /> Run{ticked.length > 0 && ` ${ticked.length} step${ticked.length === 1 ? '' : 's'}`}
           </Button>
         </div>
       </DialogContent>

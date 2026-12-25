@@ -142,7 +142,7 @@ at that step):
 | `stages.score`, `calls_a_day` | 15 | one call per job |
 | `stages.draft`, `calls_a_day` | 4 | one call per CV, and one more for each retry (up to 3) when a draft fails its checks |
 | `stages.judge`, `calls_a_day` | 4 | one call per draft that passes the fact check |
-| `gate.max_drafts_per_run` (Write CV → *CVs per run*) | 1 | |
+| `gate.max_drafts_per_run` (Tailor CV → *CVs per run*) | 1 | |
 
 A first run then looks something like this (your numbers will differ):
 
@@ -163,7 +163,7 @@ run: here 173 postings to score.
 > **Nothing to review after the first run?** A job needs a score of at least 70 (Score → *Passing score*)
 > to be tailored, and with a low cap only the newest few postings are scored. The caps count calls per
 > day, so to try again today raise the score cap (say to 30), open **Run** and tick only *Score* and
-> *Write CV*; each run scores the next postings in line. Or lower the threshold, or let
+> *Tailor CV*; each run scores the next postings in line. Or lower the threshold, or let
 > tomorrow's run go on.
 
 ## Setup guide
@@ -245,7 +245,7 @@ The defaults work. In **Run**, each under the step it belongs to:
 - The work you want, in plain words, which every job is scored against with your CV, and the passing score
   (Score). The sparkle button there drafts it from your CVs and searches, in one model call, for you to edit
   and save; add your deal-breakers yourself, as it never guesses them. A title or company you never want is better left out in Find jobs: it is then not scored at all.
-- How many CVs to tailor per run (Write CV).
+- How many CVs to tailor per run (Tailor CV).
 - The score from which a job needs no second look (Approve CV). It approves the CV and, if you turn on
   *Send without asking* (Apply), sends the application too. One with something to check always waits for you.
 - The provider: `claude` or `codex` (Models).

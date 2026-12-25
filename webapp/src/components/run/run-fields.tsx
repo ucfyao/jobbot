@@ -126,20 +126,21 @@ interface SettingProps {
   path: string // in settings.yaml
   title: string
   hint?: React.ReactNode
+  explain?: boolean // a `?` with what settings.yaml says about it; only when that says more than the title
 }
 
 /** A number in settings.yaml, by its path. */
-export function NumberRow({ config, path, value, title, hint, disabled, ...pick }: SettingProps & { value: number; disabled?: boolean; options: number[]; min: number; max: number; text: (n: number) => string }) {
+export function NumberRow({ config, path, value, title, hint, explain, disabled, ...pick }: SettingProps & { value: number; disabled?: boolean; options: number[]; min: number; max: number; text: (n: number) => string }) {
   return (
-    <Row title={title} help={config.help(`settings.${path}`)} hint={hint} errors={config.problemsAt(path)}>
+    <Row title={title} help={explain ? config.help(`settings.${path}`) : undefined} hint={hint} errors={config.problemsAt(path)}>
       <NumberPick label={title} value={value} disabled={disabled} onChange={(n) => config.save('settings.yaml', path, n)} {...pick} />
     </Row>
   )
 }
 
-export function SwitchRow({ config, path, value, title, hint }: SettingProps & { value: boolean }) {
+export function SwitchRow({ config, path, value, title, hint, explain }: SettingProps & { value: boolean }) {
   return (
-    <Row title={title} help={config.help(`settings.${path}`)} hint={hint} errors={config.problemsAt(path)}>
+    <Row title={title} help={explain ? config.help(`settings.${path}`) : undefined} hint={hint} errors={config.problemsAt(path)}>
       <Switch checked={value} onCheckedChange={(on) => config.save('settings.yaml', path, on)} aria-label={title} />
     </Row>
   )

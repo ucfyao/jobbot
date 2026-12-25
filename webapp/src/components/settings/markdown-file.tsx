@@ -66,7 +66,7 @@ export function MarkdownFile({ id, file, label, placeholder, draft, notes, requi
 
   if (!text.text.trim())
     return (
-      <button id={id} type="button" className="min-h-20 w-full cursor-text rounded-lg border border-input px-2.5 py-2 text-left align-top text-sm text-muted-foreground hover:border-ring focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none dark:bg-input/30" onClick={() => onEditing(true)}>
+      <button id={id} type="button" className="min-h-20 w-full cursor-text rounded-lg border border-input px-2.5 py-2 text-left align-top text-sm text-muted-foreground hover:border-ring focus:border-ring focus:ring-3 focus:ring-ring/50 focus:outline-none dark:bg-input/30" onClick={() => onEditing(true)}>
         {placeholder}
       </button>
     )

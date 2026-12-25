@@ -52,23 +52,30 @@ export function FindPane({ config, settings }: Props) {
   const cvs = (config.view?.files ?? []).filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name.slice(8, -3))
   const noIndeed = search.sites.includes('indeed') && config.view?.indeed_available === false
   const leaveOut = (title: string, path: 'exclude_titles' | 'exclude_companies', placeholder: string) => (
-    <Row title={title} help={config.help(`settings.search.${path}`)} wide errors={config.problemsAt(`search.${path}`)}>
+    <Row title={title} wide errors={config.problemsAt(`search.${path}`)}>
       <TagInput aria-label={title} placeholder={placeholder} value={search[path]} onChange={(v) => void save(`search.${path}`, v)} />
     </Row>
   )
 
   return (
     <div>
-      <Row title="Where you look for work" help={config.help('settings.search.country')} wide errors={PLACE.flatMap(({ part }) => config.problemsAt(`search.${part}`))}>
+      <div className="py-2">
         <div className="grid gap-2 sm:grid-cols-3">
           {PLACE.map(({ part, label, placeholder }) => (
-            <TextField key={part} id={`run-${part}`} label={label} placeholder={placeholder} quiet={false} list={part === 'country' ? COUNTRY_LIST : undefined} value={search[part]} onSave={(v) => save(`search.${part}`, v)} />
+            <div key={part}>
+              <div className="mb-1.5 flex items-center gap-1.5 text-sm">
+                <label htmlFor={`run-${part}`}>{label}</label>
+                {part === 'country' && <Help of={label} text={config.help('settings.search.country')} />}
+              </div>
+              <TextField id={`run-${part}`} label={label} placeholder={placeholder} quiet={false} list={part === 'country' ? COUNTRY_LIST : undefined} value={search[part]} onSave={(v) => save(`search.${part}`, v)} />
+              <Problems errors={config.problemsAt(`search.${part}`)} />
+            </div>
           ))}
         </div>
         <CountryList />
-      </Row>
+      </div>
       <Searches config={config} queries={search.queries} where={search} cvs={cvs} />
-      <Row title="Sites" help={config.help('settings.search.sites')} hint={noIndeed && `Indeed has no site in ${search.country}: a run skips it.`} wide errors={config.problemsAt('search.sites')}>
+      <Row title="Sites" hint={noIndeed && `Indeed has no site in ${search.country}: a run skips it.`} wide errors={config.problemsAt('search.sites')}>
         <div className="flex flex-wrap gap-2">
           {SITES.map(({ id, title }) => {
             const on = search.sites.includes(id)
@@ -89,9 +96,9 @@ export function FindPane({ config, settings }: Props) {
 }
 
 const PLACE = [
-  { part: 'country', label: 'Country', placeholder: 'Country' },
-  { part: 'region', label: 'State or region', placeholder: 'State or region (optional)' },
-  { part: 'city', label: 'City', placeholder: 'City (optional)' },
+  { part: 'country', label: 'Country', placeholder: 'e.g. Australia' },
+  { part: 'region', label: 'State or region', placeholder: 'Optional' },
+  { part: 'city', label: 'City', placeholder: 'Optional' },
 ] as const
 
 const BLANK: SearchQuery = { keywords: '', country: '', region: '', city: '', remote_ok: true, enabled: true, master: '' }
@@ -103,6 +110,8 @@ function Searches({ config, queries, where, cvs }: { config: Config; queries: Se
   const [open, setOpen] = useState<number | 'new' | null>(null)
   const save = (next: SearchQuery[], toFile: unknown = next) => config.save('settings.yaml', 'search.queries', next, toFile)
   const change = (i: number, part: Partial<SearchQuery>) => save(queries.map((q, j) => (j === i ? { ...q, ...part } : q)))
+
+  const first = open === null && !queries.some((q) => q.enabled) // a run needs one: its form is there from the start
 
   const [suggesting, setSuggesting] = useState(false)
   const [suggested, setSuggested] = useState<SearchSuggestion[] | null>(null)
@@ -129,15 +138,14 @@ function Searches({ config, queries, where, cvs }: { config: Config; queries: Se
   return (
     <div className="py-2">
       <div className="mb-1 flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-sm">
-          Searches
-          <Help of="Searches" text={config.help('settings.search.queries')} />
-        </span>
+        <span className="text-sm">Searches</span>
         <div className="-mr-2 flex items-center">
           {!suggested && <FromCv config={config} label="Suggest from your CV" of="Searches" busy={suggesting} onClick={() => void suggest()} />}
-          <Button id="run-searches" variant="ghost" size="sm" onClick={() => setOpen('new')}>
-            <PlusIcon /> Add
-          </Button>
+          {!first && (
+            <Button id="run-searches" variant="ghost" size="sm" onClick={() => setOpen('new')}>
+              <PlusIcon /> Add
+            </Button>
+          )}
         </div>
       </div>
       <ul>
@@ -174,6 +182,7 @@ function Searches({ config, queries, where, cvs }: { config: Config; queries: Se
           </li>
         ))}
       </ul>
+      {first && <SearchFields id="run-searches" query={BLANK} cvs={cvs} onSave={(next) => void add([next])} />}
       {open === 'new' && (
         <SearchFields
           query={BLANK}
@@ -228,30 +237,33 @@ function Suggested({ searches, showCv, onAdd, onCancel }: { searches: SearchSugg
   )
 }
 
-function SearchFields({ query, cvs, onSave, onCancel, onDelete }: { query: SearchQuery; cvs: string[]; onSave: (q: SearchQuery) => void; onCancel: () => void; onDelete?: () => void }) {
+/** The form of one search. Without `onCancel` it is always there: it does not take the focus by itself, and is only a job title until something is typed. */
+function SearchFields({ id, query, cvs, onSave, onCancel, onDelete }: { id?: string; query: SearchQuery; cvs: string[]; onSave: (q: SearchQuery) => void; onCancel?: () => void; onDelete?: () => void }) {
   const [draft, setDraft] = useState(query)
-  useUnsaved('a search', JSON.stringify(draft) !== JSON.stringify(query))
+  const typed = JSON.stringify(draft) !== JSON.stringify(query)
+  useUnsaved('a search', typed)
   const keywords = draft.keywords.trim()
+  const brief = !onCancel && !typed
+  const submit = (
+    <Button type="submit" size="sm" disabled={!keywords}>
+      {onDelete ? 'Save' : 'Add'}
+    </Button>
+  )
   return (
     <form
-      data-escape="own"
-      className="my-1 space-y-3 rounded-lg border p-3"
+      data-escape={onCancel && 'own'}
+      className={cn('my-1 space-y-3', onCancel && 'rounded-lg border p-3')}
       onSubmit={(e) => {
         e.preventDefault()
         if (keywords) onSave({ ...draft, keywords })
       }}
-      onKeyDown={(e) => e.key === 'Escape' && onCancel()}
+      onKeyDown={(e) => e.key === 'Escape' && onCancel?.()}
     >
-      <div className="grid gap-2 sm:grid-cols-2">
-        <Input autoFocus aria-label="Job title" placeholder="Job title" value={draft.keywords} onChange={(e) => setDraft({ ...draft, keywords: e.target.value })} />
-        <Input
-          aria-label="City for this search"
-          placeholder="City, only for this search (optional)"
-          value={draft.city}
-          onChange={(e) => setDraft({ ...draft, city: e.target.value })}
-        />
+      <div className={cn('grid items-center gap-2', brief ? 'grid-cols-[minmax(0,1fr)_auto]' : 'sm:grid-cols-2')}>
+        <Input id={id} autoFocus={onCancel !== undefined} aria-label="Job title" placeholder="Job title" value={draft.keywords} onChange={(e) => setDraft({ ...draft, keywords: e.target.value })} />
+        {brief ? submit : <Input aria-label="City for this search" placeholder="City (optional)" value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} />}
       </div>
-      {(cvs.length > 1 || draft.master) && (
+      {!brief && (cvs.length > 1 || draft.master) && (
         <Pick
           label="CV to score its jobs with"
           value={draft.master || '-default'}
@@ -263,19 +275,19 @@ function SearchFields({ query, cvs, onSave, onCancel, onDelete }: { query: Searc
           onChange={(v) => setDraft({ ...draft, master: v === '-default' ? '' : v })}
         />
       )}
-      <div className="flex items-center gap-2">
+      <div className={cn('flex items-center gap-2', brief && 'hidden')}>
         <Label className="mr-auto cursor-pointer gap-2 font-normal">
           <Checkbox checked={draft.remote_ok} onCheckedChange={(on) => setDraft({ ...draft, remote_ok: on === true })} /> Remote too
         </Label>
         {onDelete && (
           <IconAction label="Delete" of={`the search ${query.keywords}`} icon={<Trash2Icon />} danger onClick={onDelete} />
         )}
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" size="sm" disabled={!keywords}>
-          {onDelete ? 'Save' : 'Add'}
-        </Button>
+        {onCancel && (
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        {!brief && submit}
       </div>
     </form>
   )
@@ -293,8 +305,8 @@ function Companies({ config, employers }: { config: Config; employers: Employers
   return (
     <>
       <Row title="Companies you follow" help="Their own job boards are searched directly, whatever sites are on.">
-        <Button variant="outline" className="w-full" aria-expanded={shown} onClick={() => setShown(!shown)}>
-          {shown ? 'Done' : `Edit ${count}`}
+        <Button variant="outline" className="w-full" aria-expanded={shown} aria-label={shown || count > 0 ? undefined : 'Add companies you follow'} onClick={() => setShown(!shown)}>
+          {shown ? 'Done' : count > 0 ? `Edit ${count}` : 'Add'}
         </Button>
       </Row>
       {shown && (

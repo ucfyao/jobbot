@@ -87,8 +87,8 @@ export function ScorePane({ config, settings: { gate } }: Props) {
         notes
         config={config}
       />
-      <NumberRow config={config} path="gate.match_threshold" value={gate.match_threshold} title="Passing score" options={[60, 65, 70, 75, 80]} min={0} max={100} text={andUp} />
-      <SwitchRow config={config} path="gate.drop_high_ghost_risk" value={gate.drop_high_ghost_risk} title="Leave out likely ghost jobs" />
+      <NumberRow config={config} path="gate.match_threshold" value={gate.match_threshold} title="Passing score" explain options={[60, 65, 70, 75, 80]} min={0} max={100} text={andUp} />
+      <SwitchRow config={config} path="gate.drop_high_ghost_risk" value={gate.drop_high_ghost_risk} title="Leave out likely ghost jobs" explain />
     </div>
   )
 }
@@ -106,6 +106,7 @@ export function ApprovePane({ config, settings: { submit }, overview, onReview }
         path="submit.auto_min_score"
         value={submit.auto_min_score}
         title="Approve from score"
+        explain
         hint={submit.auto_submit && 'Apply sends from this score too'}
         options={HIGH_SCORES}
         min={0}
@@ -151,7 +152,7 @@ export function ApplyPane({ config, settings: { submit }, choice, onChoice, onSc
       <Row title="Dry run" help="Fill in the forms and send nothing. This is for runs you start here; the daily run never applies.">
         <Switch checked={choice.dryRun} onCheckedChange={(dryRun) => onChoice({ dryRun })} aria-label="Dry run" />
       </Row>
-      <SwitchRow config={config} path="submit.auto_submit" value={submit.auto_submit} title="Send without asking" hint={submit.auto_submit && choice.dryRun && 'Not in a dry run'} />
+      <SwitchRow config={config} path="submit.auto_submit" value={submit.auto_submit} title="Send without asking" explain hint={submit.auto_submit && choice.dryRun && 'Not in a dry run'} />
       {submit.auto_submit && (
         <Row title="Send from score" hint="The score Approve CV uses">
           <Button variant="link" className="px-0" onClick={onScore}>
