@@ -6,12 +6,13 @@ Change them only deliberately: every layer depends on them.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 
 class Platform(StrEnum):
@@ -194,15 +195,66 @@ class ApplyRun(BaseModel):
 # ── Candidate profile ────────────────────────────────────────────────────────
 
 
+class Address(BaseModel):
+    """Where the person lives, for forms that ask (Workday, Breezy). All optional."""
+
+    street: str = ""
+    city: str = ""
+    region: str = ""  # state / province / county
+    postal_code: str = ""
+    country: str = ""
+
+
 class Personal(BaseModel):
-    # May be empty while the person fills the file in; facts/readiness.py says which stages need it.
-    full_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
+    # Each may be empty while the person fills the file in; facts/readiness.py says which stages need it.
+    first_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
+    last_name: Annotated[str, StringConstraints(strip_whitespace=True)] = ""
     email: str = ""
-    phone: str = ""
-    location: str = ""
+    phone_country_code: str = ""  # "+61", "+1", "+44"
+    phone: str = ""  # the number without the country code
+    location: str = ""  # where the person lives, free text
     linkedin_url: str = ""
     github_url: str = ""
     website_url: str = ""
+    address: Address = Field(default_factory=Address)
+
+    @field_validator("phone_country_code")
+    @classmethod
+    def _code(cls, value: str) -> str:
+        value = value.strip()
+        if value and not re.fullmatch(r"\+\d{1,3}", value):
+            raise ValueError('phone_country_code is a + and 1 to 3 digits, e.g. "+44"')
+        return value
+
+    @field_validator("phone")
+    @classmethod
+    def _number(cls, value: str) -> str:
+        value = value.strip()
+        if value.startswith("+"):
+            raise ValueError("write the country code in phone_country_code, and the number here without it")
+        if re.search(r"[^\d\s\-().]", value):
+            raise ValueError("a phone number holds digits, spaces, dashes and brackets only")
+        return value
+
+    @property
+    def full_name(self) -> str:
+        """First name, then last name: how English CVs and forms write a name in one field."""
+        return " ".join(part for part in (self.first_name, self.last_name) if part)
+
+    @property
+    def phone_digits(self) -> str:
+        """The number without its country code, digits only: for a form that asks for the code apart."""
+        return re.sub(r"\D", "", self.phone)
+
+    @property
+    def phone_international(self) -> str:
+        """The code and the number with no spaces ("+447700900123"): for a form with one phone field."""
+        return f"{self.phone_country_code}{self.phone_digits}" if self.phone_digits else ""
+
+    @property
+    def phone_display(self) -> str:
+        """As the CV header shows it: the code, a space, the number as the person wrote it."""
+        return " ".join(part for part in (self.phone_country_code, self.phone) if part) if self.phone else ""
 
 
 class ResumeFacts(BaseModel):
