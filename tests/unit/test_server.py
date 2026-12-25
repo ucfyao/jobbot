@@ -674,6 +674,22 @@ def test_forms_wait_for_the_letter_unless_the_person_says_otherwise(
     assert task["label"] == "apply (dry run)" and task["summary"].startswith("applied 0, filled in 1")
 
 
+def test_apply_does_not_wait_for_letters_whose_calls_are_off(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[bool] = []
+
+    async def apply_ready(settings, conn, material, *, need_letter, **options):  # noqa: ANN001, ANN003, ANN202
+        asked.append(need_letter)
+        return ApplyReport(filled=1)
+
+    monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
+    body = {"name": "settings.yaml", "values": {"stages.cover.calls_a_day": 0}}
+    assert client.patch("/api/config/values", json=body).status_code == 200
+    client.post("/api/runs", json={"stages": ["apply"]})
+    assert [s["stage"] for s in settle(client)["stages"]] == ["apply"] and asked == [False]
+
+
 def test_a_run_waiting_for_the_person_can_be_stopped(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -699,9 +715,10 @@ def test_a_run_waiting_for_the_person_can_be_stopped(
     assert settle(client)["stopping"] is False
 
 
-def test_marking_ready_writes_no_letter_when_that_is_off(client: TestClient, db) -> None:  # noqa: ANN001
+@pytest.mark.parametrize("off", [{"draft.cover_on_ready": False}, {"stages.cover.calls_a_day": 0}])
+def test_marking_ready_writes_no_letter_when_that_is_off(client: TestClient, db, off: dict) -> None:  # noqa: ANN001
     a = add(db, 1, 90)
-    body = {"name": "settings.yaml", "values": {"draft.cover_on_ready": False}}
+    body = {"name": "settings.yaml", "values": off}
     assert client.patch("/api/config/values", json=body).status_code == 200
     assert client.post("/api/review", json={"application_ids": [a], "decision": "ready"}).json()[0]["status"]
     assert client.get("/api/task").json() is None

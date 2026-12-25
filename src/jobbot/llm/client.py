@@ -18,7 +18,7 @@ from jobbot.llm.claude_cli import ClaudeCLI
 from jobbot.llm.codex_cli import CodexCLI
 from jobbot.llm.provider import AgentResult, Provider, UsageLimitError
 from jobbot.llm.quota import QuotaGuard
-from jobbot.settings import Settings, StageName
+from jobbot.settings import RECOMMENDED_MODELS, Settings, StageName
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -57,11 +57,15 @@ class LLM:
         self.cache = cache if cache is not None else Cache(settings.data.cache / "llm")
 
     def route(self, stage: str) -> tuple[Provider, str | None]:
-        """The provider and model configured for `stage`."""
+        """The provider and model for `stage`: the ones configured, else the default program and, on Claude,
+        the model recommended for the step."""
         cfg = self.settings.providers
         stage_cfg = self.settings.stages.get(cast(StageName, stage))
         name = (stage_cfg.provider if stage_cfg else None) or cfg.default
-        return self.providers[name], model_for(name, stage_cfg.model if stage_cfg else None)
+        model = model_for(name, stage_cfg.model if stage_cfg else None)
+        if not model and name == "claude":
+            model = RECOMMENDED_MODELS.get(cast(StageName, stage))
+        return self.providers[name], model or None
 
     def _key(self, kind: str, provider: Provider, model: str | None, system: str, prompt: str) -> str:
         return Cache.key(kind, provider.name, model or "", system, prompt)

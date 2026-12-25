@@ -421,7 +421,7 @@ def create_app(settings: Settings, static: Path | None = None, config_dir: Path 
         done = [m.application_id for m in moved if m.status]
         # What they need next is made now, or once the current run has ended: a cover letter for one to
         # apply to (as `jobbot review --ready` does), a CV for one that was not a match.
-        if done and target == Status.READY and settings.draft.cover_on_ready:
+        if done and target == Status.READY and settings.writes_letters:
             tasks.follow(
                 "cover letters",
                 lambda: _stages_work(settings, ["cover"], config_dir=folder),
@@ -1216,7 +1216,7 @@ def _apply_stage(  # noqa: ANN202
             dry_run=dry_run,
             limit=settings.submit.max_per_run if only is None else None,
             only=only,
-            need_letter=letters and settings.draft.cover_on_ready,
+            need_letter=letters and settings.writes_letters,
             warn=lambda text: progress.item("apply", "warn", text),
             hold=task.hold,
         )

@@ -88,6 +88,8 @@ def test_a_step_brings_what_it_needs_to_be_run_alone() -> None:
     assert complete(["track", "apply"], on) == ["cover", "apply", "track"]
     assert complete(["apply"], on, letters=False) == ["apply"]
     assert complete(["draft", "apply"], off) == ["draft", "apply"]
+    no_calls = Settings.model_validate({"stages": {"cover": {"calls_a_day": 0}}})
+    assert complete(["draft", "apply"], no_calls) == ["draft", "apply"]  # a letter would never be written
     assert complete(["cover"], off) == ["cover"]  # asked for by name
     assert complete(["discover", "track"], on) == ["discover", "track"]
 

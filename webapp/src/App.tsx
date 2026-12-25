@@ -587,7 +587,7 @@ export default function App() {
   }
 
   const settings = config.data?.settings
-  const letters = settings?.draft.cover_on_ready ?? false
+  const letters = settings ? settings.draft.cover_on_ready && settings.stages.cover?.calls_a_day !== 0 : false // settings.py writes_letters
   const submit = settings?.submit
   const sendsItself = Boolean(submit?.auto_submit && (open?.score ?? 0) >= submit.auto_min_score && !open?.risk_flags.length)
 

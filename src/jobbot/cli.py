@@ -278,7 +278,7 @@ def draft(
         + (f"  approved {report.approved}" if report.approved else "")
     )
     _problems(report.errors, report.stopped)
-    if settings.draft.cover_on_ready and report.approved:
+    if settings.writes_letters and report.approved:
         _write_covers(settings, conn)
     conn.close()
 
@@ -317,7 +317,7 @@ def review(
             typer.echo(f"{app_id} -> {WORDS[moved.status]}")
         except (InvalidTransition, KeyError) as error:
             typer.secho(f"{app_id}: {error}", fg=typer.colors.RED)
-    if settings.draft.cover_on_ready and any(decision == "ready" for _, decision in moves):
+    if settings.writes_letters and any(decision == "ready" for _, decision in moves):
         _write_covers(settings, conn)
     if not moves:
         for app in repo.list_applications(conn, [Status.DRAFTED]):
@@ -410,7 +410,7 @@ def apply_cmd(
     _stop_if_blocked(["apply"])
     material = _material()
     conn = connect(settings.data.db)
-    letters = settings.draft.cover_on_ready
+    letters = settings.writes_letters
     if letters and repo.count_pending(conn, repo.Stage.COVER):
         _write_covers(settings, conn)
 

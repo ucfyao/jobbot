@@ -75,8 +75,31 @@ def test_a_model_of_the_other_program_is_not_passed_on(
 async def test_unconfigured_stage_uses_default(conn: sqlite3.Connection, tmp_path: Path) -> None:
     claude = FakeProvider(["ok"])
     llm = make(conn, tmp_path, claude)
-    await llm.complete_text("cover", "write")
+    await llm.complete_text("mail", "read")
     assert claude.calls[0].model is None
+
+
+@pytest.mark.parametrize(
+    ("default", "stage", "used"),
+    [
+        ("claude", StageSettings(), ("claude", "opus")),  # nothing set: the recommended one
+        ("claude", StageSettings(model="haiku"), ("claude", "haiku")),
+        ("claude", StageSettings(provider="codex"), ("codex", None)),  # its own default, not opus
+        ("claude", StageSettings(provider="codex", model="opus"), ("codex", None)),
+        ("codex", StageSettings(), ("codex", None)),
+        ("codex", StageSettings(provider="claude"), ("claude", "opus")),
+        ("codex", StageSettings(provider="claude", model="gpt-x"), ("claude", "opus")),  # and back again
+        ("claude", StageSettings(model=""), ("claude", "opus")),
+    ],
+)
+def test_the_model_of_a_step(
+    conn: sqlite3.Connection, tmp_path: Path, default: str, stage: StageSettings, used: tuple[str, str | None]
+) -> None:
+    settings = Settings.model_validate({"providers": {"default": default}, "stages": {"draft": stage}})
+    providers = {"claude": FakeProvider(), "codex": FakeProvider()}
+    llm = LLM(settings, conn, providers=providers, cache=Cache(tmp_path))  # type: ignore[arg-type]
+    provider, model = llm.route("draft")
+    assert (provider, model) == (providers[used[0]], used[1])
 
 
 async def test_cache_hit_costs_no_call(conn: sqlite3.Connection, tmp_path: Path) -> None:
