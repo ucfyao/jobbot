@@ -179,7 +179,7 @@ export function RunDialog({
             {current.about && <p className="text-sm text-muted-foreground">{current.about}</p>}
             <div className="mb-2" />
             {pane === 'daily' ? (
-              <DailyRun schedule={schedule.data} onChange={schedule.refresh} />
+              <DailyRun schedule={schedule.data} onChange={schedule.refresh} missing={missing.length} />
             ) : config.view === null ? (
               <div className="space-y-3">
                 <Skeleton className="h-12" />

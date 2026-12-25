@@ -28,6 +28,13 @@ const ABOUT: Record<string, string> = {
 
 const label = (name: string) => name.replace(/^masters\//, '')
 
+/** Whether Markdown says anything once comments and headings are left out (the server's has_text). */
+const saysSomething = (markdown: string) =>
+  markdown
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .split('\n')
+    .some((line) => line.trim() && !line.trimStart().startsWith('#'))
+
 interface Props {
   name: string // the open file, kept by the app so other pages can open one
   onName: (name: string) => void
@@ -154,6 +161,11 @@ export function FilesSettings({ files: all, groups, onSaved, name: requested, on
                   {!f.exists && <span className="text-xs text-muted-foreground">new</span>}
                 </button>
               ))}
+              {group.title === 'Master CVs' && masters.length === 0 && (
+                <p className="px-2 text-xs text-muted-foreground">
+                  No master CV yet. Add one per kind of role you apply for (for example "main"), and put everything true in it: tailoring only picks and rewords. Already have a CV? Ask Claude with the jobbot-facts skill to turn it into one, from what you give it only.
+                </p>
+              )}
               {group.title === 'Master CVs' && (
                 <form
                   className="flex gap-1 pt-1"
@@ -215,6 +227,12 @@ export function FilesSettings({ files: all, groups, onSaved, name: requested, on
               </ul>
             </AlertDescription>
           </Alert>
+        )}
+
+        {name === 'preferences.md' && saved !== null && !saysSomething(text) && (
+          <p className="text-sm text-muted-foreground">
+            Scoring reads this file. Write what you want and avoid, in plain words: roles and seniority, your field and tools, domains, where and how you work, and the limits a posting must not break.
+          </p>
         )}
 
         <div className="overflow-hidden rounded-lg border">

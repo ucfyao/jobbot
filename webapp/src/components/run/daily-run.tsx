@@ -29,18 +29,26 @@ function draftOf(s: ScheduleView): Draft {
 }
 
 /** The daily run: a macOS launch agent (elsewhere, a command to run once), not a config key. Each save installs it again. */
-export function DailyRun({ schedule, onChange }: { schedule: ScheduleView | null; onChange: () => void }) {
+export function DailyRun({ schedule, onChange, missing }: { schedule: ScheduleView | null; onChange: () => void; missing: number }) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
   const key = JSON.stringify(schedule)
   useEffect(() => setDraft(schedule ? draftOf(schedule) : null), [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!schedule || !draft) return <Skeleton className="h-40" />
+  const unready = missing > 0 && (
+    <p className="text-sm text-amber-700 dark:text-amber-400">
+      {missing} detail{missing === 1 ? '' : 's'} still to fill in: until then each daily run stops before it starts, and the brief says why.
+    </p>
+  )
   if (!schedule.supported)
     return (
-      <Row title={schedule.by_hand_how ?? 'Schedule it yourself'} wide>
-        <code className="block overflow-x-auto rounded-md bg-muted p-3 text-xs break-all whitespace-pre-wrap">{schedule.by_hand}</code>
-      </Row>
+      <div>
+        {unready}
+        <Row title={schedule.by_hand_how ?? 'Schedule it yourself'} wide>
+          <code className="block overflow-x-auto rounded-md bg-muted p-3 text-xs break-all whitespace-pre-wrap">{schedule.by_hand}</code>
+        </Row>
+      </div>
     )
   const was = draftOf(schedule)
   const dirty = draft.on !== was.on || (draft.on && (draft.at !== was.at || String(draft.steps) !== String(was.steps)))
@@ -65,6 +73,7 @@ export function DailyRun({ schedule, onChange }: { schedule: ScheduleView | null
 
   return (
     <div>
+      {unready}
       <Row title="Run every day" hint={schedule.installed && schedule.last_exit ? schedule.last_exit : undefined}>
         <Switch checked={draft.on} onCheckedChange={(on) => setDraft({ ...draft, on })} aria-label="Run every day" />
       </Row>
