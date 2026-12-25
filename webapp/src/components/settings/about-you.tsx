@@ -100,7 +100,7 @@ interface Props {
   onRun: () => void // where the settings of a run have their forms
 }
 
-/** Everything jobbot knows about the person: a block per file, then the settings of a run in short. */
+/** Everything jobbot knows about the person: a block per file. */
 export function AboutYou({ config, view, missing, at, onRun }: Props) {
   const { profile, answers, settings, employers } = view
   const cvs = view.files.filter((f) => f.name.startsWith('masters/') && f.exists).map((f) => f.name)
@@ -115,15 +115,7 @@ export function AboutYou({ config, view, missing, at, onRun }: Props) {
 
   const block = (file: FormFile) => ({ id: BLOCK_OF[file], file, broken: view[VALUES[file]] === null, onSaved: config.reload })
   const needs = new Set(missing.map((item) => item.key))
-  const inRun = (
-    <Button variant="outline" size="sm" onClick={onRun}>
-      Open Run…
-    </Button>
-  )
   const detail = (of: Detail, required = false) => <DetailRow key={of.key} config={config} value={profile?.[of.key] ?? ''} detail={of} required={required} />
-
-  const searches = settings?.search.queries.filter((q) => q.enabled).length ?? 0
-  const companies = employers ? Object.values(employers).reduce((n, list) => n + list.length, 0) : 0
 
   return (
     <div className="space-y-5">
@@ -140,6 +132,10 @@ export function AboutYou({ config, view, missing, at, onRun }: Props) {
           ))}
         </p>
       )}
+
+      {/* Run… has the forms of these two; a file that does not load is put right here. */}
+      {settings === null && <FileSection title="Search and run settings" {...block('settings.yaml')} />}
+      {employers === null && <FileSection title="Companies you follow" {...block('employers.yaml')} />}
 
       <YourCv files={cvs} queries={settings?.search.queries ?? []} onSaved={config.reload} onContact={(contact, replaced) => latest.current && setFound(whatIsNew(latest.current, contact, replaced))} />
 
@@ -212,20 +208,6 @@ export function AboutYou({ config, view, missing, at, onRun }: Props) {
         example={letterExample([profile?.first_name, profile?.last_name].filter(Boolean).join(' '))}
         onSaved={config.reload}
       />
-
-      <FileSection
-        title="Search and run settings"
-        description={
-          settings
-            ? [searches === 1 ? '1 search' : `${searches} searches`, settings.search.city || settings.search.region || settings.search.country, `passing score ${settings.gate.match_threshold}`, settings.submit.auto_submit ? `sends ${settings.submit.auto_min_score} and up by itself` : 'asks before sending']
-                .filter(Boolean)
-                .join(' · ')
-            : undefined
-        }
-        action={inRun}
-        {...block('settings.yaml')}
-      />
-      <FileSection title="Companies you follow" description={companies ? `${companies} ${companies === 1 ? 'company' : 'companies'}, searched directly` : 'None yet'} action={settings && inRun} {...block('employers.yaml')} />
     </div>
   )
 }

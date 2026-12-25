@@ -57,14 +57,13 @@ interface FileSectionProps {
   description?: string
   file: FormFile
   broken: boolean // the file does not load: only its text can be shown
-  action?: React.ReactNode
   inside?: (name: string) => boolean // the unsaved edits its form holds, by name
   onSaved: () => void
   children?: React.ReactNode
 }
 
 /** The block of a file: its form, which turns into the text of the file in place. */
-export function FileSection({ title, description, broken, action, inside = () => false, onSaved, children, ...section }: FileSectionProps) {
+export function FileSection({ title, description, broken, inside = () => false, onSaved, children, ...section }: FileSectionProps) {
   const [open, setOpen] = useState(false)
   const text = broken || open
   return (
@@ -74,10 +73,7 @@ export function FileSection({ title, description, broken, action, inside = () =>
       description={text ? undefined : description}
       action={
         !broken && (
-          <>
-            {!text && action}
-            <TextToggle of={title} on={open} onClick={() => leave(() => setOpen(!open), open ? (name) => name === section.file : inside)} />
-          </>
+          <TextToggle of={title} on={open} onClick={() => leave(() => setOpen(!open), open ? (name) => name === section.file : inside)} />
         )
       }
     >

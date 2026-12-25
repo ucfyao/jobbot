@@ -216,7 +216,7 @@ email | phone | city
 
 ### 2. What to search for
 
-In **Run… → Find jobs** (or `config/settings.yaml`):
+On the Applications page, in **Run… → Find jobs** (or `config/settings.yaml`):
 
 - **Where you look for work:** a country, and optionally a state or region and a city. With none set, the
   address in your details is used. Every search is made there; postings elsewhere are left out unless they are remote. Indeed is searched in
