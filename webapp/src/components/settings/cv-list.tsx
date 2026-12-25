@@ -1,17 +1,16 @@
-import { EyeIcon, FileUpIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ChevronRightIcon, EyeIcon, FileUpIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { deleteMaster, getConfigFile, importCv, masterUrl, saveConfigFile } from '@/api/client'
 import type { CvImported, SearchQuery } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { savedToast } from '@/hooks/useConfig'
 import { confirmed } from '@/lib/confirm'
 import { errorText } from '@/lib/format'
-import { useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 import { Help, Section } from './form-kit'
+import { MarkdownFile } from './markdown-file'
 
 const titleOf = (file: string) => file.slice('masters/'.length, -'.md'.length)
 
@@ -27,7 +26,11 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
   const [reading, setReading] = useState<string | null>(null) // the file being replaced, or 'new'
   const [error, setError] = useState('')
   const [pasted, setPasted] = useState<string | null>(null) // null: the box is closed
-  const [editing, setEditing] = useState<string | null>(null)
+  const [open, setOpen] = useState<string | null>(null) // the one whose text shows
+  const [editing, setEditing] = useState(false) // the open one
+  const [version, setVersion] = useState(0) // a new one reads the open CV again
+  const typing = useRef(editing)
+  typing.current = editing
   const picker = useRef<HTMLInputElement>(null)
   const replacing = useRef<string | null>(null) // what the file being picked is for
   const busy = reading !== null
@@ -39,6 +42,12 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
     const searches = queries.filter((q) => q.enabled && (names.includes(q.master) ? q.master : usual) === name).map((q) => q.keywords)
     if (name === usual) return ['Default', ...searches].join(' · ')
     return searches.join(' · ') || 'Not used by a search'
+  }
+
+  /** A CV was replaced, or put back. What is being typed stays as it is. */
+  function changed() {
+    if (!typing.current) setVersion((v) => v + 1)
+    onSaved()
   }
 
   function pick(file: string | null) {
@@ -75,7 +84,7 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
       })
       for (const warning of saved.warnings) toast.warning(warning)
       onContact(found.contact, replace !== null)
-      onSaved()
+      changed()
     } catch (e) {
       setError(errorText(e))
     } finally {
@@ -83,10 +92,15 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
     }
   }
 
+  function edit(file: string) {
+    setOpen(file)
+    setEditing(true)
+  }
+
   async function change(work: () => Promise<unknown>) {
     try {
       await work()
-      onSaved()
+      changed()
     } catch (e) {
       toast.error(errorText(e))
     }
@@ -110,18 +124,25 @@ export function YourCv({ files, queries, onSaved, onContact }: Props) {
             <li key={file}>
               <div className="flex min-h-9 items-center gap-2">
                 <div className="flex min-w-0 flex-1 gap-x-2 max-sm:flex-col max-sm:py-1.5 sm:items-center">
-                  <span className="truncate text-sm font-medium sm:shrink-0">{titleOf(file)}</span>
+                  <button type="button" aria-expanded={open === file} disabled={editing} className="relative flex cursor-pointer items-center gap-1 rounded-sm pointer-coarse:after:absolute pointer-coarse:after:-inset-y-3 pointer-coarse:after:inset-x-0 text-left text-sm font-medium hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:no-underline sm:shrink-0" onClick={() => setOpen(open === file ? null : file)}>
+                    <ChevronRightIcon className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none', open === file && 'rotate-90')} />
+                    <span className="truncate">{titleOf(file)}</span>
+                  </button>
                   <span className="min-w-0 truncate text-xs text-muted-foreground">{usedFor(titleOf(file))}</span>
                 </div>
                 {reading === file && <Loader2Icon className="size-4 animate-spin text-muted-foreground motion-reduce:animate-none" />}
                 <div className="flex shrink-0 items-center">
                   <IconAction label="Preview as a PDF" of={titleOf(file)} icon={<EyeIcon />} href={masterUrl(file)} />
-                  <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy || editing !== null} onClick={() => setEditing(file)} />
-                  <IconAction label="Replace with a PDF" of={titleOf(file)} icon={<FileUpIcon />} disabled={busy || editing === file} onClick={() => pick(file)} />
-                  {files.length > 1 && <IconAction label="Delete" of={titleOf(file)} icon={<Trash2Icon />} danger disabled={busy || editing === file} onClick={() => void remove(file)} />}
+                  <IconAction label="Edit" of={titleOf(file)} icon={<PencilIcon />} disabled={busy || editing} onClick={() => edit(file)} />
+                  <IconAction label="Replace with a PDF" of={titleOf(file)} icon={<FileUpIcon />} disabled={busy || (editing && open === file)} onClick={() => pick(file)} />
+                  {files.length > 1 && <IconAction label="Delete" of={titleOf(file)} icon={<Trash2Icon />} danger disabled={busy || (editing && open === file)} onClick={() => void remove(file)} />}
                 </div>
               </div>
-              {editing === file && <EditCv file={file} onClose={() => setEditing(null)} onSaved={onSaved} />}
+              {open === file && (
+                <div className="py-2 sm:pl-4.5">
+                  <MarkdownFile key={version} file={file} label={`your CV ${titleOf(file)}`} required placeholder="The text of your CV" editing={editing} onEditing={setEditing} onSaved={onSaved} />
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -193,55 +214,5 @@ function IconAction({ label, of, icon, danger, href, disabled, onClick }: IconAc
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
-  )
-}
-
-/** One CV as text, with its own Save: it opens in place. */
-function EditCv({ file, onClose, onSaved }: { file: string; onClose: () => void; onSaved: () => void }) {
-  const [saved, setSaved] = useState<string | null>(null)
-  const [text, setText] = useState('')
-  const [saving, setSaving] = useState(false)
-  useUnsaved(`your CV ${titleOf(file)}`, saved !== null && text !== saved)
-
-  useEffect(() => {
-    let live = true
-    getConfigFile(file)
-      .then((read) => {
-        if (!live) return
-        setSaved(read.text)
-        setText(read.text)
-      })
-      .catch((e) => toast.error(errorText(e)))
-    return () => {
-      live = false
-    }
-  }, [file])
-
-  async function save() {
-    setSaving(true)
-    try {
-      const result = await saveConfigFile(file, text)
-      savedToast(file, onSaved)
-      for (const warning of result.warnings) toast.warning(warning)
-      onSaved()
-      onClose()
-    } catch (e) {
-      toast.error(errorText(e))
-      setSaving(false)
-    }
-  }
-
-  return (
-    <div className="space-y-2 py-2">
-      <Textarea aria-label={`Text of ${titleOf(file)}`} className="max-h-[60vh] min-h-60 font-mono text-[13px]" disabled={saved === null} value={text} onChange={(e) => setText(e.target.value)} />
-      <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" disabled={saving} onClick={onClose}>
-          Cancel
-        </Button>
-        <Button size="sm" disabled={saving || saved === null || text === saved || !text.trim()} onClick={() => void save()}>
-          {saving && <Loader2Icon className="animate-spin motion-reduce:animate-none" />} Save
-        </Button>
-      </div>
-    </div>
   )
 }

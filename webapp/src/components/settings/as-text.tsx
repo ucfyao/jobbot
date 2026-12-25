@@ -18,7 +18,7 @@ const Editor = lazy(() =>
   ),
 )
 
-function Outdated() {
+export function Outdated() {
   return (
     <Alert>
       <RefreshCwIcon />

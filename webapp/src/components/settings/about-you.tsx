@@ -223,7 +223,7 @@ Paragraph 2: two concrete results from your CV that match the job's main require
 Paragraph 3: why this company, in one or two specific sentences.
 
 Kind regards,
-${name || '<your name>'}
+${name || '[your name]'}
 `
 const DETAIL_NAMES = new Set([...CONTACT, RIGHTS, NOTICE, ...ADDRESS].map((of) => of.label).concat('Phone', 'the details from your CV'))
 
