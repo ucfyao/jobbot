@@ -136,7 +136,7 @@ STAGE_NEEDS: dict[str, tuple[str, ...]] = {
     Stage.SCORE_JOBS: ("name", "masters", "preferences"),
     Stage.TAILOR_CVS: ("name", "email", "masters"),
     Stage.WRITE_COVER_LETTERS: ("name", "masters"),
-    Stage.APPLY_TO_JOBS: ("name", "email", "phone", "masters"),
+    Stage.AUTO_APPLY: ("name", "email", "phone", "masters"),
 }
 # The stages `jobbot config check` and the setup checklist look at: everything a person will run.
 CHECKED_STAGES = tuple(STAGE_NEEDS)

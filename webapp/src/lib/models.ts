@@ -50,7 +50,7 @@ function capOf(call: string, settings: SettingsValues, overview: Overview | null
 
 // The calls a step cannot do without. The others are left out when they cannot be made: a posting is kept as it was
 // read, a question is asked of the person.
-const NEEDED: Partial<Record<StepId, string[]>> = { score_jobs: ['score_jobs'], tailor_cvs: ['tailor_cvs', 'check_cvs'], apply_to_jobs: ['fill_in_forms'], check_replies: ['read_replies'] }
+const NEEDED: Partial<Record<StepId, string[]>> = { score_jobs: ['score_jobs'], tailor_cvs: ['tailor_cvs', 'check_cvs'], auto_apply: ['fill_in_forms'], check_replies: ['read_replies'] }
 
 /** Why a step would do nothing now, in a word or two. */
 export function stuck(id: StepId, settings: SettingsValues, overview: Overview | null): 'Off' | 'Limit reached' | null {

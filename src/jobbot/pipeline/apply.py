@@ -149,7 +149,7 @@ _OUTCOME_RESULT: dict[OutcomeKind, progress.Result] = {
 def _said(report: ApplyReport, result: progress.Result, app_id: int, label: str, who: str, text: str) -> None:
     """One line of the report (`label`: "12 Acme — Engineer"), also as a progress event (`who`)."""
     report.lines.append(f"{label}: {text}")
-    progress.item(Stage.APPLY_TO_JOBS, result, text, application_id=app_id, label=who)
+    progress.item(Stage.AUTO_APPLY, result, text, application_id=app_id, label=who)
 
 
 async def apply(
@@ -179,10 +179,10 @@ async def apply(
         )
     except Exception as error:
         progress.stage_end(
-            Stage.APPLY_TO_JOBS, "failed", errors=[f"{type(error).__name__}: {error}"], failed=True
+            Stage.AUTO_APPLY, "failed", errors=[f"{type(error).__name__}: {error}"], failed=True
         )
         raise
-    progress.stage_end(Stage.APPLY_TO_JOBS, report.summary(dry_run), stopped=report.stopped)
+    progress.stage_end(Stage.AUTO_APPLY, report.summary(dry_run), stopped=report.stopped)
     return report
 
 
@@ -215,14 +215,14 @@ async def fill(
     waits in between, as nobody could tell afterwards whether the application went. Each returns whether a
     stop is wanted; the run then ends with CancelledError, as a stop at any other point does."""
     report = ApplyReport()
-    apps = repo.pending(conn, Stage.APPLY_TO_JOBS, limit, only=only, with_letter=need_letter)
-    progress.expect(Stage.APPLY_TO_JOBS, len(apps))
+    apps = repo.pending(conn, Stage.AUTO_APPLY, limit, only=only, with_letter=need_letter)
+    progress.expect(Stage.AUTO_APPLY, len(apps))
     if need_letter:
-        waiting = repo.pending(conn, Stage.APPLY_TO_JOBS, None, only=only)
+        waiting = repo.pending(conn, Stage.AUTO_APPLY, None, only=only)
         if missing := sum(app.cover_path is None for app in waiting):
             text = f"{missing} kept ready: no cover letter could be written yet"
             report.lines.append(text)
-            progress.item(Stage.APPLY_TO_JOBS, "info", text)
+            progress.item(Stage.AUTO_APPLY, "info", text)
     for listed in apps:
         # The list was read before the first form, and a form takes minutes: the person may have skipped
         # this one since, or changed its letter.
@@ -232,7 +232,7 @@ async def fill(
             continue
         if app.status != Status.READY:
             who = progress.job_label(job.company, job.title)
-            progress.item(Stage.APPLY_TO_JOBS, "skip", progress.MOVED_ON, application_id=app.id, label=who)
+            progress.item(Stage.AUTO_APPLY, "skip", progress.MOVED_ON, application_id=app.id, label=who)
             continue
         label = f"{app.id} {job.company} — {job.title}"
         who = progress.job_label(job.company, job.title)
@@ -240,7 +240,7 @@ async def fill(
         closed = bool(target) and await check(target) == Liveness.CLOSED
         now = repo.get_application(conn, app.id)
         if now is None or now.status != Status.READY:  # the check took a moment too
-            progress.item(Stage.APPLY_TO_JOBS, "skip", progress.MOVED_ON, application_id=app.id, label=who)
+            progress.item(Stage.AUTO_APPLY, "skip", progress.MOVED_ON, application_id=app.id, label=who)
             continue
         if closed:
             repo.mark_closed(conn, job.id)
@@ -298,7 +298,7 @@ async def fill(
         letter = finished_cover(app.cover_path)
         if app.cover_path and letter is None:
             progress.item(
-                Stage.APPLY_TO_JOBS,
+                Stage.AUTO_APPLY,
                 "warn",
                 "the cover letter still has a [TODO]: it is left out",
                 application_id=app.id,
@@ -307,7 +307,7 @@ async def fill(
         ctx = ApplyContext(
             application=app, job=job, cv_path=Path(app.cv_path), cover_path=letter, dry_run=dry_run
         )
-        progress.item(Stage.APPLY_TO_JOBS, "busy", "filling the form", application_id=app.id, label=who)
+        progress.item(Stage.AUTO_APPLY, "busy", "filling the form", application_id=app.id, label=who)
         repo.start_filling(conn, app.id)
         try:
             with calls_for(app.id):

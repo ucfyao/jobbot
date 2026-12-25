@@ -54,6 +54,6 @@ def test_terminal_lines() -> None:
 def test_terminal_lines_can_lead_with_the_application_id() -> None:
     at = datetime(2026, 12, 21, 3, 4, 5, tzinfo=UTC)
     clock = at.astimezone().strftime("%H:%M:%S")
-    item = Event("apply_to_jobs", "item", "ok", "sent", application_id=7, label="AWS · Engineer", at=at)
-    assert progress.line(item, ids=True) == f"{clock} ✓ Apply to jobs       #7 AWS · Engineer: sent"
-    assert progress.line(item) == f"{clock} ✓ Apply to jobs       AWS · Engineer: sent"
+    item = Event("auto_apply", "item", "ok", "sent", application_id=7, label="AWS · Engineer", at=at)
+    assert progress.line(item, ids=True) == f"{clock} ✓ Auto apply          #7 AWS · Engineer: sent"
+    assert progress.line(item) == f"{clock} ✓ Auto apply          AWS · Engineer: sent"

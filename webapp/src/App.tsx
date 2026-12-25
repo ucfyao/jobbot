@@ -713,7 +713,7 @@ export default function App() {
                       onApply: (dryRun) => {
                         if (!open) return
                         showPart('form')
-                        run(() => startRun(['apply_to_jobs'], { ids: [open.application_id], dryRun, letters: false }), { id: open.application_id, stage: 'apply_to_jobs' })
+                        run(() => startRun(['auto_apply'], { ids: [open.application_id], dryRun, letters: false }), { id: open.application_id, stage: 'auto_apply' })
                       },
                       onWriteCover: () => open && run(() => startRun(['write_cover_letters'], { ids: [open.application_id] }), { id: open.application_id, stage: 'write_cover_letters' }),
                       onOutcome: (value) => open && outcome(open.application_id, value),

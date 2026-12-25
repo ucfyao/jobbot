@@ -30,7 +30,7 @@ export function tabsOf(job: JobDetail, now: Now): Tab[] {
   const tabs: Tab[] = [{ id: 'job', title: 'Job' }]
   if (job.has_cv) tabs.push({ id: 'cv', title: 'CV', mark: now.unsaved.cv ? 'not saved' : fixes ? `${fixes} to fix` : undefined })
   if (hasLetter(job)) tabs.push({ id: 'letter', title: 'Cover letter', mark: now.unsaved.letter ? 'not saved' : editable && coverHasGap(job) ? 'gap to fill' : undefined })
-  if (now.check || job.filling || now.stage === 'apply_to_jobs' || last?.answers.length || last?.has_screenshot)
+  if (now.check || job.filling || now.stage === 'auto_apply' || last?.answers.length || last?.has_screenshot)
     tabs.push({ id: 'form', title: 'Form', mark: now.check && !now.sending ? 'check and send' : undefined })
   return tabs
 }
@@ -44,7 +44,7 @@ export type Next =
 export function nextOf(job: JobDetail, now: Now): Next | null {
   if (now.sending) return { do: 'wait', text: 'Sending…' }
   if (now.check) return { do: 'open', tab: 'form', text: 'Check and send' }
-  if (job.filling || now.stage === 'apply_to_jobs') return { do: 'wait', text: 'Filling in the form…' }
+  if (job.filling || now.stage === 'auto_apply') return { do: 'wait', text: 'Filling in the form…' }
   if (job.status === 'scored' && now.stage === 'tailor_cvs') return { do: 'wait', text: 'Making the CV…' }
   if (job.status !== 'ready' || job.closed || job.stuck) return null // stuck: the person applies, or asks again
   if (now.stage === 'write_cover_letters') return { do: 'wait', text: 'Writing the letter…' }

@@ -1,6 +1,7 @@
 import { BellRingIcon, Loader2Icon, SquareIcon } from 'lucide-react'
 import { stopTask } from '@/api/client'
 import type { TaskState } from '@/api/types'
+import { RunStars } from '@/components/run/run-stars'
 import { Button } from '@/components/ui/button'
 import { errorText } from '@/lib/format'
 import { titleOf } from '@/lib/steps'
@@ -29,10 +30,7 @@ export function RunButton({ task, onOpen, onShowConsole, onStopped, onError }: P
           <i />
           <i />
         </span>
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M10 3c.7 6.3 2.7 8.3 9 9-6.3.7-8.3 2.7-9 9-.7-6.3-2.7-8.3-9-9 6.3-.7 8.3-2.7 9-9z" />
-          <path d="M19.5 1.5c.3 2.5 1 3.2 3.5 3.5-2.5.3-3.2 1-3.5 3.5-.3-2.5-1-3.2-3.5-3.5 2.5-.3 3.2-1 3.5-3.5z" />
-        </svg>
+        <RunStars />
         Run
       </Button>
     )

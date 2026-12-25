@@ -187,7 +187,7 @@ def test_pending_follows_the_pipeline(conn: sqlite3.Connection, raw_job: RawJob,
     repo.transition(conn, app.id, Status.DRAFTED, actor=Actor.SYSTEM)
     repo.transition(conn, app.id, Status.READY, actor=Actor.HUMAN, note="looks good")
     assert [a.id for a in repo.pending(conn, repo.Stage.WRITE_COVER_LETTERS)] == [app.id]
-    assert [a.id for a in repo.pending(conn, repo.Stage.APPLY_TO_JOBS)] == [app.id]
+    assert [a.id for a in repo.pending(conn, repo.Stage.AUTO_APPLY)] == [app.id]
 
     current = repo.get_application(conn, app.id)
     assert current is not None and current.risk_flags == ["no Kafka"]

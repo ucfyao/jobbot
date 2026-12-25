@@ -14,7 +14,7 @@ import { errorText } from '@/lib/format'
 import { STEPS, type StepId, titleOf } from '@/lib/steps'
 import { cn } from '@/lib/utils'
 
-const DAILY = STEPS.filter((step) => step.id !== 'apply_to_jobs') // it never applies
+const DAILY = STEPS.filter((step) => step.id !== 'auto_apply') // it never applies
 
 interface Draft {
   on: boolean

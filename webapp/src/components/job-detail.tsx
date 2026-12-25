@@ -226,7 +226,7 @@ function WorkPane({ job, tab, now, typing, busy, onSaveCv, onSaveCover, onRedraf
 function FormPane({ job, now }: { job: Job; now: Now }) {
   const last = job.tries[0]
   if (now.check) return <SendCheck decision={now.check} />
-  if (now.stage === 'apply_to_jobs' || job.filling)
+  if (now.stage === 'auto_apply' || job.filling)
     return (
       <div className="flex items-start gap-3 text-sm">
         <Loader2Icon className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none" />

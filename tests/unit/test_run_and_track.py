@@ -84,25 +84,25 @@ def test_stages_run_in_pipeline_order() -> None:
         "check_replies",
     ]
     assert resolve(["all", "approve_cvs"]) == list(STAGE_ORDER)
-    with pytest.raises(UnknownStage, match="apply_to_jobs"):
-        resolve(["apply_to_jobs"])
+    with pytest.raises(UnknownStage, match="auto_apply"):
+        resolve(["auto_apply"])
 
 
 def test_a_step_brings_what_it_needs_to_be_run_alone() -> None:
     on, off = Settings(), Settings(draft=DraftSettings(cover_on_ready=False))
     assert complete(["score_jobs"], on) == ["read_postings", "score_jobs"]
     assert complete(["tailor_cvs"], on) == ["tailor_cvs", "write_cover_letters"]
-    assert complete(["check_replies", "apply_to_jobs"], on) == [
+    assert complete(["check_replies", "auto_apply"], on) == [
         "write_cover_letters",
-        "apply_to_jobs",
+        "auto_apply",
         "check_replies",
     ]
-    assert complete(["apply_to_jobs"], on, letters=False) == ["apply_to_jobs"]
-    assert complete(["tailor_cvs", "apply_to_jobs"], off) == ["tailor_cvs", "apply_to_jobs"]
+    assert complete(["auto_apply"], on, letters=False) == ["auto_apply"]
+    assert complete(["tailor_cvs", "auto_apply"], off) == ["tailor_cvs", "auto_apply"]
     no_calls = Settings.model_validate({"models": {"write_cover_letters": {"calls_a_day": 0}}})
-    assert complete(["tailor_cvs", "apply_to_jobs"], no_calls) == [
+    assert complete(["tailor_cvs", "auto_apply"], no_calls) == [
         "tailor_cvs",
-        "apply_to_jobs",
+        "auto_apply",
     ]  # a letter would never be written
     assert complete(["write_cover_letters"], off) == ["write_cover_letters"]  # asked for by name
     assert complete(["find_jobs", "check_replies"], on) == ["find_jobs", "check_replies"]

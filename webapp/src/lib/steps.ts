@@ -1,7 +1,7 @@
 import type { JobSummary, Overview } from '@/api/types'
 
 /** A step of the Run dialog goes by the stage it is there for. */
-export type StepId = 'find_jobs' | 'score_jobs' | 'tailor_cvs' | 'apply_to_jobs' | 'check_replies'
+export type StepId = 'find_jobs' | 'score_jobs' | 'tailor_cvs' | 'auto_apply' | 'check_replies'
 
 /** "tailor_cvs" as the person reads it: "Tailor CVs". Stages and model calls are named by this one rule (domain/stages.py title). */
 export function titleOf(name: string): string {
@@ -23,7 +23,7 @@ export const STEPS: Step[] = [
   { id: 'find_jobs', stages: ['find_jobs', 'read_postings'], calls: ['read_postings', 'read_career_pages'] },
   { id: 'score_jobs', stages: ['score_jobs'], calls: ['score_jobs'] },
   { id: 'tailor_cvs', stages: ['tailor_cvs'], calls: ['tailor_cvs', 'check_cvs', 'write_cover_letters'] },
-  { id: 'apply_to_jobs', stages: ['apply_to_jobs'], calls: ['fill_in_forms', 'answer_questions'] },
+  { id: 'auto_apply', stages: ['auto_apply'], calls: ['fill_in_forms', 'answer_questions'] },
   { id: 'check_replies', stages: ['check_replies'], calls: ['read_replies'] },
 ]
 
@@ -43,7 +43,7 @@ export function choiceOf(stored: Partial<RunChoice>): RunChoice {
 const WAITS: Partial<Record<StepId, [stages: string[], text: string]>> = {
   score_jobs: [['read_postings', 'score_jobs'], 'to score'],
   tailor_cvs: [['tailor_cvs'], 'to tailor'],
-  apply_to_jobs: [['apply_to_jobs'], 'ready'],
+  auto_apply: [['auto_apply'], 'ready'],
 }
 
 /** What waits for a step: how many, and in words ("3 to score"). */
@@ -56,7 +56,7 @@ export function waiting(id: StepId, overview: Overview | null) {
 /** Steps that can run on chosen applications. Score reads the posting first when that is still to do. */
 export const CHOSEN_STEPS: { title: string; stages: string[] }[] = [
   { title: titleOf('score_jobs'), stages: ['read_postings', 'score_jobs'] },
-  ...['tailor_cvs', 'write_cover_letters', 'apply_to_jobs'].map((stage) => ({ title: titleOf(stage), stages: [stage] })),
+  ...['tailor_cvs', 'write_cover_letters', 'auto_apply'].map((stage) => ({ title: titleOf(stage), stages: [stage] })),
 ]
 
 export const waitsFor = (job: JobSummary, stages: string[]) => job.waiting_for.some((stage) => stages.includes(stage))

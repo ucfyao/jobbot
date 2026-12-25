@@ -7,8 +7,8 @@ export interface LiveRow {
   running: boolean // the run is still going
 }
 
-const DOING: Record<string, string> = { read_postings: 'reading', score_jobs: 'scoring', tailor_cvs: 'tailoring CV', write_cover_letters: 'writing letter', apply_to_jobs: 'filling form' }
-const DONE: Record<string, string> = { read_postings: 'read', score_jobs: 'scored', tailor_cvs: 'CV tailored', write_cover_letters: 'letter written', apply_to_jobs: 'form filled' }
+const DOING: Record<string, string> = { read_postings: 'reading', score_jobs: 'scoring', tailor_cvs: 'tailoring CV', write_cover_letters: 'writing letter', auto_apply: 'filling form' }
+const DONE: Record<string, string> = { read_postings: 'read', score_jobs: 'scored', tailor_cvs: 'CV tailored', write_cover_letters: 'letter written', auto_apply: 'form filled' }
 
 /** The current or last run, by application. */
 export function liveRows(task: TaskState | null): Map<number, LiveRow> {
@@ -27,7 +27,7 @@ export function liveText({ event, busy }: LiveRow): string {
   if (busy) return DOING[event.stage] ?? 'working'
   if (event.result === 'error') return 'failed'
   if (event.result === 'skip') return event.stage === 'score_jobs' ? 'not a match' : 'skipped'
-  if (event.stage === 'apply_to_jobs') {
+  if (event.stage === 'auto_apply') {
     if (event.text.startsWith('submitted')) return 'sent'
     if (event.result === 'warn') return 'check the log'
   }

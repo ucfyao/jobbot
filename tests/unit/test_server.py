@@ -527,7 +527,7 @@ def test_every_send_waits_for_a_click(
         return ApplyReport(submitted=1, filled=1, lines=["Acme: sent", "Beta: filled"])
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
-    client.post("/api/runs", json={"stages": ["apply_to_jobs"], "dry_run": False})
+    client.post("/api/runs", json={"stages": ["auto_apply"], "dry_run": False})
     assert (
         client.post("/api/runs", json={"stages": ["check_replies"]}).status_code == 409
     )  # one task at a time
@@ -589,13 +589,13 @@ def test_a_dry_run_never_asks(client: TestClient, db, monkeypatch: pytest.Monkey
         return ApplyReport(filled=1)
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
-    client.post("/api/runs", json={"stages": ["apply_to_jobs"]})
+    client.post("/api/runs", json={"stages": ["auto_apply"]})
     task = settle(client)
     assert answers == [False] and task["label"] == "apply (dry run)" and task["decisions"] == []
 
     # One application only, and only when it is ready.
     a = add(db, 1, 90)
-    one = {"stages": ["apply_to_jobs"], "application_ids": [a]}
+    one = {"stages": ["auto_apply"], "application_ids": [a]}
     assert client.post("/api/runs", json=one).status_code == 409
     repo.transition(db, a, Status.READY, actor=Actor.HUMAN)
     assert client.post("/api/runs", json=one).status_code == 200
@@ -613,7 +613,7 @@ def test_a_run_takes_only_the_chosen_applications(client: TestClient, db, config
     for app_id in ids:
         repo.transition(db, app_id, Status.READY, actor=Actor.HUMAN)
     waiting = client.get(f"/api/jobs/{ids[0]}").json()["waiting_for"]
-    assert waiting == ["write_cover_letters", "apply_to_jobs"]
+    assert waiting == ["write_cover_letters", "auto_apply"]
 
 
 def test_a_whole_run_approves_and_goes_on_to_apply(
@@ -626,7 +626,7 @@ def test_a_whole_run_approves_and_goes_on_to_apply(
     order: list[str] = []
 
     async def apply_ready(settings, conn, material, **options):  # noqa: ANN001, ANN003, ANN202
-        order.extend(str(app.id) for app in repo.pending(conn, repo.Stage.APPLY_TO_JOBS))
+        order.extend(str(app.id) for app in repo.pending(conn, repo.Stage.AUTO_APPLY))
         return ApplyReport(filled=1)
 
     async def cover(conn, llm, material, cfg, **options):  # noqa: ANN001, ANN003, ANN202
@@ -634,13 +634,13 @@ def test_a_whole_run_approves_and_goes_on_to_apply(
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
     monkeypatch.setattr("jobbot.pipeline.cover.cover", cover)
-    client.post("/api/runs", json={"stages": ["check_replies", "apply_to_jobs", "approve_cvs"]})
+    client.post("/api/runs", json={"stages": ["check_replies", "auto_apply", "approve_cvs"]})
     task = settle(client)
-    assert task["label"] == "run: Approve CVs, Write cover letters, Apply to jobs, Check replies (dry run)"
+    assert task["label"] == "run: Approve CVs, Write cover letters, Auto apply, Check replies (dry run)"
     assert [s["stage"] for s in task["stages"]] == [
         "approve_cvs",
         "write_cover_letters",
-        "apply_to_jobs",
+        "auto_apply",
         "check_replies",
     ]
     assert order == [str(good)]
@@ -654,8 +654,8 @@ def test_a_whole_run_approves_and_goes_on_to_apply(
 @pytest.mark.parametrize(
     ("body", "stages", "needs"),
     [
-        ({}, ["write_cover_letters", "apply_to_jobs"], True),  # the letter is written first
-        ({"letters": False}, ["apply_to_jobs"], False),  # "Fill in the form without the letter"
+        ({}, ["write_cover_letters", "auto_apply"], True),  # the letter is written first
+        ({"letters": False}, ["auto_apply"], False),  # "Fill in the form without the letter"
     ],
 )
 def test_forms_wait_for_the_letter_unless_the_person_says_otherwise(
@@ -679,7 +679,7 @@ def test_forms_wait_for_the_letter_unless_the_person_says_otherwise(
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
     monkeypatch.setattr("jobbot.pipeline.cover.cover", cover)
-    client.post("/api/runs", json={"stages": ["apply_to_jobs"], "application_ids": [a], **body})
+    client.post("/api/runs", json={"stages": ["auto_apply"], "application_ids": [a], **body})
     task = settle(client)
     assert [s["stage"] for s in task["stages"]] == stages and asked == [needs]
     assert task["label"] == "apply (dry run)" and task["summary"].startswith("applied 0, filled in 1")
@@ -758,8 +758,8 @@ def test_apply_does_not_wait_for_letters_whose_calls_are_off(
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
     body = {"name": "settings.yaml", "values": {"models.write_cover_letters.calls_a_day": 0}}
     assert client.patch("/api/config/values", json=body).status_code == 200
-    client.post("/api/runs", json={"stages": ["apply_to_jobs"]})
-    assert [s["stage"] for s in settle(client)["stages"]] == ["apply_to_jobs"] and asked == [False]
+    client.post("/api/runs", json={"stages": ["auto_apply"]})
+    assert [s["stage"] for s in settle(client)["stages"]] == ["auto_apply"] and asked == [False]
 
 
 def test_a_run_waiting_for_the_person_can_be_stopped(
@@ -774,7 +774,7 @@ def test_a_run_waiting_for_the_person_can_be_stopped(
             ended.append("browser closed")
 
     monkeypatch.setattr("jobbot.apply.session.apply_ready", apply_ready)
-    client.post("/api/runs", json={"stages": ["apply_to_jobs", "check_replies"], "dry_run": False})
+    client.post("/api/runs", json={"stages": ["auto_apply", "check_replies"], "dry_run": False})
     settle(client, lambda t: t["decisions"])
     assert client.post("/api/task/stop").json()["stopping"]
     client.post("/api/task/stop")  # asking twice changes nothing
@@ -782,7 +782,7 @@ def test_a_run_waiting_for_the_person_can_be_stopped(
     assert ended == ["browser closed"] and task["decisions"] == [] and task["error"] is None
     assert [s["stage"] for s in task["stages"]] == [
         "write_cover_letters",
-        "apply_to_jobs",
+        "auto_apply",
     ]  # the replies were not read
     [run] = client.get("/api/runs").json()
     assert (run["outcome"], run["summary"]) == ("stopped", "Stopped by you")
